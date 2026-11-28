@@ -104,11 +104,11 @@
         background: var(--bg-surface);
         border: 1px solid var(--border-subtle);
         border-radius: var(--radius-sm);
-        padding: 6px 10px;
+        padding: 8px 11px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        gap: 3px;
+        gap: 5px;
         min-width: 0;
         box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
     }
@@ -138,64 +138,68 @@
         overflow: hidden;
         text-overflow: ellipsis;
     }
-    .adv-bottom-row {
+    .adv-metrics-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: flex-start;
+        gap: 6px 10px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        font-family: var(--font-mono);
+        color: var(--text-secondary);
+        line-height: 1.3;
+    }
+    .adv-footer-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 6px;
-        flex-wrap: nowrap;
-        min-width: 0;
+        flex-wrap: wrap;
+        padding-top: 4px;
+        border-top: 1px solid rgba(148, 163, 184, 0.12);
     }
     .adv-meta {
         font-size: 11.5px;
         color: var(--text-secondary);
         font-family: var(--font-mono);
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        min-width: 0;
-        flex: 1 1 auto;
     }
     .adv-actions {
         display: flex;
-        gap: 3px;
+        gap: 4px;
         flex-shrink: 0;
+        align-items: center;
     }
     .adv-actions .act-link {
-        padding: 2px 5px;
-        font-size: 10.5px;
+        padding: 3px 7px;
+        font-size: 11px;
     }
 
-    /* Slim 1-Line Live Telemetry Status Strip */
+    /* Slim Non-Clipping Live Telemetry Status Strip */
     .live-status-strip {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
-        flex-wrap: nowrap;
-        padding: 4px 10px;
+        gap: 8px 12px;
+        flex-wrap: wrap;
+        padding: 5px 10px;
         margin-bottom: 6px;
         border-radius: var(--radius-sm);
         background: var(--bg-surface);
         border: 1px solid var(--border-subtle);
         font-size: 12px;
         color: var(--text-secondary);
-        overflow: hidden;
-    }
-    @media (max-width: 980px) {
-        .live-status-strip { flex-wrap: wrap; }
-        .adv-bottom-row { flex-wrap: wrap; }
     }
     .status-group {
         display: flex;
         align-items: center;
-        gap: 8px;
-        flex-wrap: nowrap;
-        white-space: nowrap;
+        gap: 7px;
+        flex-wrap: wrap;
         min-width: 0;
     }
-    @media (max-width: 980px) {
-        .status-group { flex-wrap: wrap; white-space: normal; }
+    #player-flight-banner, #last-updated {
+        white-space: nowrap;
+        flex-shrink: 0;
     }
 
     /* Workspace Sub-Navigation Tabs (Crisp Non-Clipping) */
@@ -340,12 +344,65 @@
         max-width: 138px;
     }
     .tactical-panel select.ctrl-select,
-    .builder-grid select.ctrl-select {
-        max-width: 100%;
+    .builder-grid select.ctrl-select,
+    .guardrails-drawer select.ctrl-select {
+        max-width: none;
+        width: auto !important;
+        min-width: 175px;
+        padding: 5px 10px !important;
+    }
+    .guardrails-drawer input.ctrl-input.wide {
+        width: 142px !important;
+        min-width: 132px;
     }
     .builder-grid input.ctrl-input,
     .builder-grid select.ctrl-select {
         width: 100% !important;
+    }
+
+    /* Custom Dark-Theme Checkboxes across Travel Desk */
+    .main-content input[type="checkbox"] {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 16px;
+        height: 16px;
+        min-width: 16px;
+        border-radius: 4px;
+        border: 1.5px solid rgba(148, 163, 184, 0.48);
+        background: var(--bg-elevated);
+        display: inline-grid;
+        place-content: center;
+        cursor: pointer;
+        margin: 0;
+        vertical-align: middle;
+        transition: all 0.14s ease;
+    }
+    .main-content input[type="checkbox"]:hover {
+        border-color: #38bdf8;
+    }
+    .main-content input[type="checkbox"]:checked {
+        background: #0ea5e9;
+        border-color: #38bdf8;
+    }
+    .main-content input[type="checkbox"]:checked::after {
+        content: '';
+        width: 8px;
+        height: 5px;
+        border-left: 2px solid #ffffff;
+        border-bottom: 2px solid #ffffff;
+        transform: rotate(-45deg) translate(0.5px, -0.5px);
+    }
+    .main-content input[type="checkbox"]:focus-visible {
+        outline: 2px solid rgba(56, 189, 248, 0.55);
+        outline-offset: 2px;
+    }
+    body.light-mode .main-content input[type="checkbox"] {
+        background: #ffffff;
+        border-color: #94a3b8;
+    }
+    body.light-mode .main-content input[type="checkbox"]:checked {
+        background: #0284c7;
+        border-color: #0284c7;
     }
     @media (max-width: 640px) {
         .controls-bar .ctrl-group { flex-wrap: wrap; }
@@ -572,12 +629,21 @@
     }
     .expand-chevron {
         font-size: 13px;
-        color: var(--text-tertiary);
-        padding: 2px 4px;
-        border-radius: 4px;
+        font-weight: 800;
+        color: #94a3b8;
+        background: rgba(148, 163, 184, 0.1);
+        border: 1px solid rgba(148, 163, 184, 0.22);
+        padding: 2px 6px;
+        border-radius: 5px;
         flex-shrink: 0;
+        transition: all 0.14s ease;
     }
-    tr.data-row:hover .expand-chevron { color: #38bdf8; }
+    tr.data-row:hover .expand-chevron,
+    tr.data-row.expanded-parent .expand-chevron {
+        color: #38bdf8;
+        background: rgba(56, 189, 248, 0.14);
+        border-color: rgba(56, 189, 248, 0.42);
+    }
 
     /* Non-Clipping Expandable Tactical Row Drawer */
     tr.tactical-drawer-row td {
@@ -746,6 +812,7 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
+        gap: 4px;
         padding: 4px 8px;
         border-radius: 5px;
         border: 1px solid var(--border-default);
@@ -756,9 +823,22 @@
         font-weight: 700;
         cursor: pointer;
     }
-    .act-link:hover {
+    .act-link:hover:not(:disabled) {
         border-color: var(--accent-cobalt);
         color: #38bdf8;
+    }
+    .act-link:disabled {
+        opacity: 0.36;
+        cursor: not-allowed;
+        pointer-events: none;
+    }
+    .cc-empty-backup {
+        font-size: 11.5px;
+        color: var(--text-tertiary);
+        font-style: italic;
+        padding: 5px 10px;
+        border: 1px dashed rgba(148, 163, 184, 0.22);
+        border-radius: var(--radius-sm);
     }
 
     /* Scatter Chart Legend */
@@ -865,7 +945,12 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        flex-wrap: wrap;
+        row-gap: 8px;
         gap: 8px;
+    }
+    .museum-header-full {
+        width: 100%;
     }
     .museum-pieces-grid {
         display: grid;
@@ -986,7 +1071,9 @@
                 <div class="quick-guide-popover" id="quick-guide-popover" role="dialog" aria-label="Travel Profit Desk Quick Guide">
                     <div style="display:flex;justify-content:space-between;align-items:center;">
                         <strong style="color:#38bdf8;font-size:13px;">✈️ Travel Desk Quick Guide</strong>
-                        <button type="button" class="act-link" onclick="toggleQuickGuide(false)">✕</button>
+                        <button type="button" class="act-link" onclick="toggleQuickGuide(false)" aria-label="Close Quick Guide" title="Close">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
                     </div>
                     <ul>
                         <li><strong>1. Pick a Route Mode:</strong> Use quick presets (<em>Best Right Now</em>, <em>Overnight / Sleep</em>, <em>Swiss Rehab</em>, <em>Instant NPC Cash</em>, or <em>Fast Workday</em>) to match your schedule.</li>
@@ -1003,10 +1090,11 @@
             <div class="adv-slot primary-pick">
                 <div class="adv-tag">
                     <span style="color:#10b981;">🟢 #1 Best $/hr</span>
-                    <span id="adv-1-badge" class="mini-badge green">No Energy Waste</span>
+                    <span id="adv-1-badge" class="mini-badge green">Active Top Run</span>
                 </div>
                 <div class="adv-main" id="adv-1-title">Scanning live foreign stocks…</div>
-                <div class="adv-bottom-row">
+                <div class="adv-metrics-row" id="adv-1-metrics">—</div>
+                <div class="adv-footer-row">
                     <div class="adv-meta" id="adv-1-meta">—</div>
                     <div class="adv-actions" id="adv-1-actions"></div>
                 </div>
@@ -1017,7 +1105,8 @@
                     <span id="adv-2-badge" class="mini-badge cyan">Quick Turn</span>
                 </div>
                 <div class="adv-main" id="adv-2-title">Scanning short-haul runs…</div>
-                <div class="adv-bottom-row">
+                <div class="adv-metrics-row" id="adv-2-metrics">—</div>
+                <div class="adv-footer-row">
                     <div class="adv-meta" id="adv-2-meta">—</div>
                     <div class="adv-actions" id="adv-2-actions"></div>
                 </div>
@@ -1028,14 +1117,15 @@
                     <span id="adv-3-badge" class="mini-badge purple">0% Tax • City NPC</span>
                 </div>
                 <div class="adv-main" id="adv-3-title">Scanning City NPC buys…</div>
-                <div class="adv-bottom-row">
+                <div class="adv-metrics-row" id="adv-3-metrics">—</div>
+                <div class="adv-footer-row">
                     <div class="adv-meta" id="adv-3-meta">—</div>
                     <div class="adv-actions" id="adv-3-actions"></div>
                 </div>
             </div>
         </div>
 
-        <!-- Slim 1-Line Status Bar (Next Restock Tick, Stock & Feed + Live Player Bar) -->
+        <!-- Slim Non-Clipping Status Bar (Next Restock Tick, Stock & Feed + Live Player Bar) -->
         <div class="live-status-strip" id="live-status-strip">
             <div class="status-group">
                 <span title="Torn foreign item restock tick occurs every 15 minutes at :00 / :15 / :30 / :45 TCT">⏱️ Next Tick (:00/:15/:30/:45): <strong id="kpi-restock" style="font-family:var(--font-mono);color:var(--text-primary);">—</strong></span>
@@ -1043,19 +1133,19 @@
                 <span id="kpi-in-stock-sub">Scanning stock…</span>
                 <span class="mini-badge cyan" id="feed-source-badge" title="Foreign stock telemetry feed">YATA+PROM</span>
             </div>
-            <div class="status-group" style="overflow:hidden;text-overflow:ellipsis;">
-                <span id="player-flight-banner" style="font-size:11.5px;color:var(--text-tertiary);overflow:hidden;text-overflow:ellipsis;">Patch #438</span>
-                <span id="last-updated" style="font-size:11px;color:var(--text-tertiary);"></span>
+            <div class="status-group">
+                <span id="player-flight-banner" style="font-size:11.5px;color:var(--text-tertiary);">Patch #438</span>
+                <span id="last-updated" style="font-size:11px;color:var(--text-tertiary);font-family:var(--font-mono);"></span>
             </div>
         </div>
 
-        <!-- 5 Concise Non-Clipping Workspace Tabs -->
+        <!-- 5 Concise Non-Clipping Workspace Tabs (Shortcuts 1-5) -->
         <div class="travel-view-tabs" id="travel-view-tabs">
-            <button type="button" class="tv-tab active" data-view="items" onclick="switchTravelView('items', this)">📊 Profit Table</button>
-            <button type="button" class="tv-tab" data-view="countries" onclick="switchTravelView('countries', this)">🌍 By Country</button>
-            <button type="button" class="tv-tab" data-view="museum" onclick="switchTravelView('museum', this)">🏛️ Museum Sets</button>
-            <button type="button" class="tv-tab" data-view="analytics" onclick="switchTravelView('analytics', this)">📈 Chart &amp; Sim</button>
-            <button type="button" class="tv-tab" data-view="merits" onclick="switchTravelView('merits', this)">🏅 Merits &amp; Alerts</button>
+            <button type="button" class="tv-tab active" data-view="items" onclick="switchTravelView('items', this)" title="Shortcut: 1">📊 Profit Table</button>
+            <button type="button" class="tv-tab" data-view="countries" onclick="switchTravelView('countries', this)" title="Shortcut: 2">🌍 By Country</button>
+            <button type="button" class="tv-tab" data-view="museum" onclick="switchTravelView('museum', this)" title="Shortcut: 3">🏛️ Museum Sets</button>
+            <button type="button" class="tv-tab" data-view="analytics" onclick="switchTravelView('analytics', this)" title="Shortcut: 4">📈 Chart &amp; Sim</button>
+            <button type="button" class="tv-tab" data-view="merits" onclick="switchTravelView('merits', this)" title="Shortcut: 5">🏅 Merits &amp; Alerts</button>
         </div>
 
         <!-- Scoped Controls Bar (Shown ONLY on Profit Table & By Country) -->
@@ -1063,11 +1153,11 @@
             <!-- Route Mode Presets -->
             <div class="presets-strip" id="presets-strip">
                 <span style="font-size:11px;font-weight:800;color:var(--text-tertiary);text-transform:uppercase;margin-right:2px;white-space:nowrap;">🎯 Route Mode:</span>
-                <button type="button" class="preset-chip active" data-preset="best_now" onclick="applyPlaystylePreset('best_now')">⚡ Best Right Now</button>
-                <button type="button" class="preset-chip" data-preset="sleep" onclick="applyPlaystylePreset('sleep')">🌙 Overnight / Sleep</button>
-                <button type="button" class="preset-chip" data-preset="rehab" onclick="applyPlaystylePreset('rehab')">🏥 Swiss Rehab</button>
-                <button type="button" class="preset-chip" data-preset="npc_cash" onclick="applyPlaystylePreset('npc_cash')">🕶️ Instant NPC Cash</button>
-                <button type="button" class="preset-chip" data-preset="fast_turns" onclick="applyPlaystylePreset('fast_turns')">🏃 Fast Workday (&le; 2h)</button>
+                <button type="button" class="preset-chip active" data-preset="best_now" onclick="applyPlaystylePreset('best_now')" title="Shows all in-stock non-trap items sorted strictly by highest Net Profit/Hour">⚡ Best Right Now</button>
+                <button type="button" class="preset-chip" data-preset="sleep" onclick="applyPlaystylePreset('sleep')" title="Finds the highest total-trip-profit long-haul flights (85m+ 1-way) to cover overnight/AFK windows">🌙 Overnight / Sleep</button>
+                <button type="button" class="preset-chip" data-preset="rehab" onclick="applyPlaystylePreset('rehab')" title="Plans a Zurich rehab run with drug discount options and offsets the rehab bill with Swiss cargo">🏥 Swiss Rehab</button>
+                <button type="button" class="preset-chip" data-preset="npc_cash" onclick="applyPlaystylePreset('npc_cash')" title="Filters to Contraband sold directly to Torn City NPC shops (0% Item Market tax, zero listing risk)">🕶️ Instant NPC Cash</button>
+                <button type="button" class="preset-chip" data-preset="fast_turns" onclick="applyPlaystylePreset('fast_turns')" title="Caps Round-Trip flight time at ≤ 2 hours (Mexico, Cayman Islands, Canada) for active grinding">🏃 Fast Workday (&le; 2h)</button>
             </div>
 
             <!-- Contextual Sleep / Swiss Rehab Planner Banner -->
@@ -1209,7 +1299,7 @@
                                 <option value="150" selected>Donator 150E (5h cap)</option>
                                 <option value="100">Non-Donator 100E (3h 20m)</option>
                             </select>
-                            <button type="button" class="pill-btn" id="btn-guard-0e" onclick="toggleGuardFilter('noEnergyWaste', this)" title="Hide flights that waste natural Energy/Nerve or overlap with your Drug Cooldown">No Energy Waste</button>
+                            <button type="button" class="pill-btn" id="btn-guard-0e" onclick="toggleGuardFilter('noEnergyWaste', this)" title="NO E WASTE RULE: Excludes flights whose Round-Trip exceeds your remaining Energy regen window (e.g. 5h for 150E Donator, 3h 20m for 100E Non-Donator), overflows 3+ Nerve, or collides with your live Drug Cooldown">No Energy Waste</button>
                             <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;text-transform:none;font-size:12px;color:var(--text-primary);" title="Travel 2.0: Pack 1 Xanax / Med in outbound luggage (-1 cargo slot) to consume mid-flight and clear Drug Cooldown conflicts">
                                 <input type="checkbox" id="chk-pack-xanax" onchange="onPackXanaxToggle()" style="accent-color:#10b981;"> 💊 Pack Xanax (-1 slot)
                             </label>
@@ -1275,8 +1365,8 @@
         <div class="view-pane" id="pane-museum">
             <div class="panel-grid-2">
                 <div class="tactical-panel">
-                    <h3>
-                        <span>🏛️ Museum Set Builder &amp; Arbitrage Calculator</span>
+                    <h3 class="museum-header-full">
+                        <span style="white-space:nowrap;">🏛️ Museum Set Builder &amp; Arbitrage Calculator</span>
                         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                             <span id="museum-live-pt-banner" class="mini-badge cyan">Live Points Market: —</span>
                             <a href="https://www.torn.com/museum.php" target="_blank" rel="noopener" class="act-link">Open Torn Museum ↗</a>
@@ -1301,8 +1391,11 @@
                             <label for="mus-point-price" title="Auto-synced from Torn live Points Market">Point Price ($)</label>
                             <input type="number" id="mus-point-price" class="ctrl-input wide" value="33500" min="5000" max="200000" step="100" onchange="onManualPointPriceEdit()">
                         </div>
-                        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;color:#10b981;cursor:pointer;">
-                            <input type="checkbox" id="mus-day-bonus" onchange="renderMuseumPlanner()" style="accent-color:#10b981;"> 🎉 Museum Day (+10% Points)
+                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:#10b981;cursor:pointer;">
+                            <input type="checkbox" id="mus-day-bonus" onchange="renderMuseumPlanner()"> 🎉 Museum Day (+10% Points)
+                        </label>
+                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:#fbbf24;cursor:pointer;" title="Buy Out-of-Stock pieces directly on the Torn Item Market instead of waiting to fly for them">
+                            <input type="checkbox" id="chk-mus-oos-market" onchange="toggleMuseumOosMarket(this.checked)"> 🛒 Price/Source OOS from Item Market
                         </label>
                     </div>
                     <div id="museum-arbitrage-summary" style="margin-bottom:12px;"></div>
@@ -1313,7 +1406,13 @@
                     <div class="museum-pieces-grid" id="museum-pieces-grid"></div>
                 </div>
                 <div class="tactical-panel">
-                    <h3><span>🗺️ Remaining Flights &amp; Route Plan</span><span id="mus-total-flights-badge" class="mini-badge cyan">0 Flights</span></h3>
+                    <h3>
+                        <span>🗺️ Remaining Flights &amp; Route Plan</span>
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <button type="button" class="btn-ctrl" id="btn-copy-museum-plan" onclick="copyMuseumRoutePlan(this)">📋 Copy Route Plan</button>
+                            <span id="mus-total-flights-badge" class="mini-badge cyan">0 Flights</span>
+                        </div>
+                    </h3>
                     <div id="museum-route-breakdown"></div>
                 </div>
             </div>
@@ -1332,6 +1431,7 @@
                     <div style="position:relative;height:330px;width:100%;">
                         <canvas id="travel-scatter-canvas"></canvas>
                     </div>
+                    <div id="scatter-inspect-card" style="display:none;margin-top:9px;padding:9px 12px;border-radius:var(--radius-sm);background:rgba(14,24,42,0.85);border:1px solid rgba(56,189,248,0.38);font-size:12px;"></div>
                     <div class="scatter-legend" id="scatter-legend-bar">
                         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                             <span class="sl-item"><span class="sl-dot" style="background:#38bdf8;"></span>Plushie</span>
@@ -1352,6 +1452,10 @@
                             <input type="number" id="sim-hours-day" class="ctrl-input" value="10" min="1" max="24" step="0.5" onchange="renderDailySimulator()">
                         </div>
                         <div class="ctrl-group">
+                            <label for="sim-turnaround-mins" title="Realistic ground buffer per round trip for landing, buying, and re-boarding (default 2m)">Turnaround Buffer (min)</label>
+                            <input type="number" id="sim-turnaround-mins" class="ctrl-input" value="2" min="0" max="30" step="1" onchange="onSimTurnaroundChange()">
+                        </div>
+                        <div class="ctrl-group">
                             <label for="sim-preset">Schedule Preset</label>
                             <select id="sim-preset" class="ctrl-select" onchange="applySimulatorPreset()">
                                 <option value="custom">Custom Hours</option>
@@ -1360,8 +1464,8 @@
                                 <option value="hardcore">Hardcore Pilot (16h/day)</option>
                             </select>
                         </div>
-                        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);cursor:pointer;">
-                            <input type="checkbox" id="sim-pi-upkeep" checked onchange="renderDailySimulator()" style="accent-color:#f59e0b;"> Deduct PI Upkeep ($352.5k/day)
+                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);cursor:pointer;">
+                            <input type="checkbox" id="sim-pi-upkeep" checked onchange="renderDailySimulator()"> Deduct PI Upkeep ($352.5k/day)
                         </label>
                     </div>
                     <div id="daily-sim-output"></div>
@@ -1377,7 +1481,10 @@
                 <div class="tactical-panel">
                     <h3>
                         <span>🏅 50-Flight Country Honor Bar &amp; Merit Tracker</span>
-                        <span id="merits-completed-badge" class="mini-badge green">0 / 11 Completed</span>
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <button type="button" class="btn-ctrl" id="btn-sync-merits" onclick="autoSyncFlightMeritsFromApi(true)" title="Sync your 11 country flight counts from Torn API personalstats">⚡ Auto-Sync Flight Merits</button>
+                            <span id="merits-completed-badge" class="mini-badge green">0 / 11 Completed</span>
+                        </div>
                     </h3>
                     <div style="font-size:12px;color:var(--text-tertiary);margin-bottom:10px;">
                         Every country grants an Honor Bar merit at <strong>50 flights</strong>. Logging a trip from an expanded row or Country card automatically increments that destination's flight counter.
@@ -1589,6 +1696,10 @@ let watchedItemKeys = new Set(JSON.parse(localStorage.getItem('travelWatchedItem
 let countryMeritCounts = JSON.parse(localStorage.getItem('travelMeritCounts') || '{}');
 let personalTripLog = JSON.parse(localStorage.getItem('travelPersonalTripLog') || '[]');
 let museumOwnedMap = JSON.parse(localStorage.getItem('travelMuseumOwned') || '{}');
+let museumSourceOosFromMarket = localStorage.getItem('travelMusOosMkt') === '1';
+let simTurnaroundMins = Math.max(0, Math.min(30, parseInt(localStorage.getItem('travelSimTurnaroundMins') || '2', 10) || 0));
+let lastUpdatedUnixMs = 0;
+let lastComputedMuseumGroups = [];
 
 // ── Formatting Helpers ───────────────────────────────────────────────────────
 function fmtSignedMoney(n) {
@@ -1702,46 +1813,62 @@ function getSellArbitrageBreakdown(item, category, cbRef) {
 
     let netSell = mkt5;
     let channelLabel = 'Mkt -5%';
+    let sellTargetFull = 'Item Market (-5%)';
+    let usesSportsSciNpc = false;
 
     if (sellBasis === 'smart_auto') {
         if (npcFixed > 0 && npcFixed >= mkt5) {
             netSell = npcFixed;
             channelLabel = `${npcShop || 'NPC'} 0%`;
+            sellTargetFull = `${npcShop || 'City NPC'} (0%)`;
+            usesSportsSciNpc = Boolean(item.requiresSportsSciEdu || cbRef?.requiresSportsSciEdu);
         } else {
             netSell = mkt5;
             channelLabel = 'Mkt -5%';
+            sellTargetFull = 'Item Market (-5%)';
         }
     } else if (sellBasis === 'market_5') {
         netSell = mkt5;
         channelLabel = 'Mkt -5%';
+        sellTargetFull = 'Item Market (-5%)';
     } else if (sellBasis === 'market_anon_15') {
         netSell = mktAnon15;
         channelLabel = 'Anon -15%';
+        sellTargetFull = 'Anon Market (-15%)';
     } else if (sellBasis === 'bazaar_0') {
         netSell = bazaar0;
         channelLabel = 'Bazaar 0%';
+        sellTargetFull = 'Bazaar (0%)';
     } else if (sellBasis === 'custom_trader') {
         netSell = traderCustom;
         channelLabel = `Trader ${customTraderPct}%`;
+        sellTargetFull = `Trader (${customTraderPct}%)`;
     } else if (sellBasis === 'npc_museum') {
         if (npcFixed > 0) {
             netSell = npcFixed;
             channelLabel = `${npcShop || 'NPC'} 0%`;
+            sellTargetFull = `${npcShop || 'City NPC'} (0%)`;
+            usesSportsSciNpc = Boolean(item.requiresSportsSciEdu || cbRef?.requiresSportsSciEdu);
         } else if (museumVal > 0) {
             netSell = museumVal;
             channelLabel = `Museum (${museumPts === 4.1667 ? '25pt/6' : museumPts + 'pt'})`;
+            sellTargetFull = 'Torn Museum';
         } else if (Number(item.sellPrice || 0) > mkt * 0.85) {
             netSell = Number(item.sellPrice);
             channelLabel = 'NPC 0%';
+            sellTargetFull = 'City NPC (0%)';
         } else {
             netSell = mkt5;
             channelLabel = 'Mkt -5%';
+            sellTargetFull = 'Item Market (-5%)';
         }
     }
 
     return {
         netSell,
         channelLabel,
+        sellTargetFull,
+        usesSportsSciNpc,
         mkt5,
         bazaar0,
         npcShop,
@@ -1877,7 +2004,8 @@ function getTravelMetrics(item) {
 
     const burnRate = Number(item.burnRatePerMin || (category === 'plushie' || category === 'flower' ? 16 : 3));
     const projectedStockAtLanding = Math.max(0, Math.round(stock - burnRate * oneWayMins));
-    const stockAtRisk = !isOutOfStock && (stock < effectiveCap || projectedStockAtLanding < effectiveCap);
+    const lowStockThreshold = Math.max(250, effectiveCap * 5);
+    const stockAtRisk = !isOutOfStock && (stock < lowStockThreshold || (stock < 500 && projectedStockAtLanding < effectiveCap));
 
     let cbDeal = item.contrabandRange || null;
     if (!cbDeal && cbRef && cbRef.baseCost > 0) {
@@ -1923,6 +2051,7 @@ function getTravelMetrics(item) {
         isOutOfStock,
         exceedsBudget,
         stockAtRisk,
+        lowStockThreshold,
         projectedStockAtLanding,
         cbDeal,
         snipe,
@@ -2019,6 +2148,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (bInp && budgetCap > 0) bInp.value = budgetCap.toLocaleString();
     const mpEl = document.getElementById('mus-point-price');
     if (mpEl) mpEl.value = String(livePointPrice);
+    const oosMktEl = document.getElementById('chk-mus-oos-market');
+    if (oosMktEl) oosMktEl.checked = museumSourceOosFromMarket;
+    const simBufEl = document.getElementById('sim-turnaround-mins');
+    if (simBufEl) simBufEl.value = String(simTurnaroundMins);
 
     syncModeToBuilderBadge();
     restoreCapacityBuilderInputs();
@@ -2082,6 +2215,10 @@ async function loadProfits(showSpin = false) {
             if (!hasUserSetRehabDiscount && data.playerContext.detectedPerks && data.playerContext.detectedPerks.rehabDiscountPct !== null && data.playerContext.detectedPerks.rehabDiscountPct !== undefined) {
                 swissRehabDiscountPct = Number(data.playerContext.detectedPerks.rehabDiscountPct);
             }
+            if (data.playerContext.travelCounts && !localStorage.getItem('travelMeritsAutoSyncedOnce')) {
+                applyTravelCountsMap(data.playerContext.travelCounts, false);
+                localStorage.setItem('travelMeritsAutoSyncedOnce', '1');
+            }
             applyLivePlayerContextBanner(livePlayerContext);
         }
 
@@ -2119,7 +2256,8 @@ async function loadProfits(showSpin = false) {
         refreshAllViews();
         checkRestockAlertsOnRefresh();
 
-        document.getElementById('last-updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+        lastUpdatedUnixMs = Date.now();
+        updateRestockTimer();
     } catch (err) {
         if (!allItems.length) {
             tbody.innerHTML = `<tr><td colspan="7" style="padding:30px;text-align:center;color:var(--accent-crimson, #ef4444);">❌ ${escHtml(err.message)}</td></tr>`;
@@ -2144,12 +2282,12 @@ function applyLivePlayerContextBanner(ctx) {
     if (ctx.name) parts.push(`<strong>${escHtml(ctx.name)}</strong>`);
     if (ctx.energy) parts.push(`⚡ ${ctx.energy.current}/${ctx.energy.maximum}E`);
     if (ctx.nerve) parts.push(`🧠 ${ctx.nerve.current}/${ctx.nerve.maximum}N`);
-    if (ctx.cooldowns && ctx.cooldowns.drug > 0) parts.push(`💊 CD ${fmtMins(ctx.cooldowns.drug / 60)}`);
-    else parts.push(`💊 CD Ready`);
+    if (ctx.cooldowns && ctx.cooldowns.drug > 0) parts.push(`<span style="white-space:nowrap;">💊 CD ${fmtMins(ctx.cooldowns.drug / 60)}</span>`);
+    else parts.push(`<span style="white-space:nowrap;">💊 CD Ready</span>`);
     if (ctx.travel && ctx.travel.timeLeft > 0) {
-        parts.push(`✈️ To ${escHtml(ctx.travel.destination)} (${fmtMins(ctx.travel.timeLeft / 60)})`);
+        parts.push(`<span style="white-space:nowrap;">✈️ To ${escHtml(ctx.travel.destination)} (${fmtMins(ctx.travel.timeLeft / 60)})</span>`);
     } else if (ctx.travel && ctx.travel.destination && ctx.travel.destination !== 'Torn') {
-        parts.push(`🌍 ${escHtml(ctx.travel.destination)}`);
+        parts.push(`<span style="white-space:nowrap;">🌍 ${escHtml(ctx.travel.destination)}</span>`);
     }
     banner.innerHTML = parts.join(' • ');
 }
@@ -2350,124 +2488,8 @@ function updateKPIs() {
     }
 }
 
-function renderAdvisorBanner() {
-    if (!allItems.length) return;
-    const computed = allItems.map(getTravelMetrics).filter(i => !i.isOutOfStock && i.totalProfit > 0 && i.liquidityTier !== 'trap');
-    const guardSafe = computed.filter(i => !i.exceedsBudget && !i.stockAtRisk && i.energyWasted === 0 && !i.drugCollision);
-
-    const pick1 = [...(guardSafe.length ? guardSafe : computed)].sort((a, b) => b.profitPerHr - a.profitPerHr)[0];
-    const pick2 = [...computed]
-        .filter(i => (!pick1 || i.id !== pick1.id) && i.roundTripMins <= 120 && !i.exceedsBudget && (i.category === 'plushie' || i.category === 'flower' || i.liquidityTier === 'instant_npc'))
-        .sort((a, b) => b.profitPerHr - a.profitPerHr)[0]
-        || [...computed].filter(i => (!pick1 || i.id !== pick1.id) && i.roundTripMins <= 120).sort((a, b) => b.profitPerHr - a.profitPerHr)[0];
-
-    // Strictly direct City NPC shop items ONLY (Pawn Shop, Nikeh Performance, Jewelry Store, Pharmacy — never Museum barter collectibles)
-    const allInStockComputed = allItems.map(getTravelMetrics).filter(i => !i.isOutOfStock && !i.exceedsBudget);
-    const npcPool = allInStockComputed
-        .filter(i => i.sellArb && i.sellArb.npcFixed > 0 && i.sellArb.npcShop && i.sellArb.npcShop !== 'Museum')
-        .map(i => {
-            const npcTrip = (i.sellArb.npcFixed - i.cost) * i.tripUnits - i.flightCost;
-            const npcPph = i.roundTripMins > 0 ? (npcTrip / i.roundTripMins) * 60 : 0;
-            return { item: i, npcTrip, npcPph };
-        })
-        .filter(x => x.npcTrip > 0)
-        .sort((a, b) => b.npcPph - a.npcPph);
-    const pick3Entry = npcPool.find(x => (!pick1 || x.item.id !== pick1.id) && (!pick2 || x.item.id !== pick2.id)) || npcPool[0] || null;
-    const pick3 = pick3Entry ? pick3Entry.item : null;
-
-    function fillSlot(slotNum, item, fallbackMsg, overrideMetrics) {
-        const tEl = document.getElementById(`adv-${slotNum}-title`);
-        const mEl = document.getElementById(`adv-${slotNum}-meta`);
-        const bEl = document.getElementById(`adv-${slotNum}-badge`);
-        const aEl = document.getElementById(`adv-${slotNum}-actions`);
-        if (!tEl || !mEl || !aEl) return;
-        if (!item) {
-            tEl.textContent = fallbackMsg;
-            mEl.textContent = 'Check OOS items or adjust Budget / Mode';
-            if (bEl) {
-                bEl.textContent = slotNum === 3 ? '0% Tax • City NPC' : 'Waiting';
-                bEl.className = 'mini-badge ' + (slotNum === 3 ? 'purple' : 'amber');
-            }
-            aEl.innerHTML = '';
-            return;
-        }
-        const shortCtry = TRAVEL_2_COUNTRIES[item.country]?.short || item.country;
-        tEl.innerHTML = `${item.flag} ${escHtml(item.name)} <span style="font-weight:600;color:var(--text-secondary);">(${escHtml(shortCtry)})</span>`;
-
-        if (slotNum === 3 && overrideMetrics) {
-            mEl.innerHTML = `<span style="color:#c084fc;font-weight:800;">${fmtCompactMoney(overrideMetrics.npcPph)}/hr</span> • <span>${fmtCompactMoney(overrideMetrics.npcTrip)}</span> • <span>${fmtMins(item.roundTripMins)}</span>`;
-            mEl.title = `${fmtSignedMoney(overrideMetrics.npcPph)}/hr • ${fmtSignedMoney(overrideMetrics.npcTrip)} trip • Sell to ${item.sellArb.npcShop} (0% tax)`;
-            if (bEl) {
-                bEl.textContent = item.sellArb.requiresSportsSciEdu ? `${item.sellArb.npcShop} (Edu)` : `0% • ${item.sellArb.npcShop}`;
-                bEl.className = 'mini-badge ' + (item.sellArb.requiresSportsSciEdu ? 'amber' : 'purple');
-                bEl.title = item.sellArb.requiresSportsSciEdu
-                    ? 'Requires Bachelor of Sports Science (EDU2120) education to sell to Nikeh Performance for 0% tax cash'
-                    : `Instant 0% tax, 0% mug sale to Torn City ${item.sellArb.npcShop}`;
-            }
-        } else {
-            mEl.innerHTML = `<span style="color:#38bdf8;font-weight:800;">${fmtCompactMoney(item.profitPerHr)}/hr</span> • <span>${fmtCompactMoney(item.totalProfit)}</span> • <span>${fmtMins(item.roundTripMins)}</span>`;
-            mEl.title = `${fmtSignedMoney(item.profitPerHr)}/hr • ${fmtSignedMoney(item.totalProfit)} trip • ${fmtMins(item.roundTripMins)} round-trip`;
-            if (bEl) {
-                if (slotNum === 2) {
-                    bEl.textContent = `${fmtMins(item.roundTripMins)} RT`;
-                    bEl.className = 'mini-badge cyan';
-                    bEl.title = 'Fast turnaround ≤ 2h flight';
-                } else {
-                    bEl.textContent = item.energyWasted === 0 ? 'No E Waste' : `-${item.energyWasted}E Waste`;
-                    bEl.className = 'mini-badge ' + (item.energyWasted === 0 ? 'green' : 'amber');
-                    bEl.title = item.energyWasted === 0
-                        ? 'Flight finishes before your natural energy bar hits full'
-                        : `Round trip overflows your natural energy cap by ${item.energyWasted}E`;
-                }
-            }
-        }
-
-        aEl.innerHTML = `
-            <button type="button" class="act-link" onclick="focusCountryInTable('${escHtml(item.country)}')" title="Filter Profit Table to ${escHtml(item.country)}">${escHtml(shortCtry)}</button>
-            <button type="button" class="act-link" onclick="copyExactCash(${item.cashAbroad}, this, event)" title="Copy exact abroad purchase cash ($${item.cashAbroad.toLocaleString()})">💵 ${fmtCompactMoney(item.cashAbroad)}</button>
-            <a href="https://www.torn.com/travelagency.php" target="_blank" rel="noopener" class="act-link">Fly ↗</a>
-        `;
-    }
-
-    fillSlot(1, pick1, 'No zero-waste runs match current filters');
-    fillSlot(2, pick2, 'No fast runs (≤ 2h) in stock');
-    fillSlot(3, pick3, 'No profitable City NPC items in stock', pick3Entry);
-}
-
-function toggleRowDrawer(watchKey, ev) {
-    if (ev && ev.target && ev.target.closest('a, button, input, select')) return;
-    expandedRowKey = expandedRowKey === watchKey ? null : watchKey;
-    renderTable();
-}
-
-// ── Render Streamlined 9-Column Table + Click-to-Expand Tactical Drawer ──────
-function renderTable() {
-    const tbody = document.getElementById('profits-tbody');
-    if (!tbody) return;
-
-    let computed = allItems.map(getTravelMetrics);
-
-    // Group by country for fast Split-Cargo calculation
-    const byCountryMap = new Map();
-    computed.forEach(itm => {
-        if (!byCountryMap.has(itm.country)) byCountryMap.set(itm.country, []);
-        byCountryMap.get(itm.country).push(itm);
-    });
-
-    // True profit rank across liquid profitable in-stock items (never award medals to losses or vanity traps)
-    const rankedProfitOrder = [...computed]
-        .filter(i => i.totalProfit > 0 && !i.isOutOfStock && i.liquidityTier !== 'trap')
-        .sort((a, b) => b.profitPerHr - a.profitPerHr);
-    const trueRankMap = new Map();
-    rankedProfitOrder.forEach((itm, idx) => {
-        trueRankMap.set(`${itm.countryCode}_${itm.id}`, idx + 1);
-    });
-    computed.forEach((itm) => {
-        itm.trueProfitRank = trueRankMap.get(`${itm.countryCode}_${itm.id}`) || 999;
-    });
-
-    // Apply Filters
-    let items = computed;
+function getFilteredItemsForActiveControls(computedItems) {
+    let items = computedItems;
     if (activeCategory !== 'all') {
         items = items.filter(i => i.category === activeCategory);
     }
@@ -2513,6 +2535,144 @@ function renderTable() {
             (i.sellArb.npcShop && i.sellArb.npcShop.toLowerCase().includes(q))
         );
     }
+    return items;
+}
+
+function renderAdvisorBanner() {
+    if (!allItems.length) return;
+    const computedAll = allItems.map(getTravelMetrics);
+    const activeFiltered = getFilteredItemsForActiveControls(computedAll)
+        .filter(i => (inStockOnly ? i.stock > 0 : true) && i.totalProfit > 0 && !i.exceedsBudget);
+
+    // Card 1 (#1 Best $/hr): strictly the highest $/hr qualifying row from the same active Profit Table filter pool!
+    const pick1 = [...activeFiltered].sort((a, b) => b.profitPerHr - a.profitPerHr)[0] || null;
+
+    // Card 2 (Fast Run <= 2h): from the same filtered pool with <= 120m round-trip
+    const fastPool = [...activeFiltered].filter(i => i.roundTripMins <= 120).sort((a, b) => b.profitPerHr - a.profitPerHr);
+    const pick2 = fastPool.find(i => !pick1 || i.watchKey !== pick1.watchKey) || fastPool[0] || null;
+
+    // Card 3 (Best Instant NPC Cash): direct City NPC shop items within active stock/budget/country/flight constraints
+    const npcBasePool = computedAll.filter(i =>
+        (!inStockOnly || i.stock > 0) &&
+        !i.exceedsBudget &&
+        (selectedCountries.size === 0 || selectedCountries.has(i.country)) &&
+        (maxFlightRtMins <= 0 || i.roundTripMins <= maxFlightRtMins) &&
+        i.sellArb && i.sellArb.npcFixed > 0 && i.sellArb.npcShop && i.sellArb.npcShop !== 'Museum'
+    );
+    const npcPool = npcBasePool
+        .map(i => {
+            const npcTrip = (i.sellArb.npcFixed - i.cost) * i.tripUnits - i.flightCost;
+            const npcPph = i.roundTripMins > 0 ? (npcTrip / i.roundTripMins) * 60 : 0;
+            return { item: i, npcTrip, npcPph };
+        })
+        .filter(x => x.npcTrip > 0)
+        .sort((a, b) => b.npcPph - a.npcPph);
+    const pick3Entry = npcPool.find(x => (!pick1 || x.item.watchKey !== pick1.watchKey) && (!pick2 || x.item.watchKey !== pick2.watchKey)) || npcPool[0] || null;
+    const pick3 = pick3Entry ? pick3Entry.item : null;
+
+    function fillSlot(slotNum, item, fallbackMsg, overrideMetrics) {
+        const tEl = document.getElementById(`adv-${slotNum}-title`);
+        const metricsEl = document.getElementById(`adv-${slotNum}-metrics`);
+        const mEl = document.getElementById(`adv-${slotNum}-meta`);
+        const bEl = document.getElementById(`adv-${slotNum}-badge`);
+        const aEl = document.getElementById(`adv-${slotNum}-actions`);
+        if (!tEl || !metricsEl || !mEl || !aEl) return;
+        if (!item) {
+            tEl.textContent = fallbackMsg;
+            metricsEl.innerHTML = '<span style="color:var(--text-tertiary);">Check OOS toggle or Filters</span>';
+            mEl.textContent = 'No qualifying flights';
+            if (bEl) {
+                bEl.textContent = slotNum === 3 ? '0% Tax • City NPC' : 'Waiting';
+                bEl.className = 'mini-badge ' + (slotNum === 3 ? 'purple' : 'amber');
+            }
+            aEl.innerHTML = '';
+            return;
+        }
+        const shortCtry = TRAVEL_2_COUNTRIES[item.country]?.short || item.country;
+        const retClock = item.snipe?.retTct ? item.snipe.retTct.replace(' TCT', '') : '—';
+        tEl.innerHTML = `${item.flag} ${escHtml(item.name)} <span style="font-weight:600;color:var(--text-secondary);">(${escHtml(shortCtry)}${item.isOutOfStock ? ' • OOS' : ''})</span>`;
+
+        const activePph = (slotNum === 3 && overrideMetrics) ? overrideMetrics.npcPph : item.profitPerHr;
+        const activeTrip = (slotNum === 3 && overrideMetrics) ? overrideMetrics.npcTrip : item.totalProfit;
+        const pphColor = slotNum === 3 ? '#c084fc' : '#38bdf8';
+
+        // 2-Row Clean Footer: Row 1 = full $/hr + full Trip $, Row 2 = Country + Cash + Return TCT + Fly
+        metricsEl.innerHTML = `<span style="color:${pphColor};font-weight:800;font-size:13px;">${fmtSignedMoney(activePph)}/hr</span><span>•</span><span style="color:#10b981;font-weight:700;">Trip ${fmtSignedMoney(activeTrip)}</span><span style="color:var(--text-tertiary);">(${item.tripUnits}×)</span>`;
+        mEl.innerHTML = `<span>${fmtMins(item.roundTripMins)} RT</span> • <span title="Estimated Return Time (Current TCT + Round-Trip)">Back ${escHtml(retClock)} TCT</span>`;
+
+        if (bEl) {
+            if (slotNum === 3 && overrideMetrics) {
+                bEl.textContent = item.sellArb.requiresSportsSciEdu ? `${item.sellArb.npcShop} (Edu)` : `0% • ${item.sellArb.npcShop}`;
+                bEl.className = 'mini-badge ' + (item.sellArb.requiresSportsSciEdu ? 'amber' : 'purple');
+                bEl.title = item.sellArb.requiresSportsSciEdu
+                    ? 'Requires Bachelor of Sports Science (EDU2120) education to sell to Nikeh Performance for 0% tax cash'
+                    : `Instant 0% tax, 0% mug sale to Torn City ${item.sellArb.npcShop}`;
+            } else if (slotNum === 2) {
+                bEl.textContent = `${fmtMins(item.roundTripMins)} RT`;
+                bEl.className = 'mini-badge cyan';
+                bEl.title = 'Top ≤ 2h round-trip run matching active filters';
+            } else {
+                const ew = item.energyWasted;
+                if (guardFilters.noEnergyWaste) {
+                    bEl.textContent = 'No E Waste (Active)';
+                    bEl.className = 'mini-badge green';
+                    bEl.title = 'NO E WASTE filter is ON: strictly selecting highest $/hr flight within your energy/nerve regen cap';
+                } else {
+                    bEl.textContent = ew === 0 ? '0E Waste' : `-${ew}E Cap`;
+                    bEl.className = 'mini-badge ' + (ew === 0 ? 'green' : 'amber');
+                    bEl.title = ew === 0
+                        ? 'Matches top Profit Table row • finishes before natural energy hits full'
+                        : `Matches top Profit Table row • overflows natural energy cap by ~${ew}E (enable No Energy Waste in Filters to constrain)`;
+                }
+            }
+        }
+
+        aEl.innerHTML = `
+            <button type="button" class="act-link" onclick="focusCountryInTable('${escHtml(item.country)}')" title="Filter Profit Table to ${escHtml(item.country)}">${escHtml(shortCtry)}</button>
+            <button type="button" class="act-link" onclick="copyExactCash(${item.cashAbroad}, this, event)" title="Copy exact abroad purchase cash ($${item.cashAbroad.toLocaleString()})">💵 ${fmtSignedMoney(item.cashAbroad)}</button>
+            <a href="https://www.torn.com/travelagency.php" target="_blank" rel="noopener" class="act-link">Fly ↗</a>
+        `;
+    }
+
+    fillSlot(1, pick1, 'No qualifying runs match current filters');
+    fillSlot(2, pick2, 'No fast runs (≤ 2h) match filters');
+    fillSlot(3, pick3, 'No profitable City NPC items in stock', pick3Entry);
+}
+
+function toggleRowDrawer(watchKey, ev) {
+    if (ev && ev.target && ev.target.closest('a, button, input, select')) return;
+    expandedRowKey = expandedRowKey === watchKey ? null : watchKey;
+    renderTable();
+}
+
+// ── Render Streamlined 9-Column Table + Click-to-Expand Tactical Drawer ──────
+function renderTable() {
+    const tbody = document.getElementById('profits-tbody');
+    if (!tbody) return;
+
+    let computed = allItems.map(getTravelMetrics);
+
+    // Group by country for fast Split-Cargo calculation
+    const byCountryMap = new Map();
+    computed.forEach(itm => {
+        if (!byCountryMap.has(itm.country)) byCountryMap.set(itm.country, []);
+        byCountryMap.get(itm.country).push(itm);
+    });
+
+    // True profit rank across liquid profitable in-stock items (never award medals to losses or vanity traps)
+    const rankedProfitOrder = [...computed]
+        .filter(i => i.totalProfit > 0 && !i.isOutOfStock && i.liquidityTier !== 'trap')
+        .sort((a, b) => b.profitPerHr - a.profitPerHr);
+    const trueRankMap = new Map();
+    rankedProfitOrder.forEach((itm, idx) => {
+        trueRankMap.set(`${itm.countryCode}_${itm.id}`, idx + 1);
+    });
+    computed.forEach((itm) => {
+        itm.trueProfitRank = trueRankMap.get(`${itm.countryCode}_${itm.id}`) || 999;
+    });
+
+    // Apply exact same active filters used by #1 Best $/hr KPI Card
+    let items = getFilteredItemsForActiveControls(computed);
 
     // Sort
     items.sort((a, b) => {
@@ -2602,8 +2762,11 @@ function renderTable() {
                          <div class="sub-calc"><span class="mini-badge ${age.cls}" title="${escHtml(rsTitle)}">${escHtml(rsText)} • ${age.label}</span></div>`;
         } else {
             const stCls = item.stockAtRisk ? 'stock-low' : 'stock-ok';
+            const stTooltip = item.stockAtRisk
+                ? `Low stock (${item.stock.toLocaleString()} units) — Low threshold: < ${item.lowStockThreshold.toLocaleString()} units (or < 5× capacity / projected < ${item.effectiveCap} at landing)`
+                : `Healthy stock (${item.stock.toLocaleString()} units) — Low threshold: < ${item.lowStockThreshold.toLocaleString()} units`;
             const burnNote = item.stockAtRisk ? ` <span style="font-size:11px;color:#fbbf24;" title="Projected ~${item.projectedStockAtLanding} left by landing">Low</span>` : '';
-            stockHtml = `<div class="primary-cell-val"><span class="${stCls}">${item.stock.toLocaleString()}</span>${burnNote}</div>
+            stockHtml = `<div class="primary-cell-val"><span class="${stCls}" title="${escHtml(stTooltip)}">${item.stock.toLocaleString()}</span>${burnNote}</div>
                          <div class="sub-calc"><span class="mini-badge ${age.cls}">${age.label}</span></div>`;
         }
 
@@ -2685,9 +2848,9 @@ function renderTable() {
                                 <span class="mini-badge cyan">${escHtml(item.sellArb.channelLabel)}</span>
                             </div>
                             <div style="font-size:12px;font-family:var(--font-mono);display:flex;flex-direction:column;gap:3px;">
-                                <div>Item Market (-5% fee): <strong>${fmtSignedMoney(item.sellArb.mkt5)}</strong> (Profit ${fmtSignedMoney(item.sellArb.mkt5 - item.cost)})</div>
-                                <div>Bazaar / Direct Trade (0%): <strong>${fmtSignedMoney(item.sellArb.bazaar0)}</strong> (Profit ${fmtSignedMoney(item.sellArb.bazaar0 - item.cost)})</div>
-                                ${item.sellArb.npcFixed > 0 ? `<div style="color:#34d399;">🏪 City ${escHtml(item.sellArb.npcShop)} (0% tax): <strong>${fmtSignedMoney(item.sellArb.npcFixed)}</strong> (Profit ${fmtSignedMoney(item.sellArb.npcFixed - item.cost)})</div>` : ''}
+                                <div>Item Market (-5% fee): <strong>${fmtSignedMoney(item.sellArb.mkt5)}</strong> <span style="white-space:nowrap;">(Profit ${fmtSignedMoney(item.sellArb.mkt5 - item.cost)})</span></div>
+                                <div>Bazaar / Direct Trade (0%): <strong>${fmtSignedMoney(item.sellArb.bazaar0)}</strong> <span style="white-space:nowrap;">(Profit ${fmtSignedMoney(item.sellArb.bazaar0 - item.cost)})</span></div>
+                                ${item.sellArb.npcFixed > 0 ? `<div style="color:#34d399;">🏪 City ${escHtml(item.sellArb.npcShop)} (0% tax): <strong>${fmtSignedMoney(item.sellArb.npcFixed)}</strong> <span style="white-space:nowrap;">(Profit ${fmtSignedMoney(item.sellArb.npcFixed - item.cost)})</span></div>` : ''}
                                 ${item.sellArb.museumPts > 0 ? `<div style="color:#c084fc;">🏛️ Torn Museum (${item.sellArb.museumPts === 4.1667 ? '25 pts / 6-set' : item.sellArb.museumPts + ' pts'}): <strong>~${fmtSignedMoney(item.sellArb.museumVal)}</strong></div>` : ''}
                             </div>
                             <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:2px;">${mugTxt} <span class="mini-badge cyan">+${item.roi.toFixed(0)}% ROI</span></div>
@@ -2749,7 +2912,7 @@ function renderTable() {
             </td>
             <td class="flight-time">
                 <div class="primary-cell-val" style="font-family:var(--font-mono);">${fmtMins(item.roundTripMins)} <span style="font-size:11.5px;font-weight:500;color:var(--text-tertiary);">(${fmtMins(item.flightTimeMins)} 1W)</span></div>
-                <div class="sub-calc">${item.snipe.snipeBadge || `<span>Lands ${item.snipe.landTct}</span>`}</div>
+                <div class="sub-calc">${item.snipe.snipeBadge ? `${item.snipe.snipeBadge} <span title="Estimated return back to Torn if departing now">• Back ${item.snipe.retTct.replace(' TCT', '')}</span>` : `<span>Lands ${item.snipe.landTct.replace(' TCT', '')} • Back ${item.snipe.retTct}</span>`}</div>
             </td>
             <td>${stockHtml}</td>
             <td style="font-family:var(--font-mono);" title="Buy $${item.cost.toLocaleString()} → Net Sell $${item.netSellPrice.toLocaleString()} (${escHtml(item.sellArb.channelLabel)})">
@@ -2779,16 +2942,23 @@ function renderCountryCommandCards() {
     const grid = document.getElementById('country-command-grid');
     if (!grid || !allItems.length) return;
 
-    const computed = allItems.map(getTravelMetrics).filter(i => !guardFilters.hideTraps || i.liquidityTier !== 'trap');
+    // When Hide Traps is ON, strictly exclude liquidity traps AND negative/zero net-profit items
+    const computed = allItems.map(getTravelMetrics).filter(i => {
+        if (guardFilters.hideTraps) {
+            return i.liquidityTier !== 'trap' && i.totalProfit > 0;
+        }
+        return true;
+    });
 
     const cards = Object.values(TRAVEL_2_COUNTRIES).map(cMeta => {
         const cItems = computed.filter(i => i.country === cMeta.name);
         const inStock = cItems.filter(i => !i.isOutOfStock).sort((a, b) => b.profitPerHr - a.profitPerHr);
-        const allSorted = [...cItems].sort((a, b) => b.profitPerHr - a.profitPerHr);
+        const oosFallback = inStockOnly ? [] : cItems.filter(i => i.isOutOfStock).sort((a, b) => b.profitPerHr - a.profitPerHr);
+        const ordered = [...inStock, ...oosFallback];
 
-        const top1 = inStock[0] || allSorted[0] || null;
-        const backup2 = inStock[1] || allSorted[1] || null;
-        const backup3 = inStock[2] || allSorted[2] || null;
+        const top1 = ordered[0] || null;
+        const backup2 = ordered[1] || null;
+        const backup3 = ordered[2] || null;
         const splitPlan = top1 ? computeSplitCargoPlan(top1, cItems) : null;
 
         const oneWay = getOneWayFlightMins(cMeta.name);
@@ -2799,38 +2969,45 @@ function renderCountryCommandCards() {
 
         let statusPill = `<span class="mini-badge green">🟢 Leave Now</span>`;
         if (!inStock.length || age.mins > 20) {
-            statusPill = `<span class="mini-badge red">🔴 Out of Stock / Stale</span>`;
+            statusPill = `<span class="mini-badge red">${!inStock.length ? '🔴 No Profitable Stock' : '🔴 Feed Stale'}</span>`;
         } else if (top1 && top1.stockAtRisk) {
-            statusPill = `<span class="mini-badge amber">🟡 Low Stock / Fast Burn</span>`;
+            statusPill = `<span class="mini-badge amber" title="Top item has < ${top1.lowStockThreshold} units in stock or projected < ${top1.effectiveCap} at landing">🟡 Low Stock / Fast Burn</span>`;
         }
 
         const renderSlot = (itm, rankLbl, isPrimary) => {
             if (!itm) return '';
             const cls = itm.profitPerHr >= 0 ? 'profit-hr' : 'profit-loss';
-            const hasCityNpc = itm.sellArb?.npcFixed > 0 && itm.sellArb?.npcShop && itm.sellArb.npcShop !== 'Museum';
-            const shopRouteLabel = hasCityNpc
-                ? `Buy: ${escHtml(itm.shopType)} → Sell: ${escHtml(itm.sellArb.npcShop)}`
-                : (itm.sellArb?.npcShop === 'Museum'
-                    ? `Buy: ${escHtml(itm.shopType)} → Museum`
-                    : `Buy: ${escHtml(itm.shopType)} → ${escHtml(itm.sellArb.channelLabel)}`);
-            const eduMini = itm.sellArb?.requiresSportsSciEdu ? ` <span class="mini-badge amber" title="Requires Bachelor of Sports Science (EDU2120) to sell to Nikeh Performance">🎓 Edu</span>` : '';
+            const shopRouteLabel = `Buy: ${escHtml(itm.shopType)} → Sell: ${escHtml(itm.sellArb.sellTargetFull)}`;
+            const eduMini = itm.sellArb?.usesSportsSciNpc
+                ? `<span class="mini-badge amber" style="flex-shrink:0;" title="Selling to Nikeh Performance requires Bachelor of Sports Science (EDU2120)">🎓 Edu</span>`
+                : '';
+            const stockPill = itm.isOutOfStock
+                ? `<span class="mini-badge red" style="flex-shrink:0;">OOS</span>`
+                : `<span class="mini-badge ${itm.stockAtRisk ? 'amber' : 'green'}" style="flex-shrink:0;" title="Live Stock: ${itm.stock.toLocaleString()} (Low threshold: < ${itm.lowStockThreshold.toLocaleString()})">${itm.stock.toLocaleString()}</span>`;
             return `
                 <div class="cc-item-slot ${isPrimary ? 'primary' : ''}">
-                    <div style="min-width:0;">
-                        <div style="font-weight:800;font-size:12.5px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                            ${rankLbl}: ${escHtml(itm.name)} ${itm.isOutOfStock ? '<span class="mini-badge red">OOS</span>' : `<span class="mini-badge green">${itm.stock.toLocaleString()}</span>`}${eduMini}
+                    <div style="min-width:0;flex:1 1 auto;">
+                        <div style="display:flex;align-items:center;gap:5px;min-width:0;">
+                            <span style="font-weight:800;font-size:12.5px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escHtml(rankLbl + ': ' + itm.name)}">
+                                ${rankLbl}: ${escHtml(itm.name)}
+                            </span>
+                            ${stockPill}${eduMini}
                         </div>
-                        <div style="font-size:11px;color:var(--text-tertiary);font-family:var(--font-mono);">
+                        <div style="font-size:11px;color:var(--text-tertiary);font-family:var(--font-mono);margin-top:2px;">
                             Buy ${fmtCompactMoney(itm.cost)} • Trip ${fmtSignedMoney(itm.totalProfit)} (${itm.tripUnits}×)
                         </div>
                     </div>
                     <div style="text-align:right;flex-shrink:0;">
                         <div class="${cls}" style="font-size:13px;">${fmtSignedMoney(itm.profitPerHr)}/hr</div>
-                        <div style="font-size:10.5px;color:var(--text-tertiary);">${shopRouteLabel}</div>
+                        <div style="font-size:10.5px;color:var(--text-tertiary);white-space:nowrap;">${shopRouteLabel}</div>
                     </div>
                 </div>
             `;
         };
+
+        const missingBackupsNote = (top1 && (!backup2 || !backup3))
+            ? `<div class="cc-empty-backup">No other profitable ${inStockOnly ? 'in-stock ' : ''}backups in ${escHtml(cMeta.short)}</div>`
+            : (!top1 ? `<div class="cc-empty-backup">No profitable ${guardFilters.hideTraps ? 'non-trap ' : ''}items currently qualify in ${escHtml(cMeta.short)}</div>` : '');
 
         const flightsLogged = Number(countryMeritCounts[cMeta.name] || 0);
 
@@ -2853,10 +3030,11 @@ function renderCountryCommandCards() {
                 ${splitPlan ? `<div style="font-size:11.5px;font-family:var(--font-mono);padding:5px 8px;border-radius:4px;background:rgba(16,185,129,0.09);border:1px solid rgba(16,185,129,0.3);color:#34d399;">🔀 Split Cargo: ${splitPlan.primaryQty}× ${escHtml(top1.name)} + ${splitPlan.backupQty}× ${escHtml(splitPlan.backupItem.name)} = <strong>${fmtSignedMoney(splitPlan.combinedProfit)}</strong></div>` : ''}
                 ${renderSlot(backup2, '#2 Backup', false)}
                 ${renderSlot(backup3, '#3 Backup', false)}
+                ${missingBackupsNote}
                 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;padding-top:6px;border-top:1px solid var(--border-subtle);font-size:11.5px;">
                     <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
                         <span class="mini-badge ${eg.energyWasted === 0 ? 'green' : 'amber'}">${eg.energyWasted === 0 ? 'No Energy Waste' : `-${eg.energyWasted}E Cap Overflow`}</span>
-                        <span class="mini-badge cyan" title="50-Flight Honor Bar Progress (${cMeta.merit})">🏅 ${flightsLogged}/50</span>
+                        <span class="mini-badge cyan" title="50-Flight Country Merit (${escHtml(cMeta.merit)}): ${flightsLogged} / 50">🏅 ${flightsLogged}/50</span>
                         ${cMeta.mugHotspot ? `<span class="mini-badge red" title="High mugger activity — buy &amp; depart within 15s landing protection">🎯 Mugger Hotspot</span>` : ''}
                     </div>
                     <div style="display:flex;gap:4px;flex-wrap:wrap;">
@@ -2944,6 +3122,35 @@ function onManualPointPriceEdit() {
     renderMuseumPlanner();
 }
 
+function toggleMuseumOosMarket(val) {
+    museumSourceOosFromMarket = typeof val === 'boolean' ? val : !museumSourceOosFromMarket;
+    localStorage.setItem('travelMusOosMkt', museumSourceOosFromMarket ? '1' : '0');
+    const el = document.getElementById('chk-mus-oos-market');
+    if (el) el.checked = museumSourceOosFromMarket;
+    renderMuseumPlanner();
+}
+
+function copyMuseumRoutePlan(btnEl) {
+    if (!lastComputedMuseumGroups.length && !museumSourceOosFromMarket) return;
+    const setType = document.getElementById('mus-set-type')?.value || 'plushie';
+    const setName = MUSEUM_SETS[setType]?.name || 'Museum Set';
+    const badge = document.getElementById('mus-total-flights-badge')?.textContent || '';
+    const lines = [`${setName} Route Plan (${badge})`];
+    lastComputedMuseumGroups.forEach(g => {
+        const pieceStr = g.items.map(it => `${it.remNeeded}x ${it.piece}${it.isOos ? ' [OOS]' : ''}`).join(', ');
+        lines.push(`- ${g.country}: ${g.flights} flight(s) (${fmtMins(g.rtMins)}) -> ${pieceStr}`);
+    });
+    const text = lines.join('\n');
+    const flash = () => {
+        if (!btnEl) return;
+        const orig = btnEl.getAttribute('data-orig') || btnEl.innerHTML;
+        if (!btnEl.getAttribute('data-orig')) btnEl.setAttribute('data-orig', orig);
+        btnEl.innerHTML = '✅ Copied';
+        setTimeout(() => { btnEl.innerHTML = orig; }, 1600);
+    };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(flash).catch(() => {});
+}
+
 function renderMuseumPlanner() {
     const setType = document.getElementById('mus-set-type')?.value || 'plushie';
     const targetSets = Math.max(1, parseInt(document.getElementById('mus-target-sets')?.value || '10', 10));
@@ -2967,37 +3174,52 @@ function renderMuseumPlanner() {
     const effCap = getEffectiveCapacityForCategory(setType === 'flower' ? 'flower' : (setType === 'plushie' ? 'plushie' : 'contraband'));
 
     let totalBuyCost = 0;
+    let totalRemainingCost = 0;
     let totalMarketSellNet = 0;
-    let totalFlightsNeeded = 0;
-    let totalFlightMins = 0;
-    const countryFlights = [];
+    let oosNeededCount = 0;
+    const countryGroupMap = new Map();
 
     const pieceCardsHtml = setDef.pieces.map(p => {
         const liveMatch = allItems.find(i => i.name.toLowerCase() === p.name.toLowerCase());
         const buyCost = liveMatch ? Number(liveMatch.cost || p.cost) : p.cost;
         const mktVal = liveMatch ? Number(liveMatch.marketPrice || buyCost * 3) : buyCost * 3;
+        const liveStock = liveMatch ? Number(liveMatch.stock || 0) : null;
+        const isOos = p.country !== 'Torn City' && liveStock !== null && liveStock <= 0;
         const ownedQty = Math.max(0, parseInt(museumOwnedMap[p.name] || 0, 10));
         const remNeeded = Math.max(0, targetSets - ownedQty);
 
-        totalBuyCost += buyCost * targetSets;
+        const sourcedFromMarket = Boolean(isOos && museumSourceOosFromMarket && remNeeded > 0);
+        if (isOos && remNeeded > 0) oosNeededCount++;
+
+        const effUnitBuyCost = sourcedFromMarket ? mktVal : buyCost;
+        totalBuyCost += effUnitBuyCost * targetSets;
+        totalRemainingCost += effUnitBuyCost * remNeeded;
         totalMarketSellNet += Math.floor(mktVal * 0.95) * targetSets;
 
-        let flights = 0;
-        let rtMins = 0;
-        if (p.country !== 'Torn City' && remNeeded > 0) {
-            flights = Math.ceil(remNeeded / Math.max(1, effCap));
-            const ow = getOneWayFlightMins(p.country);
-            rtMins = flights * ow * 2;
-            totalFlightsNeeded += flights;
-            totalFlightMins += rtMins;
-            countryFlights.push({ piece: p.name, country: p.country, remNeeded, flights, rtMins, stock: liveMatch ? liveMatch.stock : null });
+        if (p.country !== 'Torn City' && remNeeded > 0 && !sourcedFromMarket) {
+            if (!countryGroupMap.has(p.country)) {
+                countryGroupMap.set(p.country, { country: p.country, totalUnits: 0, items: [] });
+            }
+            const grp = countryGroupMap.get(p.country);
+            grp.totalUnits += remNeeded;
+            grp.items.push({ piece: p.name, remNeeded, stock: liveStock, isOos });
         }
+
+        const stockTag = p.country === 'Torn City'
+            ? `<span class="mini-badge cyan" style="font-size:10px;">Torn Local</span>`
+            : (isOos
+                ? (sourcedFromMarket
+                    ? `<span class="mini-badge amber" style="font-size:10px;">🛒 Market Sourced ($${mktVal.toLocaleString()})</span>`
+                    : `<span class="mini-badge red" style="font-size:10px;">Out of Stock</span>`)
+                : (liveStock !== null ? `<span class="mini-badge green" style="font-size:10px;">Stock: ${liveStock.toLocaleString()}</span>` : ''));
 
         return `
             <div class="museum-piece-card ${remNeeded === 0 ? 'complete' : ''}">
                 <div style="min-width:0;">
-                    <div style="font-weight:800;color:var(--text-primary);">${escHtml(p.name)}</div>
-                    <div style="font-size:0.86em;color:var(--text-tertiary);">${escHtml(p.country)} • Buy ${fmtSignedMoney(buyCost)} • Mkt ${fmtSignedMoney(mktVal)}</div>
+                    <div style="font-weight:800;color:var(--text-primary);display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                        <span>${escHtml(p.name)}</span>${stockTag}
+                    </div>
+                    <div style="font-size:0.86em;color:var(--text-tertiary);margin-top:2px;">${escHtml(p.country)} • ${sourcedFromMarket ? 'Mkt Buy' : 'Buy'} ${fmtSignedMoney(effUnitBuyCost)} • Mkt ${fmtSignedMoney(mktVal)}</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
                     <span style="font-size:0.82em;color:var(--text-secondary);">Own:</span>
@@ -3008,6 +3230,21 @@ function renderMuseumPlanner() {
     }).join('');
     piecesGrid.innerHTML = pieceCardsHtml;
 
+    // Group remaining flights by Country & batch totalCountryUnitsNeeded / effCap
+    let totalFlightsNeeded = 0;
+    let totalFlightMins = 0;
+    const countryGroups = [];
+    for (const grp of countryGroupMap.values()) {
+        const flights = Math.ceil(grp.totalUnits / Math.max(1, effCap));
+        const ow = getOneWayFlightMins(grp.country);
+        const rtMins = flights * ow * 2;
+        totalFlightsNeeded += flights;
+        totalFlightMins += rtMins;
+        countryGroups.push({ ...grp, flights, rtMins, hasOos: grp.items.some(i => i.isOos) });
+    }
+    countryGroups.sort((a, b) => a.rtMins - b.rtMins);
+    lastComputedMuseumGroups = countryGroups;
+
     const ptsEarned = targetSets * setDef.points * (musDay ? 1.1 : 1.0);
     const museumGrossVal = Math.round(ptsEarned * ptPrice);
     const museumNetProfit = museumGrossVal - totalBuyCost;
@@ -3017,8 +3254,8 @@ function renderMuseumPlanner() {
     summaryEl.innerHTML = `
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;background:var(--bg-elevated);padding:12px;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);">
             <div>
-                <div style="font-size:0.71em;color:var(--text-tertiary);font-weight:800;">FOREIGN BUY COST (${targetSets} SETS)</div>
-                <div style="font-size:1.05em;font-weight:800;font-family:var(--font-mono);">${fmtSignedMoney(totalBuyCost)}</div>
+                <div style="font-size:0.71em;color:var(--text-tertiary);font-weight:800;">${museumSourceOosFromMarket && oosNeededCount > 0 ? 'HYBRID BUY COST' : 'FOREIGN BUY COST'} (${targetSets} SETS)</div>
+                <div style="font-size:1.05em;font-weight:800;font-family:var(--font-mono);">${fmtSignedMoney(totalBuyCost)} <span style="font-size:0.74em;color:var(--text-tertiary);">(Rem ${fmtCompactMoney(totalRemainingCost)})</span></div>
             </div>
             <div>
                 <div style="font-size:0.71em;color:var(--text-tertiary);font-weight:800;">MUSEUM REDEMPTION (${ptsEarned.toFixed(0)} PTS)</div>
@@ -3038,22 +3275,39 @@ function renderMuseumPlanner() {
     `;
 
     const badge = document.getElementById('mus-total-flights-badge');
-    if (badge) badge.textContent = `${totalFlightsNeeded} Flights (${fmtMins(totalFlightMins)})`;
+    if (badge) badge.textContent = `${totalFlightsNeeded} Flight${totalFlightsNeeded === 1 ? '' : 's'} (${fmtMins(totalFlightMins)})`;
 
-    if (!countryFlights.length) {
-        routeEl.innerHTML = `<div style="padding:18px;text-align:center;color:#10b981;font-weight:700;">✅ All foreign pieces complete for ${targetSets} set(s)!</div>`;
+    const oosWarningBanner = oosNeededCount > 0
+        ? `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 10px;margin-bottom:8px;border-radius:var(--radius-sm);background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);font-size:12px;color:#fbbf24;">
+            <span>⚠️ <strong>${oosNeededCount} needed foreign item(s)</strong> currently show <strong>Out of Stock (0)</strong>. ${museumSourceOosFromMarket ? 'Currently priced &amp; sourced from Item Market.' : 'Flying before restock yields 0 stock.'}</span>
+            <button type="button" class="btn-ctrl" onclick="toggleMuseumOosMarket()" style="border-color:rgba(245,158,11,0.5);color:#fbbf24;">${museumSourceOosFromMarket ? '✈️ Switch Back to Flying for OOS' : '🛒 Price/Source OOS from Item Market'}</button>
+           </div>`
+        : '';
+
+    if (!countryGroups.length) {
+        routeEl.innerHTML = oosWarningBanner + `<div style="padding:18px;text-align:center;color:#10b981;font-weight:700;">✅ ${museumSourceOosFromMarket && oosNeededCount > 0 ? 'All remaining foreign stock pieces ready — OOS pieces priced via Item Market!' : `All foreign flights complete for ${targetSets} set(s)!`}</div>`;
     } else {
-        routeEl.innerHTML = countryFlights.map(cf => {
-            const flag = TRAVEL_2_COUNTRIES[cf.country]?.flag || '🌍';
+        routeEl.innerHTML = oosWarningBanner + countryGroups.map(cg => {
+            const flag = TRAVEL_2_COUNTRIES[cg.country]?.flag || '🌍';
+            const itemsSummary = cg.items.map(it => {
+                const stTxt = it.isOos
+                    ? `<span class="mini-badge red" style="font-size:10px;">Out of Stock</span>`
+                    : (it.stock !== null ? `<span style="color:var(--text-tertiary);">(${it.stock.toLocaleString()} live)</span>` : '');
+                return `<strong>${it.remNeeded}×</strong> ${escHtml(it.piece)} ${stTxt}`;
+            }).join(' &bull; ');
             return `
-                <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border-subtle);font-size:0.81em;">
-                    <div>
-                        <strong>${flag} ${escHtml(cf.piece)}</strong> <span style="color:var(--text-tertiary);">(${escHtml(cf.country)})</span>
-                        <div style="font-size:0.86em;color:var(--text-secondary);">Need ${cf.remNeeded} more @ Cap ${effCap} ${cf.stock !== null ? `• Live Stock: ${cf.stock.toLocaleString()}` : ''}</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 10px;border-bottom:1px solid var(--border-subtle);font-size:0.82em;">
+                    <div style="min-width:0;">
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <strong>${flag} ${escHtml(cg.country)}</strong>
+                            <span class="mini-badge cyan" style="font-size:10.5px;">${cg.totalUnits} units @ Cap ${effCap}</span>
+                            ${cg.hasOos ? '<span class="mini-badge red" style="font-size:10.5px;">Contains OOS</span>' : ''}
+                        </div>
+                        <div style="font-size:0.88em;color:var(--text-secondary);margin-top:3px;line-height:1.4;">${itemsSummary}</div>
                     </div>
-                    <div style="text-align:right;font-family:var(--font-mono);">
-                        <strong style="color:#38bdf8;">${cf.flights} flight${cf.flights > 1 ? 's' : ''}</strong>
-                        <div style="font-size:0.86em;color:var(--text-tertiary);">${fmtMins(cf.rtMins)} total</div>
+                    <div style="text-align:right;font-family:var(--font-mono);flex-shrink:0;">
+                        <strong style="color:#38bdf8;">${cg.flights} flight${cg.flights > 1 ? 's' : ''}</strong>
+                        <div style="font-size:0.86em;color:var(--text-tertiary);">${fmtMins(cg.rtMins)} total</div>
                     </div>
                 </div>
             `;
@@ -3070,6 +3324,27 @@ function clearMuseumOwned() {
     museumOwnedMap = {};
     localStorage.removeItem('travelMuseumOwned');
     renderMuseumPlanner();
+}
+
+function showScatterInspectCard(item) {
+    const box = document.getElementById('scatter-inspect-card');
+    if (!box || !item) return;
+    box.style.display = 'block';
+    box.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div>
+                <strong style="color:#38bdf8;font-size:13px;">${item.flag} ${escHtml(item.name)}</strong>
+                <span style="color:var(--text-secondary);">(${escHtml(item.country)}) • Stock: <strong>${item.stock.toLocaleString()}</strong></span>
+                <div style="font-family:var(--font-mono);margin-top:3px;color:var(--text-primary);">
+                    <strong>${fmtSignedMoney(item.profitPerHr)}/hr</strong> • Trip <strong style="color:#10b981;">${fmtSignedMoney(item.totalProfit)}</strong> (${item.tripUnits}×) • ${fmtMins(item.roundTripMins)} RT • Back <strong>${item.snipe.retTct}</strong>
+                </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="act-link" onclick="copyExactCash(${item.cashAbroad}, this, event)">💵 Cash ${fmtCompactMoney(item.cashAbroad)}</button>
+                <button type="button" class="btn-ctrl" onclick="focusCountryInTable('${escHtml(item.country)}')">Filter ${escHtml(TRAVEL_2_COUNTRIES[item.country]?.short || item.country)} in Table →</button>
+            </div>
+        </div>
+    `;
 }
 
 // ── Scatter Chart & Daily Profit Simulator (View 4) ──────────────────────────
@@ -3113,30 +3388,44 @@ function renderScatterChart() {
             }
         };
 
+        // Group same-country points to apply subtle horizontal jitter so overlapping South Africa / UAE / China bubbles stay individually clickable
+        const countryIdxSeen = new Map();
+        const chartPts = pts.map(i => {
+            const cIdx = countryIdxSeen.get(i.country) || 0;
+            countryIdxSeen.set(i.country, cIdx + 1);
+            const jitterX = cIdx === 0 ? 0 : ((cIdx % 2 === 1 ? 1 : -1) * Math.min(8, Math.ceil(cIdx / 2) * 3.5));
+            const r = Math.max(5, Math.min(18, Math.sqrt(Math.max(10000, i.totalProfit)) / 95));
+            return { x: i.roundTripMins + jitterX, y: Math.round(i.profitPerHr), r, item: i };
+        }).sort((a, b) => b.r - a.r); // Draw smaller bubbles on top of larger bubbles for easier hover/click
+
+        const maxRtVal = pts.reduce((mx, p) => Math.max(mx, p.roundTripMins), 360);
+        const xAxisMax = Math.max(430, Math.ceil((maxRtVal + 36) / 10) * 10);
+
         scatterChartInstance = new Chart(canvas.getContext('2d'), {
             type: 'bubble',
             data: {
                 datasets: [{
                     label: 'In-Stock Travel Runs',
-                    data: pts.map(i => ({
-                        x: i.roundTripMins,
-                        y: Math.round(i.profitPerHr),
-                        r: Math.max(5, Math.min(18, Math.sqrt(Math.max(10000, i.totalProfit)) / 95)),
-                        item: i
-                    })),
-                    backgroundColor: pts.map(i => (catColor[i.category] || '#38bdf8') + 'aa'),
-                    borderColor: pts.map(i => catColor[i.category] || '#38bdf8'),
-                    borderWidth: 1.5
+                    data: chartPts,
+                    backgroundColor: chartPts.map(pt => (catColor[pt.item.category] || '#38bdf8') + 'aa'),
+                    borderColor: chartPts.map(pt => catColor[pt.item.category] || '#38bdf8'),
+                    borderWidth: 1.5,
+                    hoverRadius: 3
                 }]
             },
             plugins: [energyGuardLines],
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                animation: { duration: 180 },
+                animations: {
+                    x: false,
+                    y: false
+                },
                 onClick: (_e, elements) => {
                     if (elements && elements.length) {
                         const raw = scatterChartInstance.data.datasets[0].data[elements[0].index];
-                        if (raw && raw.item) focusCountryInTable(raw.item.country);
+                        if (raw && raw.item) showScatterInspectCard(raw.item);
                     }
                 },
                 plugins: {
@@ -3153,7 +3442,7 @@ function renderScatterChart() {
                 scales: {
                     x: {
                         min: 0,
-                        suggestedMax: 360,
+                        max: xAxisMax,
                         title: { display: true, text: 'Round-Trip Flight Time (Minutes)', color: '#94a3b8' },
                         ticks: { color: '#94a3b8' },
                         grid: { color: 'rgba(148,163,184,0.12)' }
@@ -3167,6 +3456,12 @@ function renderScatterChart() {
             }
         });
     }
+}
+
+function onSimTurnaroundChange() {
+    simTurnaroundMins = Math.max(0, Math.min(30, parseInt(document.getElementById('sim-turnaround-mins')?.value || '2', 10) || 0));
+    localStorage.setItem('travelSimTurnaroundMins', String(simTurnaroundMins));
+    renderDailySimulator();
 }
 
 function applySimulatorPreset() {
@@ -3183,11 +3478,12 @@ function renderDailySimulator() {
     const out = document.getElementById('daily-sim-output');
     if (!out || !allItems.length) return;
     const hoursAvail = Math.max(1, parseFloat(document.getElementById('sim-hours-day')?.value || '10'));
+    const turnaroundMins = Math.max(0, Math.min(30, parseInt(document.getElementById('sim-turnaround-mins')?.value ?? String(simTurnaroundMins), 10) || 0));
     const deductPi = document.getElementById('sim-pi-upkeep')?.checked;
     const piUpkeep = deductPi ? 352500 : 0;
 
     let remMins = Math.round(hoursAvail * 60);
-    const computed = allItems.map(getTravelMetrics).filter(i => !i.isOutOfStock && i.totalProfit > 0 && !i.exceedsBudget);
+    const computed = allItems.map(getTravelMetrics).filter(i => !i.isOutOfStock && i.totalProfit > 0 && !i.exceedsBudget && (!guardFilters.hideTraps || i.liquidityTier !== 'trap'));
     const bestByCountry = [];
     for (const cName of Object.keys(TRAVEL_2_COUNTRIES)) {
         const top = computed.filter(i => i.country === cName).sort((a, b) => b.profitPerHr - a.profitPerHr)[0];
@@ -3198,16 +3494,23 @@ function renderDailySimulator() {
     const schedule = [];
     let grossDaily = 0;
     let safety = 0;
-    while (remMins >= 24 && bestByCountry.length && safety < 25) {
+    let totalStockExceeded = false;
+    while (remMins >= 14 && bestByCountry.length && safety < 30) {
         safety++;
-        const fit = bestByCountry.find(i => i.roundTripMins <= remMins);
+        const fit = bestByCountry.find(i => (i.roundTripMins + turnaroundMins) <= remMins);
         if (!fit) break;
         const existing = schedule.find(s => s.item.country === fit.country && s.item.id === fit.id);
         if (existing) existing.count++;
         else schedule.push({ item: fit, count: 1 });
-        remMins -= fit.roundTripMins;
+        remMins -= (fit.roundTripMins + turnaroundMins);
         grossDaily += fit.totalProfit;
     }
+
+    schedule.forEach(s => {
+        s.dailyUnits = s.count * s.item.tripUnits;
+        s.exceedsLiveStock = s.dailyUnits > s.item.stock;
+        if (s.exceedsLiveStock) totalStockExceeded = true;
+    });
 
     const netDaily = grossDaily - piUpkeep;
     const netWeekly = netDaily * 7;
@@ -3228,17 +3531,84 @@ function renderDailySimulator() {
                 <div style="font-size:1.05em;font-weight:800;font-family:var(--font-mono);color:#fbbf24;">${fmtCompactMoney(netMonthly)}</div>
             </div>
         </div>
-        <div style="font-size:0.75em;font-weight:800;color:var(--text-tertiary);text-transform:uppercase;margin-bottom:6px;">Recommended Daily Rotation (${hoursAvail}h Window)</div>
+        ${totalStockExceeded ? `<div style="padding:7px 10px;margin-bottom:8px;border-radius:var(--radius-sm);background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.38);font-size:11.5px;color:#fbbf24;">⚠️ Simulated daily unit volume exceeds current live foreign stock on 1+ route(s) — actual returns depend on 15m restock ticks.</div>` : ''}
+        <div style="font-size:0.75em;font-weight:800;color:var(--text-tertiary);text-transform:uppercase;margin-bottom:6px;">Recommended Daily Rotation (${hoursAvail}h Window • +${turnaroundMins}m Turnaround/Trip)</div>
         ${schedule.map(s => `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-bottom:1px solid var(--border-subtle);font-size:0.8em;">
-                <div><strong>${s.count}× ${s.item.flag} ${escHtml(s.item.name)}</strong> <span style="color:var(--text-tertiary);">(${escHtml(s.item.country)} • ${fmtMins(s.item.roundTripMins)} RT ea)</span></div>
-                <div style="font-family:var(--font-mono);font-weight:800;color:#10b981;">+${fmtSignedMoney(s.item.totalProfit * s.count)}</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-bottom:1px solid var(--border-subtle);font-size:0.8em;gap:8px;">
+                <div>
+                    <strong>${s.count}× ${s.item.flag} ${escHtml(s.item.name)}</strong>
+                    <span style="color:var(--text-tertiary);">(${escHtml(s.item.country)} • ${fmtMins(s.item.roundTripMins)}${turnaroundMins > 0 ? `+${turnaroundMins}m` : ''} ea)</span>
+                    ${s.exceedsLiveStock ? `<span class="mini-badge amber" style="margin-left:4px;font-size:10px;" title="Daily volume (${s.dailyUnits}) exceeds current stock (${s.item.stock})">Exceeds Live Stock (${s.dailyUnits}/${s.item.stock})</span>` : ''}
+                </div>
+                <div style="font-family:var(--font-mono);font-weight:800;color:#10b981;flex-shrink:0;">+${fmtSignedMoney(s.item.totalProfit * s.count)}</div>
             </div>
         `).join('') || '<div style="color:var(--text-dim);font-size:0.8em;">Increase daily hours to fit a round-trip flight.</div>'}
     `;
 }
 
 // ── 50-Flight Merit Tracker, Trip Log & Restock Alerts (View 5) ──────────────
+function applyTravelCountsMap(travelCounts, showUiFeedback = false) {
+    if (!travelCounts || typeof travelCounts !== 'object') return false;
+    let updated = false;
+    for (const cName of Object.keys(TRAVEL_2_COUNTRIES)) {
+        if (travelCounts[cName] !== undefined) {
+            countryMeritCounts[cName] = Math.max(0, Number(travelCounts[cName] || 0));
+            updated = true;
+        }
+    }
+    if (updated) {
+        localStorage.setItem('travelMeritCounts', JSON.stringify(countryMeritCounts));
+        renderMeritTracker();
+        renderCountryCommandCards();
+        if (showUiFeedback) {
+            const btn = document.getElementById('btn-sync-merits');
+            if (btn) {
+                btn.textContent = '✅ Synced Live Merits';
+                setTimeout(() => { btn.textContent = '⚡ Auto-Sync Flight Merits'; }, 1800);
+            }
+        }
+    }
+    return updated;
+}
+
+async function autoSyncFlightMeritsFromApi(manualClick = false) {
+    if (livePlayerContext && livePlayerContext.travelCounts) {
+        applyTravelCountsMap(livePlayerContext.travelCounts, manualClick);
+        return true;
+    }
+    const apiKey = typeof getApiKey === 'function' ? getApiKey() : (localStorage.getItem('warboard_apikey') || '');
+    if (!apiKey) {
+        if (manualClick) {
+            const btn = document.getElementById('btn-sync-merits');
+            if (btn) {
+                btn.textContent = '⚠️ Link API Key in Settings';
+                setTimeout(() => { btn.textContent = '⚡ Auto-Sync Flight Merits'; }, 2200);
+            }
+        }
+        return false;
+    }
+    try {
+        const j = await fetch(`https://api.torn.com/user/?selections=personalstats&key=${encodeURIComponent(apiKey)}`).then(r => r.json());
+        const ps = j?.personalstats || {};
+        const travelCounts = {
+            'Mexico': Number(ps.mextravel || 0),
+            'Cayman Islands': Number(ps.caytravel || 0),
+            'Canada': Number(ps.cantravel || 0),
+            'Hawaii': Number(ps.hawtravel || 0),
+            'United Kingdom': Number(ps.lontravel || 0),
+            'Argentina': Number(ps.argtravel || 0),
+            'Switzerland': Number(ps.switravel || 0),
+            'Japan': Number(ps.japtravel || 0),
+            'China': Number(ps.chitravel || 0),
+            'UAE': Number(ps.uaetravel || 0),
+            'South Africa': Number(ps.soutravel || 0)
+        };
+        return applyTravelCountsMap(travelCounts, manualClick);
+    } catch (_) {
+        return false;
+    }
+}
+
 function renderMeritTracker() {
     const grid = document.getElementById('merit-grid');
     if (!grid) return;
@@ -3250,18 +3620,20 @@ function renderMeritTracker() {
         const ow = getOneWayFlightMins(c.name);
         const remFlights = Math.max(0, 50 - count);
         const remHrs = ((remFlights * ow * 2) / 60).toFixed(1);
+        const minusDisabled = count <= 0 ? 'disabled title="Cannot go below 0"' : '';
+        const plusDisabled = count >= 50 ? 'disabled title="50-flight Honor Bar already earned!"' : '';
         return `
             <div class="merit-card">
                 <div style="display:flex;justify-content:space-between;align-items:center;">
                     <span style="font-weight:800;font-size:0.86em;">${c.flag} ${escHtml(c.short)} <span style="color:var(--text-tertiary);font-weight:600;">(${escHtml(c.merit)})</span></span>
-                    <span class="mini-badge ${count >= 50 ? 'green' : 'cyan'}">${count} / 50</span>
+                    <span class="mini-badge ${count >= 50 ? 'green' : 'cyan'}" title="50-Flight Country Merit (${escHtml(c.merit)}): ${Math.min(50, count)} / 50${count > 50 ? ` (${count} lifetime)` : ''}">${Math.min(50, count)} / 50</span>
                 </div>
                 <div class="merit-bar-bg"><div class="merit-bar-fill" style="width:${pct}%"></div></div>
                 <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.73em;color:var(--text-tertiary);">
                     <span>${remFlights === 0 ? '🏆 Honor Bar Earned!' : `${remFlights} left (~${remHrs}h)`}</span>
                     <div style="display:flex;gap:4px;">
-                        <button type="button" class="act-link" onclick="adjustMeritCount('${escHtml(c.name)}', -1)">-1</button>
-                        <button type="button" class="act-link" onclick="adjustMeritCount('${escHtml(c.name)}', 1)">+1 Flight</button>
+                        <button type="button" class="act-link" onclick="adjustMeritCount('${escHtml(c.name)}', -1)" ${minusDisabled}>-1</button>
+                        <button type="button" class="act-link" onclick="adjustMeritCount('${escHtml(c.name)}', 1)" ${plusDisabled}>+1 Flight</button>
                     </div>
                 </div>
             </div>
@@ -3273,7 +3645,9 @@ function renderMeritTracker() {
 
 function adjustMeritCount(countryName, delta) {
     const cur = Math.max(0, parseInt(countryMeritCounts[countryName] || 0, 10));
-    countryMeritCounts[countryName] = Math.max(0, cur + delta);
+    if (delta < 0 && cur <= 0) return;
+    if (delta > 0 && cur >= 50) return;
+    countryMeritCounts[countryName] = Math.min(50, Math.max(0, cur + delta));
     localStorage.setItem('travelMeritCounts', JSON.stringify(countryMeritCounts));
     renderMeritTracker();
     renderCountryCommandCards();
@@ -3429,6 +3803,10 @@ function toggleCapacityBuilder(forceOpen) {
     const btn = document.getElementById('btn-cap-builder');
     if (!dr) return;
     const next = typeof forceOpen === 'boolean' ? forceOpen : !dr.classList.contains('open');
+    if (next) {
+        // Mutually exclusive accordion: opening Builder closes Filters
+        toggleGuardrailsDrawer(false);
+    }
     dr.classList.toggle('open', next);
     if (btn) btn.classList.toggle('active-toggle', next);
 }
@@ -3438,6 +3816,10 @@ function toggleGuardrailsDrawer(forceOpen) {
     const btn = document.getElementById('btn-guardrails-drawer');
     if (!dr) return;
     const next = typeof forceOpen === 'boolean' ? forceOpen : !dr.classList.contains('open');
+    if (next) {
+        // Mutually exclusive accordion: opening Filters closes Builder
+        toggleCapacityBuilder(false);
+    }
     dr.classList.toggle('open', next);
     if (btn) btn.classList.toggle('active-toggle', next);
     updateActiveFilterSummary();
@@ -3479,7 +3861,7 @@ function updateActiveFilterSummary() {
             sumRow.style.display = 'flex';
             sumRow.innerHTML = `<span style="color:var(--text-tertiary);font-weight:800;">Active:</span>` +
                 chips.map(c => `<span class="mini-badge cyan">${escHtml(c)}</span>`).join('') +
-                `<button type="button" class="act-link" onclick="clearSecondaryFilters()">✕ Reset Filters</button>`;
+                `<button type="button" class="act-link" onclick="clearSecondaryFilters()"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Reset Filters</button>`;
         } else {
             sumRow.style.display = 'none';
             sumRow.innerHTML = '';
@@ -3596,6 +3978,7 @@ function autoPopulateCapacityFromApi() {
         if (document.getElementById('cb-excursion')) document.getElementById('cb-excursion').value = String(dp.factionExcursion ?? 10);
         if (document.getElementById('cb-book-smuggling')) document.getElementById('cb-book-smuggling').checked = Boolean(dp.hasSmugglingBook);
     }
+    autoSyncFlightMeritsFromApi(false);
     recalcCapacityFromBuilder();
 }
 
@@ -3655,7 +4038,9 @@ function setFilter(filter, btn, forceState) {
         inStockOnly = typeof forceState === 'boolean' ? forceState : !inStockOnly;
         const stockBtn = document.getElementById('btn-quick-instock');
         if (stockBtn) stockBtn.classList.toggle('active', inStockOnly);
+        renderAdvisorBanner();
         renderTable();
+        renderCountryCommandCards();
         return;
     }
     activeCategory = filter || 'all';
@@ -3667,6 +4052,7 @@ function setFilter(filter, btn, forceState) {
         }
     });
     updateActiveFilterSummary();
+    renderAdvisorBanner();
     renderTable();
 }
 
@@ -3679,6 +4065,7 @@ function toggleGuardFilter(key, btn, forceVal) {
 
 function onSearchInput() {
     searchQuery = (document.getElementById('travel-search')?.value || '').trim();
+    renderAdvisorBanner();
     renderTable();
 }
 
@@ -3736,6 +4123,7 @@ function toggleCountryChip(countryName) {
     }
     renderCountryChips();
     updateActiveFilterSummary();
+    renderAdvisorBanner();
     renderTable();
 }
 
@@ -3746,6 +4134,7 @@ function focusCountryInTable(countryName) {
     renderCountryChips();
     updateActiveFilterSummary();
     switchTravelView('items');
+    renderAdvisorBanner();
     renderTable();
 }
 
@@ -3824,6 +4213,20 @@ window.applyFridayTravelCommand = function(action) {
     refreshAllViews();
 };
 
+// ── Keyboard Shortcuts (1-5 to switch tabs, Escape to close open drawers) ──
+document.addEventListener('keydown', (e) => {
+    if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const views = { '1': 'items', '2': 'countries', '3': 'museum', '4': 'analytics', '5': 'merits' };
+    if (views[e.key]) {
+        switchTravelView(views[e.key]);
+    } else if (e.key === 'Escape') {
+        toggleCapacityBuilder(false);
+        toggleGuardrailsDrawer(false);
+        toggleQuickGuide(false);
+    }
+});
+
 // ── Single Accurate Quarter-Hour (:00/:15/:30/:45 TCT) Restock Tick Timer ────
 function updateRestockTimer() {
     const now = new Date();
@@ -3839,6 +4242,16 @@ function updateRestockTimer() {
 
     const kpiRestock = document.getElementById('kpi-restock');
     if (kpiRestock) kpiRestock.textContent = label;
+
+    const updEl = document.getElementById('last-updated');
+    if (updEl && lastUpdatedUnixMs > 0) {
+        const elapsedSec = Math.max(0, Math.floor((Date.now() - lastUpdatedUnixMs) / 1000));
+        const relTxt = elapsedSec < 60
+            ? `Updated ${elapsedSec}s ago`
+            : `Updated ${Math.floor(elapsedSec / 60)}m ${elapsedSec % 60}s ago`;
+        updEl.textContent = relTxt;
+        updEl.title = `Last refreshed at ${new Date(lastUpdatedUnixMs).toISOString().slice(11, 19)} TCT`;
+    }
 }
 </script>
 </body>

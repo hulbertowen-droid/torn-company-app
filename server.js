@@ -15775,7 +15775,7 @@ app.get('/api/travel-profits', async (req, res) => {
                 const pHash = userOwnKey.slice(0, 8);
                 const pData = await resolveWithFallbackTimeout(
                     cachedTornFetch(
-                        `https://api.torn.com/user/?selections=basic,bars,cooldowns,travel,money,perks&key=${encodeURIComponent(userOwnKey)}`,
+                        `https://api.torn.com/user/?selections=basic,bars,cooldowns,travel,money,perks,personalstats&key=${encodeURIComponent(userOwnKey)}`,
                         `travel_player_ctx_${pHash}`,
                         30000
                     ).catch(() => null),
@@ -15808,6 +15808,7 @@ app.get('/api/travel-profits', async (req, res) => {
                     const hasAirstrip = (pData.property_perks || []).some(p => /airstrip|travel/i.test(String(p)));
                     const hasSmugglingBook = (pData.book_perks || []).some(p => /travel\s+capacity|smuggling/i.test(String(p)));
                     const hasMailingBook = (pData.book_perks || []).some(p => /flight\s+time|travel\s+time|mailing/i.test(String(p)));
+                    const ps = pData.personalstats || {};
 
                     playerContext = {
                         playerId: pData.player_id || null,
@@ -15832,6 +15833,19 @@ app.get('/api/travel-profits', async (req, res) => {
                             destination: pData.travel?.destination || 'Torn',
                             timeLeft: Number(pData.travel?.time_left || 0),
                             departed: Number(pData.travel?.departed || 0)
+                        },
+                        travelCounts: {
+                            'Mexico': Number(ps.mextravel || 0),
+                            'Cayman Islands': Number(ps.caytravel || 0),
+                            'Canada': Number(ps.cantravel || 0),
+                            'Hawaii': Number(ps.hawtravel || 0),
+                            'United Kingdom': Number(ps.lontravel || 0),
+                            'Argentina': Number(ps.argtravel || 0),
+                            'Switzerland': Number(ps.switravel || 0),
+                            'Japan': Number(ps.japtravel || 0),
+                            'China': Number(ps.chitravel || 0),
+                            'UAE': Number(ps.uaetravel || 0),
+                            'South Africa': Number(ps.soutravel || 0)
                         },
                         detectedPerks: {
                             factionExcursion,
