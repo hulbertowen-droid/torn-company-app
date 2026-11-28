@@ -22,11 +22,13 @@ const LEGACY_BLOCK_PATTERNS = [
 function isLegacyOrDeprecatedSource(title = '', url = '', content = '') {
     const hay = `${title}\n${url}`;
     if (LEGACY_BLOCK_PATTERNS.some(rx => rx.test(hay))) return true;
+    // Never exclude canonical Tier-1 current-meta wiki entries from CORE_TORN_WIKI_PAGES
+    if (/^https?:\/\/wiki\.torn\.com\/wiki\//i.test(url)) return false;
     // Detect old forum/wiki guides talking exclusively about Stocks 2.0 / Crimes 1.0 era mechanics or wrong multiplicative edu claims
     if (/\b(?:stocks?\s*2\.0|old\s+crimes?\s*1\.0|nerve\s+bar\s+arson\s+warehouse\s*1\.0)\b/i.test(content.slice(0, 800))) {
         return true;
     }
-    if (/0\.8\s*[x*×]\s*0\.9|multiplicative(?:ly)?[^.\n]{0,60}education/i.test(content)) {
+    if (/0\.8\s*[x*×]\s*0\.9/.test(content)) {
         return true;
     }
     return false;
@@ -228,7 +230,7 @@ OPPORTUNITY COST COMPARISON (10★ ADULT NOVELTIES VS FITNESS CENTER):
 - CRITICAL RENTER RULES (WHAT TRANSFERS VS WHAT DOES NOT):
   1. Landlord structural upgrades (Airstrip, Yacht, Shooting Range, etc.) STAY attached to the rented Private Island automatically — the renter gets all structural Happy (e.g., 4,225).
   2. Property STAFF NEVER TRANSFER in a rental! A renter moves into a Private Island with 0 staff (~4,225 Happy, NOT 5,025, and CANNOT use the Airstrip until hiring a Pilot!).
-  3. To hit 5,025 Happy AND unlock free Airstrip flights (+10 travel capacity), the RENTER must manually hire all staff themselves (including Pilot) and pay the daily property upkeep + staff wages (~$352,500/day total upkeep for a fully staffed Yacht PI, or ~$302,500/day without Yacht) plus rent.`
+  3. To hit 5,025 Happy AND unlock free Airstrip flights (15 base travel capacity [+5 over Standard Ticket], scaling to 28 max with +3 Large Suitcase & +10 Faction Excursion), the RENTER must manually hire all staff themselves (including Pilot) and pay the daily property upkeep + staff wages (~$352,500/day total upkeep for a fully staffed Yacht PI, or ~$302,500/day without Yacht) plus rent.`
             }
         ]
     },
@@ -247,7 +249,7 @@ OPPORTUNITY COST COMPARISON (10★ ADULT NOVELTIES VS FITNESS CENTER):
   2. West Side University (WSU) Stock Block: Requires 1,000,000 shares of WSU (non-stacking passive block) = 10% reduction (TEMPORARY / ACTIVE-ONLY: must hold 1M WSU shares when enrolling).
   3. Education City Starter Job (Principal Rank): Reaching the final rank (Principal) in the City Education starter job unlocks a 10% reduction (PERMANENT PASSIVE — kept forever even after quitting Education to join a player company).
 - EXACT STACKING MATH:
-  • Total Additive Reduction = 20% (Merits) + 10% (WSU) + 10% (Principal) = 40% total reduction (0.60x base course duration — NEVER multiplicative 0.8 * 0.9 * 0.9 = 35.2%!).
+  • Total Additive Reduction = 20% (Merits) + 10% (WSU) + 10% (Principal) = 40% total reduction (0.60x base course duration — NEVER compounded multiplicatively as 35.2%!).
   • Example: A 7-day (168h) course drops by 40% to 7 * (1 - 0.40) = 4.2 days (100.8 hours / 4d 4h 48m).
 - Enrollment Lock-In Rule: Your course duration is locked in at the moment you click Enroll (so holding WSU and having merits/Principal when enrolling locks in the 40% shorter timer). Additionally, active company specials like 1★ Fitness Center (Healthy Mind) or Hair Salon Job Points can subtract flat minutes/hours off an active course.`
             }

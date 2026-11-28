@@ -1165,18 +1165,20 @@
                 const synthEndCS = earliestReal ? earliestReal.cs : st.currentSkill;
                 const synthEndNerve = earliestReal ? earliestReal.nerve : careerNrv;
                 const synthEndAtt = earliestReal ? earliestReal.attempts : careerAtt;
-                const synthW = Math.max(0.1, cumulativeCrimeCurveWeight(synthEndCS));
-                const step = synthEndCS > 30 ? 5 : 2;
-                st.historyPoints.push({ cs: 1, nerve: 0, attempts: 0, ts: null, synthetic: true });
-                for (let lvl = step; lvl < synthEndCS - 0.5; lvl += step) {
-                    const frac = cumulativeCrimeCurveWeight(lvl) / synthW;
-                    st.historyPoints.push({
-                        cs: lvl,
-                        nerve: Math.round(synthEndNerve * frac),
-                        attempts: Math.round(synthEndAtt * frac),
-                        ts: null,
-                        synthetic: true
-                    });
+                if (synthEndNerve > 0 && synthEndAtt > 0) {
+                    const synthW = Math.max(0.1, cumulativeCrimeCurveWeight(synthEndCS));
+                    const step = synthEndCS > 30 ? 5 : 2;
+                    st.historyPoints.push({ cs: 1, nerve: 0, attempts: 0, ts: null, synthetic: true });
+                    for (let lvl = step; lvl < synthEndCS - 0.5; lvl += step) {
+                        const frac = cumulativeCrimeCurveWeight(lvl) / synthW;
+                        st.historyPoints.push({
+                            cs: lvl,
+                            nerve: Math.round(synthEndNerve * frac),
+                            attempts: Math.round(synthEndAtt * frac),
+                            ts: null,
+                            synthetic: true
+                        });
+                    }
                 }
             }
             for (const rp of realMilestonePts) {
