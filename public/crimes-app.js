@@ -603,6 +603,22 @@
         document.querySelectorAll('.crime-table th[data-sort]').forEach(th => {
             th.classList.toggle('sorted', th.getAttribute('data-sort') === state.sortCol);
         });
+        const mobSel = document.getElementById('mobile-crime-sort');
+        if (mobSel) {
+            const candidate = `${state.sortCol}:${state.sortAsc ? 'asc' : 'desc'}`;
+            if ([...mobSel.options].some(o => o.value === candidate)) mobSel.value = candidate;
+        }
+        renderCrimeEstimatorTable();
+    };
+
+    window.onMobileCrimeSortChange = function (val) {
+        const [col, dir] = String(val || 'currentSkill:desc').split(':');
+        if (!col) return;
+        state.sortCol = col;
+        state.sortAsc = dir === 'asc';
+        document.querySelectorAll('.crime-table th[data-sort]').forEach(th => {
+            th.classList.toggle('sorted', th.getAttribute('data-sort') === state.sortCol);
+        });
         renderCrimeEstimatorTable();
     };
 
@@ -811,15 +827,16 @@
                 ? (c.cashLost > 0 ? `Net ${fmtMoney(c.cashOnlyProfit)} (${fmtMoney(c.cashGained)} gross)` : `${fmtMoney(c.cashGained)} cash`)
                 : (c.totalCosts > 0 ? `Net ${fmtMoney(c.netProfit)} (${fmtMoney(c.grossLoot)} gross)` : `${fmtMoney(c.grossLoot)} (${fmtMoney(c.cashGained)} cash)`);
 
+            const targetColLabel = state.globalTarget === 'plus5' ? 'Est. to CS +5' : `Est. to CS ${state.globalTarget}`;
             return `<tr onclick="openCrimeDeepDive('${c.key}')">
-                <td>
+                <td class="cr-cell-title">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
                         <span style="font-weight:800;color:var(--text-primary);">${c.meta.icon} ${esc(c.meta.name)}</span>
                         <span style="font-family:var(--font-mono);font-weight:800;font-size:11.5px;color:${maxed ? '#34d399' : '#38bdf8'};">CS ${c.currentSkill.toFixed(1)}</span>
                     </div>
                     <div class="seg-bar ${maxed ? 'maxed' : ''}">${segCells}</div>
                 </td>
-                <td>
+                <td data-label="S / F / CF %">
                     ${c.attempts > 0
                         ? `<div style="font-family:var(--font-mono);font-size:11.5px;">
                                <span style="color:#10b981;font-weight:700;">${c.successRate.toFixed(1)}%</span> /
@@ -833,17 +850,17 @@
                            </div>`
                         : '<span style="font-size:11px;color:var(--text-tertiary);">No attempts</span>'}
                 </td>
-                <td style="font-family:var(--font-mono);">
+                <td data-label="Avg Att / Lvl" style="font-family:var(--font-mono);">
                     <div style="font-weight:700;">~${c.recentAvgAttemptsPerLvl}</div>
                     <div style="font-size:10.5px;color:var(--text-tertiary);">${c.attempts.toLocaleString()} logged</div>
                 </td>
-                <td>${nextHtml}</td>
-                <td>${targetHtml}</td>
-                <td style="font-family:var(--font-mono);" title="${esc(lootTip)}">
+                <td data-label="Next (CS+1)">${nextHtml}</td>
+                <td data-label="${esc(targetColLabel)}">${targetHtml}</td>
+                <td data-label="$/Nerve" style="font-family:var(--font-mono);" title="${esc(lootTip)}">
                     <div style="font-weight:800;color:${showRate >= 0 ? '#10b981' : '#f87171'};">${hasCosts ? 'Net ' : ''}${fmtMoney(showRate)}/N</div>
                     <div style="font-size:10.5px;color:var(--text-tertiary);">${lootSubLine}</div>
                 </td>
-                <td>
+                <td data-label="Confidence">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                         <span class="cr-badge ${confCls}" title="${esc(c.confidenceMath)}">${confShort} ⓘ</span>
                         <span style="color:var(--text-tertiary);font-size:11px;">▸</span>
@@ -1523,24 +1540,24 @@
                         : '';
                     return `
                     <tr>
-                        <td><strong>Level ${iv.toLevel}</strong> <span style="font-size:11px;color:var(--text-tertiary);">(from ${iv.fromLevel})</span></td>
-                        <td style="font-family:var(--font-mono);">${new Date(iv.endTs * 1000).toISOString().slice(0, 10)}</td>
-                        <td style="font-family:var(--font-mono);">${iv.daysSpent.toFixed(1)}d</td>
-                        <td style="font-family:var(--font-mono);" title="${esc(atkTip)}">${iv.attacksTotal} <span style="color:var(--text-tertiary);">(${iv.leaves}L / ${iv.mugs}M / ${iv.hosps}H${otherPart})</span></td>
-                        <td style="font-family:var(--font-mono);">${iv.crimesSuccess.toLocaleString()}</td>
-                        <td style="font-family:var(--font-mono);color:#38bdf8;font-weight:700;">~${Math.round(iv.xpTotal).toLocaleString()} XP${xpBadge}</td>
+                        <td class="cr-cell-title"><strong>Level ${iv.toLevel}</strong> <span style="font-size:11px;color:var(--text-tertiary);">(from ${iv.fromLevel})</span></td>
+                        <td data-label="Date (TCT)" style="font-family:var(--font-mono);">${new Date(iv.endTs * 1000).toISOString().slice(0, 10)}</td>
+                        <td data-label="Days Spent" style="font-family:var(--font-mono);">${iv.daysSpent.toFixed(1)}d</td>
+                        <td data-label="Attacks Won" style="font-family:var(--font-mono);" title="${esc(atkTip)}">${iv.attacksTotal} <span style="color:var(--text-tertiary);">(${iv.leaves}L / ${iv.mugs}M / ${iv.hosps}H${otherPart})</span></td>
+                        <td data-label="Crimes Won" style="font-family:var(--font-mono);">${iv.crimesSuccess.toLocaleString()}</td>
+                        <td data-label="Est. XP" style="font-family:var(--font-mono);color:#38bdf8;font-weight:700;">~${Math.round(iv.xpTotal).toLocaleString()} XP${xpBadge}</td>
                     </tr>`;
                 }).join('');
             } else if (allLvls.length > 0) {
                 hTbody.innerHTML = allLvls.map(lu => `
-                    <tr>
-                        <td><strong>Level ${lu.levelReached || '—'}</strong></td>
-                        <td style="font-family:var(--font-mono);">${new Date(lu.timestamp * 1000).toISOString().slice(0, 10)}</td>
+                    <tr class="cr-full-row">
+                        <td class="cr-cell-title"><strong>Level ${lu.levelReached || '—'}</strong> <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-tertiary);margin-left:6px;">${new Date(lu.timestamp * 1000).toISOString().slice(0, 10)} TCT</span></td>
+                        <td data-label="Date (TCT)" style="font-family:var(--font-mono);">${new Date(lu.timestamp * 1000).toISOString().slice(0, 10)}</td>
                         <td colspan="4" style="color:var(--text-tertiary);">Baseline milestone (backfill 1+ earlier level-up to calibrate personal XP interval)</td>
                     </tr>
                 `).join('');
             } else {
-                hTbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:22px;color:var(--text-tertiary);">No <code>Level up</code> entries in local log cache yet. Sync Full Access logs, backfill history, or set a Manual Last Level-Up Date above.</td></tr>`;
+                hTbody.innerHTML = `<tr class="cr-full-row"><td colspan="6" style="text-align:center;padding:22px;color:var(--text-tertiary);">No <code>Level up</code> entries in local log cache yet. Sync Full Access logs, backfill history, or set a Manual Last Level-Up Date above.</td></tr>`;
             }
         }
     }

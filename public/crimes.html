@@ -36,7 +36,7 @@
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
     <script src="/crimes-db.js?v=1.3.0" defer></script>
     <script src="/crimes-engine.js?v=1.3.0" defer></script>
-    <script src="/crimes-app.js?v=1.3.0" defer></script>
+    <script src="/crimes-app.js?v=1.3.1" defer></script>
 
     <style>
     /* ─── Crime & Level Analytics (torn.report Style + FactionOS Theme) ─── */
@@ -681,6 +681,231 @@
         transition: all 0.2s ease;
     }
     .toast-msg.show { opacity: 1; transform: translateY(0); }
+    .mobile-crime-sort-wrap { display: none; }
+
+    /* ─── Mobile-Only Vertical Card Stack & Zero Horizontal Scroll (<= 768px) ─── */
+    @media (max-width: 768px) {
+        .crimes-header {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 8px;
+        }
+        .header-actions {
+            width: 100%;
+            display: grid;
+            grid-template-columns: 1fr auto auto;
+            gap: 6px;
+        }
+        .header-actions .cr-btn {
+            justify-content: center;
+        }
+        .sync-card {
+            padding: 10px;
+        }
+        .sync-row, .sync-left {
+            flex-direction: column;
+            align-items: stretch;
+            width: 100%;
+            gap: 7px;
+        }
+        .key-input-wrap {
+            width: 100%;
+            box-sizing: border-box;
+            display: flex;
+        }
+        .key-input-wrap input {
+            width: 0 !important;
+            flex: 1 1 0 !important;
+            min-width: 0 !important;
+        }
+        #sync-scope-select, #sync-pages-select {
+            width: 100% !important;
+            max-width: 100% !important;
+            box-sizing: border-box;
+        }
+        .sync-right {
+            width: 100%;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 6px;
+        }
+        .sync-right .cr-btn {
+            width: 100%;
+            justify-content: center;
+            box-sizing: border-box;
+        }
+        .filter-bar {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 8px;
+            padding: 9px 10px;
+        }
+        #timeframe-pills {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 5px;
+            width: 100%;
+        }
+        #timeframe-pills .tf-pill {
+            text-align: center;
+            justify-content: center;
+            padding: 6px 6px;
+            font-size: 11.5px;
+        }
+        #custom-date-wrap {
+            grid-column: 1 / -1;
+            flex-wrap: wrap;
+            width: 100%;
+        }
+        .filter-bar > .pill-group:last-child {
+            width: 100%;
+            display: flex;
+        }
+        #crime-filter-select {
+            flex: 1 1 0;
+            min-width: 0;
+        }
+        .kpi-grid-5 {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 7px;
+        }
+        .kpi-grid-5 > .kpi-box:nth-child(3) {
+            grid-column: 1 / -1;
+        }
+        .kpi-val {
+            white-space: normal;
+            font-size: 1.04em;
+            word-break: break-word;
+        }
+        .crime-tabs {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 6px;
+            overflow-x: visible !important;
+        }
+        .crime-tab-btn {
+            width: 100%;
+            text-align: center;
+            white-space: normal;
+            padding: 9px 10px;
+        }
+        .panel-head {
+            padding: 9px 11px;
+        }
+        #pane-overview .panel-title span {
+            display: none;
+        }
+        .mobile-crime-sort-wrap {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+        }
+        .mobile-crime-sort-wrap label {
+            font-size: 11px;
+            font-weight: 800;
+            text-transform: uppercase;
+            color: var(--text-tertiary);
+        }
+        #mobile-crime-sort {
+            flex: 1 1 0;
+            min-width: 0;
+            width: 100%;
+        }
+        .table-wrap {
+            overflow-x: visible !important;
+            padding: 8px;
+            box-sizing: border-box;
+        }
+        table.crime-table,
+        table.crime-table tbody {
+            display: block;
+            width: 100%;
+        }
+        table.crime-table thead {
+            display: none;
+        }
+        table.crime-table tbody tr {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 9px 10px;
+            padding: 11px 12px;
+            margin-bottom: 9px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            box-sizing: border-box;
+            width: 100%;
+        }
+        table.crime-table tbody tr:last-child {
+            margin-bottom: 0;
+        }
+        table.crime-table td {
+            display: block;
+            padding: 0 !important;
+            border: none !important;
+            white-space: normal !important;
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+        table.crime-table td.cr-cell-title {
+            grid-column: 1 / -1;
+            padding-bottom: 7px !important;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.15) !important;
+        }
+        table.crime-table td.cr-cell-title .seg-bar {
+            width: 100% !important;
+            height: 7px;
+            margin-top: 6px;
+        }
+        table.crime-table td[data-label]::before {
+            content: attr(data-label);
+            display: block;
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.35px;
+            color: var(--text-tertiary);
+            margin-bottom: 2px;
+            font-family: var(--font-sans, Inter, sans-serif);
+        }
+        table.crime-table td .outcome-bar {
+            width: 100% !important;
+            max-width: 130px;
+        }
+        table.crime-table tr.cr-full-row {
+            display: block;
+        }
+        table.crime-table tr.cr-full-row td {
+            width: 100%;
+        }
+        .chart-box {
+            height: 240px;
+        }
+        .slider-head {
+            flex-wrap: wrap;
+            white-space: normal;
+        }
+        .slider-head span {
+            white-space: normal;
+        }
+        .merit-grid, .unique-list, .path-cards {
+            grid-template-columns: 1fr !important;
+        }
+        .crime-modal-backdrop {
+            padding: 0;
+            align-items: flex-end;
+        }
+        .crime-modal {
+            width: 100%;
+            max-width: 100vw;
+            max-height: 92dvh;
+            border-radius: 18px 18px 0 0;
+        }
+        .modal-head, .modal-body {
+            padding: 12px;
+        }
+    }
     </style>
 </head>
 <body>
@@ -900,6 +1125,18 @@
                             <button type="button" class="tf-pill" data-target="75" onclick="setGlobalTarget(75)">75</button>
                             <button type="button" class="tf-pill active" data-target="100" onclick="setGlobalTarget(100)">100</button>
                             <input type="number" id="global-target-input" class="cr-input mono" value="100" min="2" max="100" style="width:74px;min-width:74px;text-align:center;" onchange="setGlobalTarget(this.value)" title="Custom target Crime Skill (2–100)">
+                        </div>
+                        <div class="mobile-crime-sort-wrap">
+                            <label for="mobile-crime-sort">Sort:</label>
+                            <select id="mobile-crime-sort" class="cr-select" onchange="onMobileCrimeSortChange(this.value)">
+                                <option value="currentSkill:desc" selected>Highest CS ↓</option>
+                                <option value="profitPerNerve:desc">Best $/Nerve ↓</option>
+                                <option value="nextAttempts:asc">Fastest CS+1 ↑</option>
+                                <option value="targetAttempts:asc">Fastest to Target ↑</option>
+                                <option value="successRate:desc">Success % ↓</option>
+                                <option value="confidence:desc">Confidence ↓</option>
+                                <option value="name:asc">Crime Name A–Z</option>
+                            </select>
                         </div>
                     </div>
                     <div class="table-wrap">

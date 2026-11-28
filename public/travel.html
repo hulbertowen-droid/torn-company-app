@@ -582,8 +582,8 @@
         background: rgba(245, 158, 11, 0.05);
     }
 
-    /* Sticky Item Column on Narrow Viewports (< 1024px) */
-    @media (max-width: 1024px) {
+    /* Sticky Item Column on Tablet Viewports (769px–1024px) */
+    @media (min-width: 769px) and (max-width: 1024px) {
         .table-wrap th.col-item,
         .table-wrap td.col-item {
             position: sticky;
@@ -1001,6 +1001,331 @@
     }
     .view-pane { display: none; }
     .view-pane.active { display: block; }
+    .mobile-travel-sort { display: none; }
+
+    /* ─── Mobile-Only Vertical Card Stack & Zero Horizontal Scroll (<= 768px) ─── */
+    @media (max-width: 768px) {
+        .page-header.travel-header {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 8px;
+        }
+        .live-status-strip {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 5px;
+        }
+        #player-flight-banner, #last-updated {
+            white-space: normal;
+        }
+        .adv-main, .adv-meta {
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+        .travel-view-tabs {
+            display: grid !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 6px;
+            overflow-x: visible !important;
+            padding: 2px 0;
+        }
+        .travel-view-tabs .tv-tab:first-child {
+            grid-column: 1 / -1;
+        }
+        .tv-tab {
+            width: 100%;
+            justify-content: center;
+            padding: 8px;
+            font-size: 12px;
+            white-space: normal;
+            text-align: center;
+            box-sizing: border-box;
+        }
+        .presets-strip {
+            flex-wrap: wrap !important;
+            overflow-x: visible !important;
+            gap: 5px;
+        }
+        .presets-strip > span:first-child {
+            width: 100%;
+            margin-bottom: 1px;
+        }
+        .preset-chip {
+            flex: 1 1 calc(50% - 4px);
+            justify-content: center;
+            white-space: normal;
+            text-align: center;
+            padding: 6px 8px;
+        }
+        .controls-bar {
+            padding: 9px 10px;
+            gap: 8px;
+        }
+        .controls-row {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 7px;
+            width: 100%;
+        }
+        .controls-bar .ctrl-group {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            min-width: 0;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+        .controls-bar .ctrl-group:first-child {
+            grid-column: 1 / -1;
+            justify-content: flex-start;
+            gap: 6px;
+        }
+        .controls-bar select.ctrl-select {
+            flex: 1 1 0;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            width: 100% !important;
+        }
+        input.ctrl-input.search-box {
+            grid-column: 1 / -1;
+            width: 100% !important;
+            max-width: 100% !important;
+            box-sizing: border-box;
+        }
+        #btn-guardrails-drawer {
+            grid-column: 1 / -1;
+            margin-left: 0 !important;
+            justify-content: center;
+            width: 100%;
+        }
+        .builder-grid {
+            grid-template-columns: 1fr !important;
+        }
+        .builder-grid .b-field {
+            grid-column: 1 / -1 !important;
+        }
+        .guardrails-drawer .controls-row {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .guardrails-drawer select.ctrl-select {
+            min-width: 0 !important;
+            width: 100% !important;
+        }
+        .guardrails-drawer input.ctrl-input.wide {
+            width: 100% !important;
+            min-width: 0 !important;
+            box-sizing: border-box;
+        }
+        #pane-items .table-header {
+            padding: 9px 11px;
+        }
+        #pane-items .table-title span {
+            display: none;
+        }
+        .mobile-travel-sort {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+        }
+        .mobile-travel-sort label {
+            font-size: 11px;
+            font-weight: 800;
+            text-transform: uppercase;
+            color: var(--text-tertiary);
+        }
+        .mobile-travel-sort select {
+            flex: 1 1 0;
+            min-width: 0;
+            max-width: none !important;
+            width: 100% !important;
+        }
+        #pane-items .table-wrap {
+            overflow-x: visible !important;
+            padding: 8px;
+            box-sizing: border-box;
+        }
+        #pane-items .table-wrap table,
+        #pane-items .table-wrap tbody {
+            display: block;
+            width: 100%;
+        }
+        #pane-items .table-wrap thead {
+            display: none;
+        }
+        #pane-items .table-wrap tr.data-row {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px 10px;
+            padding: 11px 12px;
+            margin-bottom: 10px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            box-sizing: border-box;
+            width: 100%;
+        }
+        #pane-items .table-wrap tr.data-row.expanded-parent {
+            margin-bottom: 0;
+            border-bottom-left-radius: 0;
+            border-bottom-right-radius: 0;
+            border-color: rgba(56, 189, 248, 0.45);
+        }
+        #pane-items .table-wrap tr.data-row td {
+            display: block;
+            padding: 0 !important;
+            border: none !important;
+            white-space: normal !important;
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+        #pane-items .table-wrap td.trv-cell-pin {
+            order: 1;
+            align-self: center;
+        }
+        #pane-items .table-wrap td.trv-cell-stock {
+            order: 2;
+            text-align: right;
+            align-self: center;
+        }
+        #pane-items .table-wrap td.trv-cell-stock .sub-calc {
+            justify-content: flex-end;
+        }
+        #pane-items .table-wrap td.trv-cell-item {
+            order: 3;
+            grid-column: 1 / -1;
+        }
+        #pane-items .table-wrap td.trv-cell-item .primary-cell-val {
+            font-size: 14.5px;
+            font-weight: 800;
+        }
+        #pane-items .table-wrap td.trv-cell-profit {
+            order: 4;
+            grid-column: 1 / -1;
+            background: rgba(56, 189, 248, 0.07);
+            border: 1px solid rgba(56, 189, 248, 0.2) !important;
+            border-radius: 8px;
+            padding: 7px 10px !important;
+        }
+        #pane-items .table-wrap td.trv-cell-country {
+            order: 5;
+        }
+        #pane-items .table-wrap td.trv-cell-price {
+            order: 6;
+        }
+        #pane-items .table-wrap td.trv-cell-flight {
+            order: 7;
+            grid-column: 1 / -1;
+            padding-top: 6px !important;
+            border-top: 1px solid rgba(148, 163, 184, 0.12) !important;
+        }
+        #pane-items .table-wrap td.trv-cell-country::before,
+        #pane-items .table-wrap td.trv-cell-price::before,
+        #pane-items .table-wrap td.trv-cell-flight::before {
+            content: attr(data-label);
+            display: block;
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.35px;
+            color: var(--text-tertiary);
+            margin-bottom: 2px;
+            font-family: var(--font-sans, Inter, sans-serif);
+        }
+        #pane-items .table-wrap tr.tactical-drawer-row {
+            display: block;
+            width: 100%;
+            margin-bottom: 10px;
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            border-top: none;
+            border-radius: 0 0 12px 12px;
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+        #pane-items .table-wrap tr.tactical-drawer-row td {
+            display: block;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .row-drawer-grid {
+            grid-template-columns: 1fr !important;
+            max-width: 100% !important;
+            padding: 10px !important;
+            gap: 8px !important;
+        }
+        #pane-items .table-wrap tr.trv-full-row,
+        #pane-items .table-wrap tr.shimmer-row {
+            display: block;
+            width: 100%;
+        }
+        #pane-items .table-wrap tr.trv-full-row td,
+        #pane-items .table-wrap tr.shimmer-row td {
+            display: block;
+            width: 100%;
+            white-space: normal !important;
+            box-sizing: border-box;
+        }
+        .country-command-grid {
+            grid-template-columns: 1fr !important;
+        }
+        .country-cmd-card {
+            padding: 12px;
+            min-width: 0;
+            max-width: 100%;
+            box-sizing: border-box;
+        }
+        .cc-top {
+            flex-wrap: wrap;
+        }
+        .cc-title {
+            flex-wrap: wrap;
+        }
+        .cc-title span, .cc-sub {
+            white-space: normal !important;
+            line-height: 1.38;
+        }
+        .cc-item-slot {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 5px;
+        }
+        .cc-slot-right {
+            text-align: left !important;
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            flex-wrap: wrap;
+            gap: 4px 8px;
+            padding-top: 4px;
+            border-top: 1px dashed rgba(148, 163, 184, 0.14);
+        }
+        .cc-route-lbl {
+            white-space: normal !important;
+        }
+        .tactical-panel {
+            padding: 12px;
+            min-width: 0;
+            max-width: 100%;
+            box-sizing: border-box;
+        }
+        .tactical-panel h3,
+        .tactical-panel h3 span {
+            white-space: normal !important;
+            overflow-wrap: anywhere;
+        }
+        .museum-pieces-grid,
+        .merit-grid,
+        .sim-kpi-grid {
+            grid-template-columns: 1fr !important;
+        }
+        .mus-route-row {
+            flex-direction: column;
+            align-items: flex-start !important;
+            gap: 6px !important;
+        }
+    }
     </style>
 </head>
 <body>
@@ -1325,8 +1650,20 @@
             <div class="table-card">
                 <div class="table-header">
                     <p class="table-title">📊 Live Foreign Profit Rankings <span style="font-size:12px;font-weight:500;color:var(--text-secondary);text-transform:none;">Click any row for City NPC comparison, exact cash copy &amp; restock timing</span></p>
-                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;justify-content:space-between;">
                         <span id="row-count" style="font-size:12px;color:var(--text-secondary);">Loading data...</span>
+                        <div class="mobile-travel-sort">
+                            <label for="mobile-travel-sort-sel">Sort:</label>
+                            <select id="mobile-travel-sort-sel" class="ctrl-select" onchange="onMobileTravelSort(this.value)">
+                                <option value="profitPerHr:desc" selected>Best $/hr ↓</option>
+                                <option value="totalProfit:desc">Best Trip Profit ↓</option>
+                                <option value="flightTimeMins:asc">Shortest Flight ↑</option>
+                                <option value="stock:desc">Most Stock ↓</option>
+                                <option value="cost:asc">Lowest Buy Cost ↑</option>
+                                <option value="country:asc">Country A–Z</option>
+                                <option value="name:asc">Item Name A–Z</option>
+                            </select>
+                        </div>
                     </div>
                 </div>
                 <div class="table-wrap">
@@ -2194,7 +2531,7 @@ async function loadProfits(showSpin = false) {
         const headers = apiKey ? { 'x-api-key': apiKey } : {};
         const res = await fetch('/api/travel-profits', { headers });
         if (res.status === 401) {
-            tbody.innerHTML = `<tr><td colspan="7" style="padding:30px;text-align:center;color:var(--text-dim);">⚠️ Connect your Torn API key in Settings (top right) to load live travel profits.</td></tr>`;
+            tbody.innerHTML = `<tr class="trv-full-row"><td colspan="7" style="padding:30px;text-align:center;color:var(--text-dim);">⚠️ Connect your Torn API key in Settings (top right) to load live travel profits.</td></tr>`;
             return;
         }
         const data = await res.json();
@@ -2260,7 +2597,7 @@ async function loadProfits(showSpin = false) {
         updateRestockTimer();
     } catch (err) {
         if (!allItems.length) {
-            tbody.innerHTML = `<tr><td colspan="7" style="padding:30px;text-align:center;color:var(--accent-crimson, #ef4444);">❌ ${escHtml(err.message)}</td></tr>`;
+            tbody.innerHTML = `<tr class="trv-full-row"><td colspan="7" style="padding:30px;text-align:center;color:var(--accent-crimson, #ef4444);">❌ ${escHtml(err.message)}</td></tr>`;
         }
     } finally {
         if (refreshBtn) {
@@ -2701,8 +3038,14 @@ function renderTable() {
     const effNote = packXanaxMed ? `Cap ${capacity - 1} (+1 Xanax)` : `Cap ${capacity}`;
     document.getElementById('row-count').textContent = `${items.length} items • ${effNote}${bookMailing ? ' • -25% Book' : ''}`;
 
+    const mobSortSel = document.getElementById('mobile-travel-sort-sel');
+    if (mobSortSel) {
+        const candidate = `${sortKey}:${sortAsc ? 'asc' : 'desc'}`;
+        if ([...mobSortSel.options].some(o => o.value === candidate)) mobSortSel.value = candidate;
+    }
+
     if (!items.length) {
-        tbody.innerHTML = `<tr><td colspan="7" style="padding:30px;text-align:center;color:var(--text-dim);">No items match these filters. Try adjusting Filters or toggling In Stock Only off.</td></tr>`;
+        tbody.innerHTML = `<tr class="trv-full-row"><td colspan="7" style="padding:30px;text-align:center;color:var(--text-dim);">No items match these filters. Try adjusting Filters or toggling In Stock Only off.</td></tr>`;
         return;
     }
 
@@ -2896,30 +3239,30 @@ function renderTable() {
         }
 
         return `<tr class="${rowClass}" onclick="toggleRowDrawer('${item.watchKey}', event)">
-            <td>
+            <td class="trv-cell-pin">
                 <div style="display:flex;align-items:center;gap:4px;">
                     <button type="button" class="star-pin-btn ${item.isWatched ? 'pinned' : ''}" onclick="toggleWatchItem('${item.watchKey}', event)" title="Pin / Watch Item for Restock Alerts">${item.isWatched ? '★' : '☆'}</button>
                     ${rankBadge(item, i)}
                 </div>
             </td>
-            <td class="col-item">
+            <td class="col-item trv-cell-item">
                 <div class="primary-cell-val">${escHtml(item.name)}</div>
                 <div class="sub-calc">${itemSubTag}</div>
             </td>
-            <td title="${escHtml(item.country)} • ${escHtml(item.city)}${item.mugHotspot ? ' • High Mugger Activity' : ''}">
+            <td class="trv-cell-country" data-label="Destination" title="${escHtml(item.country)} • ${escHtml(item.city)}${item.mugHotspot ? ' • High Mugger Activity' : ''}">
                 <div class="primary-cell-val">${item.flag} ${escHtml(shortCountry)}</div>
                 <div class="sub-calc">${escHtml(item.city)}${item.mugHotspot ? ' • <span style="color:#f87171;">Hotspot</span>' : ''}</div>
             </td>
-            <td class="flight-time">
+            <td class="flight-time trv-cell-flight" data-label="Round-Trip &amp; Timing">
                 <div class="primary-cell-val" style="font-family:var(--font-mono);">${fmtMins(item.roundTripMins)} <span style="font-size:11.5px;font-weight:500;color:var(--text-tertiary);">(${fmtMins(item.flightTimeMins)} 1W)</span></div>
                 <div class="sub-calc">${item.snipe.snipeBadge ? `${item.snipe.snipeBadge} <span title="Estimated return back to Torn if departing now">• Back ${item.snipe.retTct.replace(' TCT', '')}</span>` : `<span>Lands ${item.snipe.landTct.replace(' TCT', '')} • Back ${item.snipe.retTct}</span>`}</div>
             </td>
-            <td>${stockHtml}</td>
-            <td style="font-family:var(--font-mono);" title="Buy $${item.cost.toLocaleString()} → Net Sell $${item.netSellPrice.toLocaleString()} (${escHtml(item.sellArb.channelLabel)})">
+            <td class="trv-cell-stock" data-label="Live Stock">${stockHtml}</td>
+            <td class="trv-cell-price" data-label="Buy → Net Sell" style="font-family:var(--font-mono);" title="Buy $${item.cost.toLocaleString()} → Net Sell $${item.netSellPrice.toLocaleString()} (${escHtml(item.sellArb.channelLabel)})">
                 <div class="primary-cell-val">${fmtCompactMoney(item.cost)} <span style="color:var(--text-tertiary);font-weight:500;">→</span> <strong>${fmtCompactMoney(item.netSellPrice)}</strong></div>
                 <div class="sub-calc" style="font-family:inherit;"><span>${escHtml(item.sellArb.channelLabel)}</span>${item.flightCost > 0 ? `<span>• +${fmtCompactMoney(item.flightCost)} tkt</span>` : ''}</div>
             </td>
-            <td class="${hCls}" title="Net ${fmtSignedMoney(item.profitPerHr)}/hr • Trip ${fmtSignedMoney(item.totalProfit)} (${item.tripUnits}×) • Cash ${fmtSignedMoney(item.cashAbroad)}">
+            <td class="${hCls} trv-cell-profit" title="Net ${fmtSignedMoney(item.profitPerHr)}/hr • Trip ${fmtSignedMoney(item.totalProfit)} (${item.tripUnits}×) • Cash ${fmtSignedMoney(item.cashAbroad)}">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                     <div>
                         <div style="font-size:14px;font-weight:800;line-height:1.25;">${fmtSignedMoney(item.profitPerHr)}/hr</div>
@@ -2997,9 +3340,9 @@ function renderCountryCommandCards() {
                             Buy ${fmtCompactMoney(itm.cost)} • Trip ${fmtSignedMoney(itm.totalProfit)} (${itm.tripUnits}×)
                         </div>
                     </div>
-                    <div style="text-align:right;flex-shrink:0;">
+                    <div class="cc-slot-right" style="text-align:right;flex-shrink:0;">
                         <div class="${cls}" style="font-size:13px;">${fmtSignedMoney(itm.profitPerHr)}/hr</div>
-                        <div style="font-size:10.5px;color:var(--text-tertiary);white-space:nowrap;">${shopRouteLabel}</div>
+                        <div class="cc-route-lbl" style="font-size:10.5px;color:var(--text-tertiary);white-space:nowrap;">${shopRouteLabel}</div>
                     </div>
                 </div>
             `;
@@ -3296,7 +3639,7 @@ function renderMuseumPlanner() {
                 return `<strong>${it.remNeeded}×</strong> ${escHtml(it.piece)} ${stTxt}`;
             }).join(' &bull; ');
             return `
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 10px;border-bottom:1px solid var(--border-subtle);font-size:0.82em;">
+                <div class="mus-route-row" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 10px;border-bottom:1px solid var(--border-subtle);font-size:0.82em;">
                     <div style="min-width:0;">
                         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                             <strong>${flag} ${escHtml(cg.country)}</strong>
@@ -3517,7 +3860,7 @@ function renderDailySimulator() {
     const netMonthly = netDaily * 30;
 
     out.innerHTML = `
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;">
+        <div class="sim-kpi-grid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;">
             <div style="background:var(--bg-elevated);padding:10px;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);">
                 <div style="font-size:0.7em;color:var(--text-tertiary);font-weight:800;">DAILY NET PROFIT</div>
                 <div style="font-size:1.05em;font-weight:800;font-family:var(--font-mono);color:#10b981;">${fmtSignedMoney(netDaily)}</div>
@@ -4030,6 +4373,14 @@ function sortBy(key) {
         sortKey = key;
         sortAsc = ['flightTimeMins', 'name', 'country', 'rank'].includes(key);
     }
+    renderTable();
+}
+
+function onMobileTravelSort(val) {
+    const [key, dir] = String(val || 'profitPerHr:desc').split(':');
+    if (!key) return;
+    sortKey = key;
+    sortAsc = dir === 'asc';
     renderTable();
 }
 
