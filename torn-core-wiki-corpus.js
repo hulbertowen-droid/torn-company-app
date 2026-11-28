@@ -22,8 +22,11 @@ const LEGACY_BLOCK_PATTERNS = [
 function isLegacyOrDeprecatedSource(title = '', url = '', content = '') {
     const hay = `${title}\n${url}`;
     if (LEGACY_BLOCK_PATTERNS.some(rx => rx.test(hay))) return true;
-    // Detect old forum/wiki guides talking exclusively about Stocks 2.0 / Crimes 1.0 era mechanics
+    // Detect old forum/wiki guides talking exclusively about Stocks 2.0 / Crimes 1.0 era mechanics or wrong multiplicative edu claims
     if (/\b(?:stocks?\s*2\.0|old\s+crimes?\s*1\.0|nerve\s+bar\s+arson\s+warehouse\s*1\.0)\b/i.test(content.slice(0, 800))) {
+        return true;
+    }
+    if (/0\.8\s*[x*×]\s*0\.9|multiplicative(?:ly)?[^.\n]{0,60}education/i.test(content)) {
         return true;
     }
     return false;
@@ -181,23 +184,111 @@ OPPORTUNITY COST COMPARISON (10★ ADULT NOVELTIES VS FITNESS CENTER):
     },
     {
         slug: 'Companies',
-        title: 'Torn Wiki: Companies & Adult Novelties Specials',
-        url: 'https://wiki.torn.com/wiki/Companies',
-        authorityWeight: 1.35,
+        title: 'Torn Wiki: Companies, Oil Rig & Adult Novelties Specials',
+        url: 'https://wiki.torn.com/wiki/Company',
+        authorityWeight: 1.38,
         sections: [
             {
-                header: 'Adult Novelties Specials, Job Points & Star Rating Income',
-                keywords: ['company', 'companies', 'adult novelties', 'an', '10*', '10★', 'voyeur', 'indecent', 'blackmail', 'bondage', 'party supplies', 'job point', 'job points', 'jp', 'fitness center', 'music store', 'sweet shop', 'candle shop'],
-                text: `Torn Player-Owned Companies grant Job Points (JP) each day equal to the company's current star rating (10★ company = 10 JP/day).
-- Adult Novelties (AN) Specials:
-  • 1★ Blackmail (1 JP): Money.
-  • 3★ Voyeur (20 JP): 1x Erotic DVD (at 10★ = 10 JP/day -> 1 free E-DVD every 2 days, or 3.5 E-DVDs/week!).
-  • 5★ Party Supplies (500 JP): Pack of Cuban Cigars / Alcohol / Drug pack.
-  • 7★ Bondage (Passive): 25% enemy speed reduction in fights.
-  • 10★ Indecent (Passive): +100% Happy gained from Erotic DVDs (+2,500 becomes +5,000 Happy).
-- Fitness Center Specials:
-  • 1★ Healthy Mind (1 JP): Education time reduction (or happiness/fitness perks); 10★ Physique (+3% gym stat gains passive).
-- All company passives (such as 10★ Indecent or Fitness Center +3% gym gains) are active-only temporary perks and cease immediately upon leaving the company or dropping below the required star rating.`
+                header: 'Adult Novelties, Fitness Center & Oil Rig Specials (Active-Only vs Starter Job Permanent Passives)',
+                keywords: ['company', 'companies', 'adult novelties', 'an', '10*', '10★', 'voyeur', 'indecent', 'job point', 'job points', 'jp', 'fitness center', 'oil rig', 'fat cat', 'oil mogul', 'bank cap', '3b', 'city job', 'principal', 'education'],
+                text: `Torn Player-Owned Companies grant Job Points (JP) each day equal to the company's star rating (10★ company = 10 JP/day). ALL Player-Owned Company perks are ACTIVE-ONLY (temporary) — they vanish immediately upon leaving the company or dropping below the required star rating.
+- 10★ Oil Rig Specials:
+  • 1★ Danger Pay (1 JP): Money.
+  • 3★ Oil Mogul (3 JP): Reduces active City Bank investment duration by 6 hours.
+  • 10★ Fat Cat (Passive): Increases maximum City Bank investment cap by +50%, raising the limit from $2,000,000,000 ($2B) to $3,000,000,000 ($3B)! Active-only: you only need to be employed in a 10★ Oil Rig at the exact moment you start the deposit; once locked in, a $3B investment runs to maturity even if you switch jobs, though re-investing $3B again requires rejoining a 10★ Oil Rig.
+- 10★ Adult Novelties (AN) Specials:
+  • 3★ Voyeur (20 JP): 1x Erotic DVD (~1 free E-DVD every 2 days at 10★).
+  • 10★ Indecent (Passive): +100% Happy gained from Erotic DVDs (+5,000 Happy per E-DVD instead of +2,500).
+- 10★ Fitness Center Specials:
+  • 1★ Healthy Mind (1 JP): Education length reduction (30 minutes per JP); 10★ Physique (+3% gym stat gains passive).
+- City Starter Job PERMANENT Passives (kept FOREVER after leaving the starter job):
+  • Education City Job Final Rank (Principal): PERMANENT -10% reduction to all future Education course durations.
+  • Medical City Job (Brain Surgeon): PERMANENT ability to revive players for 25 Energy.
+  • Law City Job (Federal Judge): PERMANENT +5% crime experience gain & bust/bail boosts.`
+            }
+        ]
+    },
+    {
+        slug: 'Property',
+        title: 'Torn Wiki: Property & Private Island Upgrades vs Rental Staff',
+        url: 'https://wiki.torn.com/wiki/Property',
+        authorityWeight: 1.38,
+        sections: [
+            {
+                header: 'Private Island Max Happy (5,025), Landlord Structural Upgrades & Renter Staff Requirements',
+                keywords: ['property', 'properties', 'private island', 'pi', 'rent', 'renter', 'rental', 'landlord', 'staff', 'pilot', 'maid', 'butler', 'doctor', 'guard', 'yacht', 'airstrip', 'vault', 'upkeep', 'happy', '5025', '5,025', '4225', '4525'],
+                text: `PRIVATE ISLAND (PI) HAPPY BREAKDOWN (5,025 MAX HAPPY) & RENTING RULES:
+- Base Private Island Happy: 2,000 base Happy.
+- Structural Property Upgrades (purchased by the Property Owner / Landlord; transfer automatically with a rental):
+  • Interior, Large Pool, Short Airstrip, Vault ($1B storage for owner/spouse only), Medical Facility, Shooting Range, Yacht (+500 Happy), etc.
+  • Fully upgraded structural PI Happy (before staff) = 4,225 Happy (3,725 Happy without Yacht).
+- Staff Hired Inside the Property (+800 Happy MAX):
+  • Full PI Staff roster adds +800 Happy: 5x Maid, 3x Butler, 1x Pilot, 1x Doctor, 1x Guard.
+  • 4,225 (max structural upgrades) + 800 (full staff) = 5,025 maximum Happy (4,525 max Happy without Yacht).
+- CRITICAL RENTER RULES (WHAT TRANSFERS VS WHAT DOES NOT):
+  1. Landlord structural upgrades (Airstrip, Yacht, Shooting Range, etc.) STAY attached to the rented Private Island automatically — the renter gets all structural Happy (e.g., 4,225).
+  2. Property STAFF NEVER TRANSFER in a rental! A renter moves into a Private Island with 0 staff (~4,225 Happy, NOT 5,025, and CANNOT use the Airstrip until hiring a Pilot!).
+  3. To hit 5,025 Happy AND unlock free Airstrip flights (+10 travel capacity), the RENTER must manually hire all staff themselves (including Pilot) and pay the daily property upkeep + staff wages (~$352,500/day total upkeep for a fully staffed Yacht PI, or ~$302,500/day without Yacht) plus rent.`
+            }
+        ]
+    },
+    {
+        slug: 'Education',
+        title: 'Torn Wiki: Education Courses & Additive Time Reduction Stacking',
+        url: 'https://wiki.torn.com/wiki/Education',
+        authorityWeight: 1.38,
+        sections: [
+            {
+                header: 'Additive Stacking Formula (Merits + WSU Stock + Principal Starter Job) & Course Lock-In',
+                keywords: ['education', 'edu', 'course', 'courses', 'reduction', 'reduce', 'time', 'length', 'stack', 'stacking', 'additive', 'multiplicative', 'merit', 'merits', 'wsu', 'west side university', 'principal', 'city job', 'permanent', '40%', '20%', '10%', '4.2'],
+                text: `TORN EDUCATION TIME REDUCTION STACKS ADDITIVELY (NOT MULTIPLICATIVELY) UP TO 40% PASSIVE BASE REDUCTION:
+- All percentage Education Course Length reductions sum ADDITIVELY together into one total % multiplier before multiplying the base course length:
+  1. Education Length Merits: +2% reduction per merit level, up to 10/10 merits = 20% reduction (PERMANENT once allocated).
+  2. West Side University (WSU) Stock Block: Requires 1,000,000 shares of WSU (non-stacking passive block) = 10% reduction (TEMPORARY / ACTIVE-ONLY: must hold 1M WSU shares when enrolling).
+  3. Education City Starter Job (Principal Rank): Reaching the final rank (Principal) in the City Education starter job unlocks a 10% reduction (PERMANENT PASSIVE — kept forever even after quitting Education to join a player company).
+- EXACT STACKING MATH:
+  • Total Additive Reduction = 20% (Merits) + 10% (WSU) + 10% (Principal) = 40% total reduction (0.60x base course duration — NEVER multiplicative 0.8 * 0.9 * 0.9 = 35.2%!).
+  • Example: A 7-day (168h) course drops by 40% to 7 * (1 - 0.40) = 4.2 days (100.8 hours / 4d 4h 48m).
+- Enrollment Lock-In Rule: Your course duration is locked in at the moment you click Enroll (so holding WSU and having merits/Principal when enrolling locks in the 40% shorter timer). Additionally, active company specials like 1★ Fitness Center (Healthy Mind) or Hair Salon Job Points can subtract flat minutes/hours off an active course.`
+            }
+        ]
+    },
+    {
+        slug: 'Bank',
+        title: 'Torn Wiki: City Bank, TCI Stock, Merits & 10★ Oil Rig $3B Cap',
+        url: 'https://wiki.torn.com/wiki/Bank',
+        authorityWeight: 1.38,
+        sections: [
+            {
+                header: 'City Bank $2B Standard Cap vs $3B Oil Rig Cap, Lock Periods & Interest Multipliers',
+                keywords: ['bank', 'city bank', 'investment', 'invest', 'cap', 'limit', 'maximum', '2b', '3b', '$2b', '$3b', '2,000,000,000', '3,000,000,000', 'oil rig', 'fat cat', '10*', '10★', 'tci', 'torn city investments', 'merit', 'merits', 'interest', 'apr', 'duration', '3 months', '90 days'],
+                text: `TORN CITY BANK INVESTMENT CAP, TERMS & INTEREST BONUSES:
+- Standard Maximum Deposit Limit: $2,000,000,000 ($2B). Only ONE active bank investment can run at a time, and funds are completely LOCKED until maturity (cannot be withdrawn early).
+- Available Investment Durations: 1 week, 2 weeks, 1 month, 2 months (best liquidity/ROI balance), and 3 months / 90 days (highest raw base APR, fluctuates with city bank rates).
+- Interest Rate Multipliers:
+  • Bank Interest Merits: +5% multiplicative interest boost per merit, up to 10/10 merits = +50% interest bonus (PERMANENT).
+  • TCI Stock Block (Torn City Investments, 1,500,000 shares passive block): +10% bank interest bonus (non-stacking; only needs to be active at the moment you DEPOSIT).
+- Raising the Cap from $2B to $3B (10★ Oil Rig "Fat Cat"):
+  • Working in a 10★ Oil Rig unlocks the "Fat Cat" passive (+50% bank investment cap), increasing your maximum deposit from $2,000,000,000 ($2B) to $3,000,000,000 ($3B)!
+  • Oil Rig Timing Rule: Active-only perk — you only must be in a 10★ Oil Rig when initiating the $3B deposit; if you leave the Oil Rig mid-term, the active $3B deposit still completes and pays full interest, though rolling over another >$2B deposit requires a 10★ Oil Rig again.`
+            }
+        ]
+    },
+    {
+        slug: 'Organized_Crime',
+        title: 'Torn Wiki: Organized Crimes 2.0 (OC 2.0), CPR & Crime Experience Beyond CS 100',
+        url: 'https://wiki.torn.com/wiki/Organized_Crime',
+        authorityWeight: 1.38,
+        sections: [
+            {
+                header: 'OC 2.0 Roles, 24h Stages, Checkpoint Pass Rate (CPR) & CE Scaling Past CS 100',
+                keywords: ['oc', 'oc 2.0', 'organized crime', 'organized crimes', 'cpr', 'checkpoint pass rate', 'pass rate', 'cs 100', '100', 'ce', 'crime experience', 'scale', 'scaling', 'beyond', 'past', 'role', 'stage', 'planning', '24h'],
+                text: `TORN ORGANIZED CRIMES 2.0 (OC 2.0) MECHANICS & CRIME EXPERIENCE PAST CS 100:
+- Role-Based Scenarios: Instead of OC 1.0's fixed member-count crimes, OC 2.0 assigns specific functional roles (e.g., Muscle, Hacker, Driver, Safecracker) where each participant's success probability is displayed as a Checkpoint Pass Rate (CPR %).
+- Planning Timeline: Each participating member contributes 24 hours per planning stage, and many scenarios require specific consumable items or equipment tools for designated slots.
+- Payout & Difficulty Tiers: Factions earn cash, items, and respect across escalating scenario difficulty levels (Level 1–10+).
+- CRIME SKILL 100 CAP VS CONTINUING CRIME EXPERIENCE (CE) FOR CPR:
+  • Although visible per-crime Crime Skill (CS) caps at 100.00 in Crimes 2.0, your underlying hidden Crime Experience (CE) DOES NOT CAP at CS 100 — continuing to succeed at crimes past CS 100 keeps increasing your Crime Experience (CE) and continues boosting your OC 2.0 Checkpoint Pass Rate (CPR %) in difficult high-tier OCs.`
             }
         ]
     },

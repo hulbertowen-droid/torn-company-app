@@ -724,16 +724,29 @@
                     await sleep(this.throttleMs);
                 }
 
-                // When running targeted crime modes, also pull canonical Level Ups (cat=123), and in Smart mode recent Outgoing Attacks (cat=181) & Gym (cat=125)
+                // When running targeted crime modes, also pull 9005/9006 Crime Skill ups/downs + canonical Level Ups (cat=123), and in Smart mode recent Outgoing Attacks (cat=181) & Gym (cat=125)
                 if (!this.abortFlag && !isAllFeed) {
                     const auxStreams = scope === 'crimes_smart'
-                        ? [{ cat: '123', label: 'Level-Up' }, { cat: '181', label: 'Attacks' }, { cat: '125', label: 'Gym' }]
-                        : [{ cat: '123', label: 'Level-Up' }];
+                        ? [
+                            { logType: '9005,9006', label: 'Crime-Skill-Ups' },
+                            { cat: '123', label: 'Level-Up' },
+                            { cat: '181', label: 'Attacks' },
+                            { cat: '125', label: 'Gym' }
+                        ]
+                        : [
+                            { logType: '9005,9006', label: 'Crime-Skill-Ups' },
+                            { cat: '123', label: 'Level-Up' }
+                        ];
                     for (const aux of auxStreams) {
                         if (this.abortFlag) break;
                         try {
                             await sleep(this.throttleMs);
-                            const auxData = await this.fetchLogPage({ apiKey, useSessionProxy, cat: aux.cat });
+                            const auxData = await this.fetchLogPage({
+                                apiKey,
+                                useSessionProxy,
+                                cat: aux.cat || '',
+                                logType: aux.logType || ''
+                            });
                             if (auxData && auxData.log && Object.keys(auxData.log).length > 0) {
                                 const auxRes = await saveLogsBatch(uid, auxData.log);
                                 totalAdded += auxRes.added;

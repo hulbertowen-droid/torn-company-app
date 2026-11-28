@@ -11996,7 +11996,43 @@ const NEW_TORN_CORE_RULES = `You are an expert Torn City strategist and mechanic
 3. CURRENT META ONLY: Always use current Torn mechanics (Stocks 3.0 with doubling share increments for active dividends and non-stacking unclaimed payouts, Crimes 2.0, OC 2.0, Torn API v2). Never mix in outdated Stocks 2.0 or Crimes 1.0 rules.
 4. SEPARATE TEMPORARY VS. PERMANENT: Clearly distinguish between permanent unlocks (e.g., gym experience/unlocks, education, merits) and active-only perks that vanish when leaving a job, faction, or stock block.
 5. FACTOR IN FULL OPPORTUNITY COST: Include job point income (e.g., E-DVDs from 10★ Adult Novelties), cooldowns, and upkeep when comparing strategies.
-6. CLEAN FORMATTING: Check numbered lists and markdown structure before outputting (do not repeat "1." on multiple sections).`;
+6. CLEAN FORMATTING: Use Markdown headings (### 1. Section Title, ### 2. Section Title) for multi-part answers instead of top-level numbered lists separated by horizontal rules (---). Never repeat "1." across multiple top-level sections, and never leave raw [1] or [2] bracket markers in prose.`;
+
+function normalizeTopLevelSectionNumbering(text) {
+    const lines = String(text || '').split('\n');
+    let inFence = false;
+    let seenFirstTopOne = false;
+    let sawDividerSinceOne = false;
+    let topSectionCounter = 1;
+
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (/^\s*```/.test(line)) {
+            inFence = !inFence;
+            continue;
+        }
+        if (inFence) continue;
+        if (/^\s*(?:---+|===+|\*\*\*+)\s*$/.test(line)) {
+            if (seenFirstTopOne) sawDividerSinceOne = true;
+            continue;
+        }
+        // Match unindented top-level "1. **Header**" or top-level "1. " after a horizontal rule
+        const topOneMatch = line.match(/^1\.\s+(.+)$/);
+        if (topOneMatch) {
+            const isHeadingLike = /^\*\*[^*]+\*\*/.test(topOneMatch[1]);
+            if (!seenFirstTopOne) {
+                seenFirstTopOne = true;
+                topSectionCounter = 1;
+                sawDividerSinceOne = false;
+            } else if (sawDividerSinceOne || isHeadingLike) {
+                topSectionCounter += 1;
+                lines[i] = `${topSectionCounter}. ${topOneMatch[1]}`;
+                sawDividerSinceOne = false;
+            }
+        }
+    }
+    return lines.join('\n');
+}
 
 function extractVerifiedCitations(rawReply, candidateSources = []) {
     const raw = String(rawReply || '');
@@ -12009,56 +12045,46 @@ function extractVerifiedCitations(rawReply, candidateSources = []) {
     );
     const maxIdx = Math.max(eligibleSources.length, Array.isArray(candidateSources) ? candidateSources.length : 0);
 
-    // Strip [[CITED: ...]] / [[SOURCES_USED: ...]] AND inline [1] / [1, 2] / [SRC-1] citation tags (keep 3+ digit Torn IDs like [3776908] untouched)
-    let cleanReply = raw
-        .replace(/\n?\s*\[{1,2}\s*(?:CITED|SOURCES_USED)\s*:[^\]]*\]{1,2}\s*/gi, '')
-        .replace(/\s*\[\s*SRC-\d+(?:\s*,\s*SRC-\d+)*\s*\]/gi, '');
-
-    if (maxIdx > 0) {
-        cleanReply = cleanReply.replace(/\s*\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]/g, (full, nums) => {
-            const parts = nums.split(',').map(x => Number(x.trim()));
-            return parts.every(n => n >= 1 && n <= maxIdx) ? '' : full;
-        });
-    }
-    cleanReply = cleanReply.replace(/ +([.,;:!?])/g, '$1').trim();
-
-    if (eligibleSources.length === 0) {
-        return { reply: cleanReply, sources: [] };
-    }
-
     const tokenList = match ? match[1].trim() : '';
-    if (tokenList && /^(?:none|n\/a|null|empty|0)$/i.test(tokenList)) {
-        return { reply: cleanReply, sources: [] };
-    }
-
+    const citedNone = Boolean(tokenList && /^(?:none|n\/a|null|empty|0)$/i.test(tokenList));
     const citedIds = new Set();
-    if (tokenList) {
-        for (const m of tokenList.matchAll(/(?:SRC-)?(\d{1,2})\b/gi)) {
-            citedIds.add(String(Number(m[1])));
-        }
-    } else {
-        // Fallback: collect inline [1], [2] or [SRC-1] bracket markers only for valid candidate indices
-        for (const m of raw.matchAll(/\[(\s*(?:SRC-)?\d{1,2}(?:\s*,\s*(?:SRC-)?\d{1,2})*\s*)\]/gi)) {
-            for (const sub of m[1].matchAll(/(?:SRC-)?(\d{1,2})\b/gi)) {
-                const idx = Number(sub[1]);
-                if (idx >= 1 && idx <= maxIdx) citedIds.add(String(idx));
+
+    if (!citedNone && eligibleSources.length > 0) {
+        if (tokenList) {
+            for (const m of tokenList.matchAll(/(?:SRC-)?(\d{1,2})\b/gi)) {
+                citedIds.add(String(Number(m[1])));
+            }
+        } else {
+            // Fallback: collect inline [1], [2] or [SRC-1] bracket markers only for valid candidate indices
+            for (const m of raw.matchAll(/\[(\s*(?:SRC-)?\d{1,2}(?:\s*,\s*(?:SRC-)?\d{1,2})*\s*)\](?!\()/gi)) {
+                for (const sub of m[1].matchAll(/(?:SRC-)?(\d{1,2})\b/gi)) {
+                    const idx = Number(sub[1]);
+                    if (idx >= 1 && idx <= maxIdx) citedIds.add(String(idx));
+                }
             }
         }
     }
-    if (citedIds.size === 0) {
-        return { reply: cleanReply, sources: [] };
-    }
 
     const verified = [];
-    const seenUrls = new Set();
-    for (const src of eligibleSources) {
-        const srcNumId = String(src.id || '').replace(/^SRC-/i, '').trim();
-        if (!srcNumId || !citedIds.has(srcNumId)) continue;
-        if (seenUrls.has(src.url)) continue;
-        seenUrls.add(src.url);
-        verified.push({ title: src.title || 'Torn Reference', url: src.url, similarity: src.similarity ?? src.score });
-        if (verified.length >= 4) break;
+    if (citedIds.size > 0 && eligibleSources.length > 0) {
+        const seenUrls = new Set();
+        for (const src of eligibleSources) {
+            const srcNumId = String(src.id || '').replace(/^SRC-/i, '').trim();
+            if (!srcNumId || !citedIds.has(srcNumId)) continue;
+            if (seenUrls.has(src.url)) continue;
+            seenUrls.add(src.url);
+            verified.push({ title: src.title || 'Torn Reference', url: src.url, similarity: src.similarity ?? src.score });
+            if (verified.length >= 4) break;
+        }
     }
+
+    // Strip [[CITED: ...]] / [[SOURCES_USED: ...]] AND ALL inline 1-2 digit [1] / [1, 2] / [SRC-1] citation tags
+    // regardless of whether candidateSources/verified is empty (preserve 3+ digit Torn IDs like [3776908] and MD links [1](url))
+    let cleanReply = raw
+        .replace(/\n?\s*\[{1,2}\s*(?:CITED|SOURCES_USED)\s*:[^\]]*\]{1,2}\s*/gi, '')
+        .replace(/\s*\[\s*SRC-\d+(?:\s*,\s*SRC-\d+)*\s*\](?!\()/gi, '')
+        .replace(/\s*\[(\s*\d{1,2}(?:\s*,\s*\d{1,2})*\s*)\](?!\()/g, '');
+    cleanReply = normalizeTopLevelSectionNumbering(cleanReply.replace(/ +([.,;:!?])/g, '$1').trim());
 
     return { reply: cleanReply, sources: verified };
 }

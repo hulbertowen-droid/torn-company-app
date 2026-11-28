@@ -286,9 +286,9 @@
         if (hasFull) {
             if (badge) {
                 badge.className = 'cr-badge green';
-                badge.textContent = localKey ? `🔓 ${state.keyAccess.accessType} (Saved)` : `🔓 ${state.keyAccess.accessType} (Vault Saved)`;
+                badge.textContent = localKey ? '🔓 Full Access (Saved)' : '🔓 Full Access (Vault)';
             }
-            if (keyInp && !localKey) keyInp.placeholder = 'Full Key Saved in Vault ✓';
+            if (keyInp && !localKey) keyInp.placeholder = 'Vault Key Active ✓';
             if (banner) banner.classList.remove('visible');
             if (btnNew) btnNew.disabled = false;
             if (btnBack) btnBack.disabled = false;
@@ -669,21 +669,28 @@
 
     function renderHeroKPIs() {
         const { kpis, levelEstimate } = state.analytics;
-        document.getElementById('kpi-nerve').textContent = Math.round(kpis.totalNerve).toLocaleString();
-        document.getElementById('kpi-nerve-sub').textContent = `~${kpis.dailyNerveAvg} N/day (${kpis.dailyNerveSource})`;
+        const nrvEl = document.getElementById('kpi-nerve');
+        const nrvSubEl = document.getElementById('kpi-nerve-sub');
+        nrvEl.textContent = Math.round(kpis.totalNerve).toLocaleString();
+        nrvSubEl.textContent = `~${kpis.dailyNerveAvg} N/day • ${kpis.dailyNerveSourceShort || kpis.dailyNerveSource}`;
+        const nrvBox = nrvEl.closest('.kpi-box');
+        if (nrvBox) nrvBox.title = `~${kpis.dailyNerveAvg} Nerve/day (${kpis.dailyNerveSource})`;
 
         document.getElementById('kpi-attempts').textContent = kpis.totalAttempts.toLocaleString();
         document.getElementById('kpi-attempts-sub').textContent = `${kpis.totalSuccesses.toLocaleString()} S • ${kpis.totalFailures.toLocaleString()} F • ${kpis.totalCritFails.toLocaleString()} CF`;
 
         const ratesEl = document.getElementById('kpi-rates');
         const bar = document.getElementById('kpi-outcome-bar');
+        const ratesBox = ratesEl.closest('.kpi-box');
         if (kpis.totalAttempts > 0) {
-            ratesEl.innerHTML = `<span style="color:#10b981;">${kpis.successRate.toFixed(1)}%</span> / <span style="color:#f59e0b;">${kpis.failRate.toFixed(1)}%</span> / <span style="color:#ef4444;">${kpis.critFailRate.toFixed(1)}%</span>`;
+            ratesEl.innerHTML = `<span style="color:#10b981;">${kpis.successRate.toFixed(1)}% S</span> <span style="opacity:0.45;">·</span> <span style="color:#f59e0b;">${kpis.failRate.toFixed(1)}% F</span> <span style="opacity:0.45;">·</span> <span style="color:#ef4444;">${kpis.critFailRate.toFixed(1)}% CF</span>`;
+            if (ratesBox) ratesBox.title = `Success: ${kpis.successRate.toFixed(2)}% | Failure: ${kpis.failRate.toFixed(2)}% | Crit Fail: ${kpis.critFailRate.toFixed(2)}%`;
             bar.querySelector('.seg-s').style.width = `${kpis.successRate}%`;
             bar.querySelector('.seg-f').style.width = `${kpis.failRate}%`;
             bar.querySelector('.seg-cf').style.width = `${kpis.critFailRate}%`;
         } else {
-            ratesEl.textContent = 'No attempts in range';
+            ratesEl.innerHTML = '<span style="color:var(--text-tertiary);font-weight:700;">No attempts</span>';
+            if (ratesBox) ratesBox.title = 'No attempts in selected timeframe';
             bar.querySelector('.seg-s').style.width = '0%';
             bar.querySelector('.seg-f').style.width = '0%';
             bar.querySelector('.seg-cf').style.width = '0%';
@@ -693,15 +700,20 @@
         const profLbl = document.getElementById('kpi-profit-lbl');
         const profEl = document.getElementById('kpi-profit');
         const profSubEl = document.getElementById('kpi-profit-sub');
+        const profBox = profEl.closest('.kpi-box');
         const totalDisplay = isCashOnly ? kpis.totalCashOnlyProfit : kpis.totalNetProfit;
         const perNerveDisplay = isCashOnly ? kpis.avgCashPerNerve : kpis.avgProfitPerNerve;
-        if (profLbl) profLbl.textContent = isCashOnly ? 'Direct Cash & $/N' : 'Est. Loot Value & $/N';
-        profEl.textContent = fmtMoney(totalDisplay);
-        profEl.style.color = totalDisplay >= 0 ? '#10b981' : '#f87171';
+        if (profLbl) profLbl.textContent = isCashOnly ? 'Direct Cash & $/N' : (kpis.totalCosts > 0 ? 'Net Loot Value & $/N' : 'Est. Loot Value & $/N');
+        profEl.innerHTML = `<span style="color:${totalDisplay >= 0 ? '#10b981' : '#f87171'};">${fmtMoney(totalDisplay)}</span> <span style="font-size:0.68em;font-weight:800;color:#38bdf8;margin-left:3px;">${fmtMoney(perNerveDisplay)}/N</span>`;
         if (profSubEl) {
             profSubEl.textContent = isCashOnly
-                ? `Cash Only • ${fmtMoney(perNerveDisplay)}/N`
-                : `Cash ${fmtMoney(kpis.totalCashGained)} + Items ${fmtMoney(kpis.totalItemsGainedVal)} • ${fmtMoney(perNerveDisplay)}/N`;
+                ? (kpis.totalCashLost > 0 ? `Cash ${fmtMoney(kpis.totalCashGained)} • -${fmtMoney(kpis.totalCashLost)} lost` : 'Direct Cash Only (excludes items)')
+                : `Cash ${fmtMoney(kpis.totalCashGained)} • Items ${fmtMoney(kpis.totalItemsGainedVal)}${kpis.totalCosts > 0 ? ` • -${fmtMoney(kpis.totalCosts)} cost` : ''}`;
+        }
+        if (profBox) {
+            profBox.title = isCashOnly
+                ? `Gross Cash: ${fmtMoney(kpis.totalCashGained)} | Lost: -${fmtMoney(kpis.totalCashLost)} | Net Cash: ${fmtMoney(kpis.totalCashOnlyProfit)} (${fmtMoney(perNerveDisplay)}/N)`
+                : `Gross Cash: ${fmtMoney(kpis.totalCashGained)} | Items MV (${(kpis.totalItemsCount || 0).toLocaleString()} pcs): ${fmtMoney(kpis.totalItemsGainedVal)} | Costs/Losses: -${fmtMoney(kpis.totalCosts || 0)} | Net: ${fmtMoney(kpis.totalNetProfit)} (${fmtMoney(perNerveDisplay)}/N)`;
         }
 
         document.getElementById('kpi-level-pct').textContent = `Lvl ${levelEstimate.currentLevel}→${levelEstimate.nextLevel}: ${levelEstimate.progressPct}%`;
@@ -780,52 +792,61 @@
             }).join('');
 
             const confCls = c.confidence === 'High' ? 'green' : (c.confidence === 'Medium' ? 'cyan' : 'amber');
+            const confShort = c.confidence === 'Medium' ? 'Med' : c.confidence;
             const nextHtml = maxed
-                ? '<span class="cr-badge green">MAX CS 100</span>'
+                ? '<span class="cr-badge green">MAX 100</span>'
                 : `<div style="font-family:var(--font-mono);font-weight:800;">~${c.nextLevelProj.attemptsRemaining.toLocaleString()} att</div>
-                   <div style="font-size:11px;color:var(--text-secondary);font-family:var(--font-mono);">${c.nextLevelProj.nerveRemaining.toLocaleString()}N → CS ${c.nextLevelProj.targetLevel}</div>`;
+                   <div style="font-size:10.5px;color:var(--text-secondary);font-family:var(--font-mono);">${c.nextLevelProj.nerveRemaining.toLocaleString()}N → ${c.nextLevelProj.targetLevel}</div>`;
 
             const targetHtml = (maxed || targetProj.attemptsRemaining <= 0)
-                ? '<span class="cr-badge green">Reached ✓</span>'
+                ? '<span class="cr-badge green">Done ✓</span>'
                 : `<div style="font-family:var(--font-mono);font-weight:800;color:#38bdf8;">~${targetProj.attemptsRemaining.toLocaleString()} att</div>
-                   <div style="font-size:11px;color:var(--text-secondary);font-family:var(--font-mono);">${targetProj.nerveRemaining.toLocaleString()}N • ~${fmtDaysOrHrs(targetProj.daysRemaining)}</div>`;
+                   <div style="font-size:10.5px;color:var(--text-secondary);font-family:var(--font-mono);">${targetProj.nerveRemaining.toLocaleString()}N • ${fmtDaysOrHrs(targetProj.daysRemaining)}</div>`;
+
+            const isCashMode = state.profitValuationMode === 'cash';
+            const showRate = isCashMode ? c.cashProfitPerNerve : c.profitPerNerve;
+            const hasCosts = isCashMode ? (c.cashLost > 0) : (c.totalCosts > 0);
+            const lootTip = `Gross Cash: ${fmtMoney(c.cashGained)} | Item Value (${(c.itemsTotalQty || 0).toLocaleString()} pcs): ${fmtMoney(c.itemsGainedVal)} | Gross Loot: ${fmtMoney(c.grossLoot)} | Costs/Losses: -${fmtMoney(c.totalCosts)} | Net Total: ${fmtMoney(c.netProfit)} | Net $/Nerve: ${fmtMoney(c.profitPerNerve)}/N`;
+            const lootSubLine = isCashMode
+                ? (c.cashLost > 0 ? `Net ${fmtMoney(c.cashOnlyProfit)} (${fmtMoney(c.cashGained)} gross)` : `${fmtMoney(c.cashGained)} cash`)
+                : (c.totalCosts > 0 ? `Net ${fmtMoney(c.netProfit)} (${fmtMoney(c.grossLoot)} gross)` : `${fmtMoney(c.grossLoot)} (${fmtMoney(c.cashGained)} cash)`);
 
             return `<tr onclick="openCrimeDeepDive('${c.key}')">
                 <td>
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
                         <span style="font-weight:800;color:var(--text-primary);">${c.meta.icon} ${esc(c.meta.name)}</span>
-                        <span style="font-family:var(--font-mono);font-weight:800;font-size:12px;color:${maxed ? '#34d399' : '#38bdf8'};">CS ${c.currentSkill.toFixed(1)}</span>
+                        <span style="font-family:var(--font-mono);font-weight:800;font-size:11.5px;color:${maxed ? '#34d399' : '#38bdf8'};">CS ${c.currentSkill.toFixed(1)}</span>
                     </div>
                     <div class="seg-bar ${maxed ? 'maxed' : ''}">${segCells}</div>
                 </td>
                 <td>
                     ${c.attempts > 0
-                        ? `<div style="font-family:var(--font-mono);font-size:12px;">
+                        ? `<div style="font-family:var(--font-mono);font-size:11.5px;">
                                <span style="color:#10b981;font-weight:700;">${c.successRate.toFixed(1)}%</span> /
                                <span style="color:#f59e0b;">${c.failRate.toFixed(1)}%</span> /
                                <span style="color:#ef4444;font-weight:700;">${c.critFailRate.toFixed(1)}%</span>
                            </div>
-                           <div class="outcome-bar" style="width:110px;">
+                           <div class="outcome-bar" style="width:94px;">
                                <div class="seg-s" style="width:${c.successRate}%;"></div>
                                <div class="seg-f" style="width:${c.failRate}%;"></div>
                                <div class="seg-cf" style="width:${c.critFailRate}%;"></div>
                            </div>`
-                        : '<span style="font-size:11.5px;color:var(--text-tertiary);">No attempts in range</span>'}
+                        : '<span style="font-size:11px;color:var(--text-tertiary);">No attempts</span>'}
                 </td>
                 <td style="font-family:var(--font-mono);">
                     <div style="font-weight:700;">~${c.recentAvgAttemptsPerLvl}</div>
-                    <div style="font-size:11px;color:var(--text-tertiary);">${c.attempts.toLocaleString()} logged</div>
+                    <div style="font-size:10.5px;color:var(--text-tertiary);">${c.attempts.toLocaleString()} logged</div>
                 </td>
                 <td>${nextHtml}</td>
                 <td>${targetHtml}</td>
-                <td style="font-family:var(--font-mono);">
-                    <div style="font-weight:800;color:${(state.profitValuationMode === 'cash' ? c.cashProfitPerNerve : c.profitPerNerve) >= 0 ? '#10b981' : '#f87171'};">${fmtMoney(state.profitValuationMode === 'cash' ? c.cashProfitPerNerve : c.profitPerNerve)}/N</div>
-                    <div style="font-size:11px;color:var(--text-tertiary);" title="Cash: ${fmtMoney(c.cashGained)} • Items MV (${(c.itemsTotalQty || 0).toLocaleString()} pcs): ${fmtMoney(c.itemsGainedVal)}">${state.profitValuationMode === 'cash' ? `${fmtMoney(c.cashOnlyProfit)} cash` : `${fmtMoney(c.netProfit)} (${fmtMoney(c.cashGained)} cash)`}</div>
+                <td style="font-family:var(--font-mono);" title="${esc(lootTip)}">
+                    <div style="font-weight:800;color:${showRate >= 0 ? '#10b981' : '#f87171'};">${hasCosts ? 'Net ' : ''}${fmtMoney(showRate)}/N</div>
+                    <div style="font-size:10.5px;color:var(--text-tertiary);">${lootSubLine}</div>
                 </td>
                 <td>
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                        <span class="cr-badge ${confCls}" title="${esc(c.confidenceMath)}">${c.confidence} ⓘ</span>
-                        <span style="color:var(--text-tertiary);font-size:12px;">▸</span>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+                        <span class="cr-badge ${confCls}" title="${esc(c.confidenceMath)}">${confShort} ⓘ</span>
+                        <span style="color:var(--text-tertiary);font-size:11px;">▸</span>
                     </div>
                 </td>
             </tr>`;
@@ -871,7 +892,8 @@
             const topChips = (crime.topRewardItems || []).slice(0, 10).map(it =>
                 `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:4px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);font-family:var(--font-mono);font-size:11px;"><strong>${Number(it.amount || 0).toLocaleString()}×</strong> ${esc(it.name)} <span style="color:#34d399;">(${fmtMoney(it.totalValue)})</span></span>`
             ).join(' ');
-            const totalLine = `<strong>💰 Rewards Breakdown:</strong> Cash Gained <strong style="color:#10b981;">${fmtMoney(crime.cashGained)}</strong> + Est. Item Market Value <strong style="color:#38bdf8;">${fmtMoney(crime.itemsGainedVal)}</strong> (${(crime.itemsTotalQty || 0).toLocaleString()} items at current Torn MV) = <strong style="color:#f8fafc;">${fmtMoney(crime.netProfit)}</strong> (${fmtMoney(crime.profitPerNerve)}/N)`;
+            const costPart = crime.totalCosts > 0 ? ` − Costs <strong style="color:#f87171;">${fmtMoney(crime.totalCosts)}</strong>` : '';
+            const totalLine = `<strong>💰 Rewards Breakdown:</strong> Gross Cash <strong style="color:#10b981;">${fmtMoney(crime.cashGained)}</strong> + Item MV <strong style="color:#38bdf8;">${fmtMoney(crime.itemsGainedVal)}</strong> (${(crime.itemsTotalQty || 0).toLocaleString()} items)${costPart} = <strong style="color:#f8fafc;">${crime.totalCosts > 0 ? 'Net ' : ''}${fmtMoney(crime.netProfit)}</strong> (${fmtMoney(crime.profitPerNerve)}/N)`;
             lootEl.innerHTML = `${totalLine}${topChips ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;">${topChips}</div>` : ''}`;
         }
 
@@ -914,6 +936,17 @@
         const dailyNerve = state.analytics.kpis.dailyNerveAvg;
         const proj = window.FactionOSCrimesEngine.projectCrimeSkillRange(crime, state.deepDiveTarget, dailyNerve);
 
+        // Keep axis & target pill active states synchronized
+        document.getElementById('dd-x-nerve')?.classList.toggle('active', state.deepDiveXAxis !== 'attempts');
+        document.getElementById('dd-x-att')?.classList.toggle('active', state.deepDiveXAxis === 'attempts');
+        document.querySelectorAll('#dd-target-pills [data-dd-target]').forEach(btn => {
+            const dv = btn.getAttribute('data-dd-target');
+            const isMatch = (dv === 'plus1' && proj.targetLevel === Math.min(100, Math.floor(crime.currentSkill) + 1)) ||
+                (dv === 'plus5' && proj.targetLevel === Math.min(100, Math.floor(crime.currentSkill) + 5)) ||
+                (Number(dv) === proj.targetLevel);
+            btn.classList.toggle('active', isMatch);
+        });
+
         document.getElementById('dd-target-val').textContent = `CS ${proj.targetLevel}`;
         document.getElementById('dd-est-attempts').textContent = proj.attemptsRemaining.toLocaleString();
         document.getElementById('dd-est-next-sub').textContent = `Next CS (${crime.nextLevelProj.targetLevel}): ~${crime.nextLevelProj.attemptsRemaining.toLocaleString()} att`;
@@ -926,66 +959,142 @@
 
         if (typeof window.Chart !== 'function') return;
 
-        // 1. Forecast Line Chart (Solid History + Dashed Forecast + Red Crit-Fail Markers)
+        // 1. Forecast Line Chart (Solid History [0->CS] + Dashed Forecast [CS->Target] + Prominent Milestone Dots)
         const xKey = state.deepDiveXAxis === 'attempts' ? 'attempts' : 'nerve';
-        const histPts = crime.historyPoints.map(p => ({ x: p[xKey], y: p.cs }));
-        const projPts = proj.forecastPoints.map(p => ({ x: p[xKey], y: p.cs }));
-        const cfPts = crime.critFailPoints.map(p => ({ x: p[xKey], y: p.cs }));
+        const fmtTctDate = (ts) => ts ? `${new Date(ts * 1000).toISOString().slice(0, 10)} TCT` : null;
+
+        const histPts = (crime.historyPoints || []).map(p => ({
+            x: Number(p[xKey] || 0),
+            y: Number(p.cs || 0),
+            nerve: p.nerve,
+            attempts: p.attempts,
+            ts: p.ts || null,
+            synthetic: Boolean(p.synthetic),
+            role: p.isCurrent ? 'Current CS' : (p.synthetic ? 'Calibrated History' : 'Logged Level-Up')
+        }));
+        const projPts = (proj.forecastPoints || []).map(p => ({
+            x: Number(p[xKey] || 0),
+            y: Number(p.cs || 0),
+            nerve: p.nerve,
+            attempts: p.attempts,
+            estTs: p.estTs || null,
+            daysFromNow: p.daysFromNow || 0,
+            role: p.isTarget ? 'Target CS' : (p.isCurrent ? 'Current CS' : 'Projected Milestone')
+        }));
+        const milestonePts = [];
+        if (histPts.length > 0) {
+            const curPt = histPts[histPts.length - 1];
+            milestonePts.push({ ...curPt, role: `Current CS ${crime.currentSkill.toFixed(2)}` });
+        }
+        if (projPts.length > 1) {
+            const tgtPt = projPts[projPts.length - 1];
+            milestonePts.push({ ...tgtPt, role: `Target CS ${proj.targetLevel}` });
+        }
+        const cfPts = (crime.critFailPoints || []).map(p => ({
+            x: Number(p[xKey] || 0),
+            y: Number(p.cs || 0),
+            nerve: p.nerve,
+            attempts: p.attempts,
+            ts: p.ts || null,
+            role: 'Critical Failure'
+        }));
+
+        const datasets = [
+            {
+                label: 'Historical CS',
+                data: histPts,
+                showLine: true,
+                borderColor: '#38bdf8',
+                backgroundColor: 'rgba(56,189,248,0.18)',
+                borderWidth: 2.5,
+                pointRadius: histPts.length <= 2 ? 4 : 2.2,
+                pointHoverRadius: 5,
+                tension: 0.22
+            },
+            {
+                label: `Projected to CS ${proj.targetLevel}`,
+                data: projPts,
+                showLine: true,
+                borderColor: '#10b981',
+                borderDash: [6, 5],
+                borderWidth: 2.4,
+                pointRadius: 2.5,
+                pointHoverRadius: 5,
+                tension: 0.22
+            },
+            {
+                label: 'Current & Target Markers',
+                data: milestonePts,
+                showLine: false,
+                pointRadius: 6.5,
+                pointHoverRadius: 8,
+                borderColor: '#ffffff',
+                borderWidth: 2,
+                backgroundColor: milestonePts.map((_, idx) => idx === 0 ? '#38bdf8' : '#10b981')
+            }
+        ];
+        if (cfPts.length > 0) {
+            datasets.push({
+                label: 'Critical Failures',
+                data: cfPts,
+                showLine: false,
+                backgroundColor: '#ef4444',
+                borderColor: '#ffffff',
+                borderWidth: 1,
+                pointRadius: 5,
+                pointStyle: 'triangle'
+            });
+        }
 
         if (state.charts.ddForecast) state.charts.ddForecast.destroy();
         const fCanvas = document.getElementById('chart-dd-forecast');
         state.charts.ddForecast = new Chart(fCanvas.getContext('2d'), {
             type: 'scatter',
-            data: {
-                datasets: [
-                    {
-                        label: 'Historical CS',
-                        data: histPts,
-                        showLine: true,
-                        borderColor: '#38bdf8',
-                        backgroundColor: 'rgba(56,189,248,0.18)',
-                        borderWidth: 2.5,
-                        pointRadius: 2.5,
-                        tension: 0.25
-                    },
-                    {
-                        label: `Projected to CS ${proj.targetLevel}`,
-                        data: projPts,
-                        showLine: true,
-                        borderColor: '#10b981',
-                        borderDash: [6, 5],
-                        borderWidth: 2.2,
-                        pointRadius: 3,
-                        tension: 0.25
-                    },
-                    {
-                        label: 'Critical Failures',
-                        data: cfPts,
-                        showLine: false,
-                        backgroundColor: '#ef4444',
-                        borderColor: '#ffffff',
-                        borderWidth: 1,
-                        pointRadius: 5,
-                        pointStyle: 'triangle'
-                    }
-                ]
-            },
+            data: { datasets },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                plugins: { legend: { labels: { color: '#94a3b8', boxWidth: 12, font: { size: 11 } } } },
+                animation: { duration: 150 },
+                parsing: false,
+                plugins: {
+                    legend: { labels: { color: '#94a3b8', boxWidth: 12, font: { size: 11 } } },
+                    tooltip: {
+                        callbacks: {
+                            title: (items) => {
+                                const raw = items?.[0]?.raw;
+                                return raw?.role || items?.[0]?.dataset?.label || '';
+                            },
+                            label: (ctx) => {
+                                const r = ctx.raw || {};
+                                const lines = [
+                                    `Crime Skill: CS ${Number(r.y ?? ctx.parsed.y).toFixed(2)}`,
+                                    `Cumulative Nerve: ${Math.round(r.nerve ?? 0).toLocaleString()} N`,
+                                    `Cumulative Attempts: ${Math.round(r.attempts ?? 0).toLocaleString()} att`
+                                ];
+                                if (r.daysFromNow > 0 && r.estTs) {
+                                    lines.push(`Est. Date: ${fmtTctDate(r.estTs)} (~${fmtDaysOrHrs(r.daysFromNow)})`);
+                                } else if (r.ts && !r.synthetic) {
+                                    lines.push(`Logged Date: ${fmtTctDate(r.ts)}`);
+                                }
+                                return lines;
+                            }
+                        }
+                    }
+                },
                 scales: {
                     x: {
                         type: 'linear',
+                        min: 0,
                         title: { display: true, text: xKey === 'nerve' ? 'Cumulative Nerve' : 'Cumulative Attempts', color: '#94a3b8' },
                         ticks: { color: '#94a3b8' },
                         grid: { color: 'rgba(148,163,184,0.12)' }
                     },
                     y: {
+                        type: 'linear',
                         min: 0,
                         max: 100,
                         title: { display: true, text: 'Crime Skill (1–100)', color: '#94a3b8' },
-                        ticks: { color: '#94a3b8' },
+                        ticks: { stepSize: 20, color: '#94a3b8' },
                         grid: { color: 'rgba(148,163,184,0.12)' }
                     }
                 }
@@ -995,24 +1104,44 @@
         // 2. Attempts-per-Level Histogram
         if (state.charts.ddHistogram) state.charts.ddHistogram.destroy();
         const hCanvas = document.getElementById('chart-dd-histogram');
-        const trans = crime.transitions.slice(-24);
+        const hEmpty = document.getElementById('dd-histogram-empty');
+        const hEmptyMsg = document.getElementById('dd-histogram-empty-msg');
+        const hBackfillBtn = document.getElementById('btn-dd-backfill');
+        const trans = (crime.transitions || []).slice(-24);
+
+        if (hEmpty) {
+            if (trans.length === 0) {
+                hEmpty.style.display = 'flex';
+                if (hEmptyMsg) {
+                    hEmptyMsg.textContent = crime.attempts > 0
+                        ? `No CS level-ups found in cached logs for ${crime.meta.name} (${crime.attempts.toLocaleString()} lifetime att) — sync older logs to populate.`
+                        : 'No CS level-ups found in cached logs — sync older logs to populate.';
+                }
+                if (hBackfillBtn) hBackfillBtn.style.display = hasFullLogAccess() ? 'inline-flex' : 'none';
+            } else {
+                hEmpty.style.display = 'none';
+            }
+        }
+
         state.charts.ddHistogram = new Chart(hCanvas.getContext('2d'), {
             type: 'bar',
             data: {
-                labels: trans.length ? trans.map(t => `CS ${t.toLvl}`) : ['No Transitions'],
+                labels: trans.length ? trans.map(t => `CS ${t.toLvl}`) : [''],
                 datasets: [{
                     label: 'Attempts Taken',
                     data: trans.length ? trans.map(t => t.attempts) : [0],
-                    backgroundColor: trans.length ? trans.map(t => t.critFailsInSpan > 0 ? 'rgba(239,68,68,0.78)' : 'rgba(56,189,248,0.75)') : ['#475569'],
+                    backgroundColor: trans.length ? trans.map(t => t.critFailsInSpan > 0 ? 'rgba(239,68,68,0.78)' : 'rgba(56,189,248,0.75)') : ['transparent'],
                     borderRadius: 4
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                animation: { duration: 150 },
                 plugins: {
                     legend: { display: false },
                     tooltip: {
+                        enabled: trans.length > 0,
                         callbacks: {
                             afterLabel: (ctx) => {
                                 const tr = trans[ctx.dataIndex];
@@ -1024,7 +1153,7 @@
                 },
                 scales: {
                     x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { display: false } },
-                    y: { title: { display: true, text: 'Attempts', color: '#94a3b8' }, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.12)' } }
+                    y: { beginAtZero: true, title: { display: true, text: 'Attempts', color: '#94a3b8' }, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.12)' } }
                 }
             }
         });
@@ -1083,6 +1212,12 @@
         if (!canvas) return;
         if (state.charts.profit) state.charts.profit.destroy();
 
+        const barVals = list.map(c => Math.round(valFor(c)));
+        const maxBarVal = Math.max(0, ...barVals);
+        const minBarVal = Math.min(0, ...barVals);
+        const yMaxScale = maxBarVal > 0 ? Math.max(10, Math.ceil(maxBarVal * 1.15)) : 10;
+        const yMinScale = minBarVal < 0 ? Math.floor(minBarVal * 1.15) : 0;
+
         state.charts.profit = new Chart(canvas.getContext('2d'), {
             type: 'bar',
             data: {
@@ -1091,7 +1226,7 @@
                     label: isCashOnly
                         ? (isPerNerve ? 'Cash $/Nerve' : 'Total Cash ($)')
                         : (isPerNerve ? 'Cash+Items $/Nerve' : 'Total Cash + Items MV ($)'),
-                    data: list.map(c => Math.round(valFor(c))),
+                    data: barVals,
                     backgroundColor: list.map(c => valFor(c) >= 0 ? 'rgba(56,189,248,0.82)' : 'rgba(239,68,68,0.8)'),
                     borderRadius: 4
                 }]
@@ -1108,9 +1243,14 @@
                                 const c = idx !== undefined ? list[idx] : null;
                                 if (!c) return [];
                                 const lines = [
-                                    `Cash Gained: $${Math.round(c.cashGained).toLocaleString()}`,
-                                    `Items Est. MV (${(c.itemsTotalQty || 0).toLocaleString()} pcs): $${Math.round(c.itemsGainedVal).toLocaleString()}`
+                                    `Gross Cash: $${Math.round(c.cashGained).toLocaleString()}`,
+                                    `Items Est. MV (${(c.itemsTotalQty || 0).toLocaleString()} pcs): $${Math.round(c.itemsGainedVal).toLocaleString()}`,
+                                    `Gross Loot: $${Math.round(c.grossLoot).toLocaleString()}`
                                 ];
+                                if (c.totalCosts > 0) {
+                                    lines.push(`Costs / Losses: -$${Math.round(c.totalCosts).toLocaleString()}`);
+                                    lines.push(`Net Total: $${Math.round(c.netProfit).toLocaleString()}`);
+                                }
                                 if (c.topRewardItems && c.topRewardItems.length > 0) {
                                     lines.push('Top Stolen Items (Current MV):');
                                     for (const it of c.topRewardItems.slice(0, 3)) {
@@ -1124,7 +1264,14 @@
                 },
                 scales: {
                     x: { ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { display: false } },
-                    y: { ticks: { color: '#94a3b8', callback: v => fmtMoney(v) }, grid: { color: 'rgba(148,163,184,0.12)' } }
+                    y: {
+                        beginAtZero: true,
+                        min: yMinScale,
+                        suggestedMax: yMaxScale,
+                        max: yMaxScale,
+                        ticks: { color: '#94a3b8', callback: v => fmtMoney(v) },
+                        grid: { color: 'rgba(148,163,184,0.12)' }
+                    }
                 }
             }
         });
@@ -1268,7 +1415,7 @@
         if (arc) arc.setAttribute('stroke-dashoffset', String(offset.toFixed(1)));
         document.getElementById('lvl-gauge-label').textContent = lvl.currentLevel >= 100 ? 'MAX LEVEL 100' : `LVL ${lvl.currentLevel} → ${lvl.nextLevel}`;
         document.getElementById('lvl-gauge-pct').textContent = `${lvl.progressPct}%`;
-        document.getElementById('lvl-gauge-eta').textContent = lvl.currentLevel >= 100 ? 'Maxed ✓' : `Est. ~${fmtDaysOrHrs(lvl.estDaysToLevel)}`;
+        document.getElementById('lvl-gauge-eta').textContent = lvl.currentLevel >= 100 ? 'Maxed ✓' : `Est. ~${fmtDaysOrHrs(lvl.estDaysToLevel)} (Pace)`;
 
         document.getElementById('lvl-hof-badge').textContent = lvl.hofNote;
         document.getElementById('lvl-start-source').textContent = lvl.startSource;
@@ -1287,8 +1434,11 @@
         // Breakdown Donut
         const bd = lvl.breakdown;
         const xpTotal = Math.max(0.1, bd.xpAttacks + bd.xpCrimes + bd.xpGym);
+        const atkDetail = bd.otherAttacks > 0
+            ? `${bd.leaves}L · ${bd.mugs}M · ${bd.hosps}H · ${bd.otherAttacks} Other`
+            : `${bd.leaves} Leaves · ${bd.mugs} Mugs · ${bd.hosps} Hosps`;
         document.getElementById('xp-breakdown-list').innerHTML = `
-            <div>⚔️ <strong>Attacks Won:</strong> ${bd.attacksTotal.toLocaleString()} <span style="color:var(--text-tertiary);">(${bd.leaves} Leaves · ${bd.mugs} Mugs · ${bd.hosps} Hosps)</span> — <strong style="color:#38bdf8;">${((bd.xpAttacks / xpTotal) * 100).toFixed(0)}% XP</strong></div>
+            <div>⚔️ <strong>Attacks Won:</strong> ${bd.attacksTotal.toLocaleString()} <span style="color:var(--text-tertiary);">(${atkDetail})</span> — <strong style="color:#38bdf8;">${((bd.xpAttacks / xpTotal) * 100).toFixed(0)}% XP</strong></div>
             <div>🕵️ <strong>Successful Crimes:</strong> ${bd.crimesSuccess.toLocaleString()} — <strong style="color:#10b981;">${((bd.xpCrimes / xpTotal) * 100).toFixed(0)}% XP</strong></div>
             <div>🏋️ <strong>Gym Activity:</strong> ${bd.gymTrains.toLocaleString()} sessions (${bd.gymEnergy.toLocaleString()}E) — <strong style="color:#c084fc;">${((bd.xpGym / xpTotal) * 100).toFixed(0)}% XP</strong></div>
             <div style="border-top:1px solid var(--border-subtle);padding-top:6px;font-family:var(--font-mono);font-size:12px;">
@@ -1337,11 +1487,22 @@
             </div>
         `;
 
-        // Sync Planner Sliders with observed user pace
+        // Sync Planner Sliders with observed user pace & target level bounds
         const dlSlider = document.getElementById('slider-daily-leaves');
         const dnSlider = document.getElementById('slider-daily-nerve');
+        const mixSlider = document.getElementById('slider-xp-mix');
+        const tgtSlider = document.getElementById('slider-target-level');
         if (dlSlider && !dlSlider.dataset.userTouched) dlSlider.value = String(Math.min(40, Math.round(lvl.defaultDailyLeaves)));
         if (dnSlider && !dnSlider.dataset.userTouched) dnSlider.value = String(Math.min(600, Math.round(lvl.defaultDailyNerve / 10) * 10));
+        if (mixSlider && !mixSlider.dataset.userTouched) mixSlider.value = String(lvl.observedMixPct ?? 65);
+        if (tgtSlider) {
+            const minLvl = Math.min(100, lvl.nextLevel);
+            tgtSlider.min = String(minLvl);
+            tgtSlider.max = '100';
+            if (!tgtSlider.dataset.userTouched || Number(tgtSlider.value) < minLvl) {
+                tgtSlider.value = String(minLvl);
+            }
+        }
         updateLevelPlannerUI(false);
 
         // Historical Level-Up Log Table
@@ -1353,16 +1514,23 @@
 
         if (hTbody) {
             if (intervals.length > 0) {
-                hTbody.innerHTML = intervals.map(iv => `
+                hTbody.innerHTML = intervals.map(iv => {
+                    const otherPart = iv.otherAttacks > 0 ? ` / ${iv.otherAttacks}O` : '';
+                    const atkTip = `Leaves: ${iv.leaves} | Mugs: ${iv.mugs} | Hosps: ${iv.hosps}${iv.otherAttacks > 0 ? ` | Other/Assists/Stealth: ${iv.otherAttacks}` : ''} (Total = ${iv.attacksTotal})`;
+                    const noActivityLogs = iv.attacksTotal === 0 && iv.crimesSuccess === 0;
+                    const xpBadge = noActivityLogs
+                        ? `<span class="cr-badge amber" style="margin-left:6px;font-size:10px;" title="Attack and crime logs were outside your cached window for this older interval (${iv.gymTrains || 0} gym trains logged). Backfill older logs to populate.">Logs incomplete • Passive/Gym XP</span>`
+                        : '';
+                    return `
                     <tr>
                         <td><strong>Level ${iv.toLevel}</strong> <span style="font-size:11px;color:var(--text-tertiary);">(from ${iv.fromLevel})</span></td>
                         <td style="font-family:var(--font-mono);">${new Date(iv.endTs * 1000).toISOString().slice(0, 10)}</td>
                         <td style="font-family:var(--font-mono);">${iv.daysSpent.toFixed(1)}d</td>
-                        <td style="font-family:var(--font-mono);">${iv.attacksTotal} <span style="color:var(--text-tertiary);">(${iv.leaves}L / ${iv.mugs}M / ${iv.hosps}H)</span></td>
+                        <td style="font-family:var(--font-mono);" title="${esc(atkTip)}">${iv.attacksTotal} <span style="color:var(--text-tertiary);">(${iv.leaves}L / ${iv.mugs}M / ${iv.hosps}H${otherPart})</span></td>
                         <td style="font-family:var(--font-mono);">${iv.crimesSuccess.toLocaleString()}</td>
-                        <td style="font-family:var(--font-mono);color:#38bdf8;font-weight:700;">~${Math.round(iv.xpTotal).toLocaleString()} XP</td>
-                    </tr>
-                `).join('');
+                        <td style="font-family:var(--font-mono);color:#38bdf8;font-weight:700;">~${Math.round(iv.xpTotal).toLocaleString()} XP${xpBadge}</td>
+                    </tr>`;
+                }).join('');
             } else if (allLvls.length > 0) {
                 hTbody.innerHTML = allLvls.map(lu => `
                     <tr>
@@ -1377,40 +1545,74 @@
         }
     }
 
+    window.syncPlannerToRecentPace = function () {
+        const lvl = state.analytics?.levelEstimate;
+        if (!lvl) return;
+        const dlSlider = document.getElementById('slider-daily-leaves');
+        const dnSlider = document.getElementById('slider-daily-nerve');
+        const mixSlider = document.getElementById('slider-xp-mix');
+        const tgtSlider = document.getElementById('slider-target-level');
+        if (dlSlider) { delete dlSlider.dataset.userTouched; dlSlider.value = String(Math.min(40, Math.round(lvl.defaultDailyLeaves))); }
+        if (dnSlider) { delete dnSlider.dataset.userTouched; dnSlider.value = String(Math.min(600, Math.round(lvl.defaultDailyNerve / 10) * 10)); }
+        if (mixSlider) { delete mixSlider.dataset.userTouched; mixSlider.value = String(lvl.observedMixPct ?? 65); }
+        if (tgtSlider) { delete tgtSlider.dataset.userTouched; tgtSlider.value = String(Math.min(100, lvl.nextLevel)); }
+        updateLevelPlannerUI(false);
+        showToast('⚡ Synced Planner sliders to your observed rolling pace.');
+    };
+
     window.updateLevelPlannerUI = function (fromUser = false) {
         const lvl = state.analytics?.levelEstimate;
         if (!lvl) return;
         const mixPct = Number(document.getElementById('slider-xp-mix')?.value || 65);
         const dailyLeaves = Number(document.getElementById('slider-daily-leaves')?.value || 6);
         const dailyNerve = Number(document.getElementById('slider-daily-nerve')?.value || 180);
+        const tgtSlider = document.getElementById('slider-target-level');
+        const targetLvl = Math.max(lvl.nextLevel, Math.min(100, Number(tgtSlider?.value || lvl.nextLevel)));
 
         if (fromUser) {
             const dlEl = document.getElementById('slider-daily-leaves');
             const dnEl = document.getElementById('slider-daily-nerve');
+            const mixEl = document.getElementById('slider-xp-mix');
             if (dlEl) dlEl.dataset.userTouched = '1';
             if (dnEl) dnEl.dataset.userTouched = '1';
+            if (mixEl) mixEl.dataset.userTouched = '1';
+            if (tgtSlider) tgtSlider.dataset.userTouched = '1';
         }
 
-        document.getElementById('mix-label').textContent = `${mixPct}% Attacks / ${100 - mixPct}% Crimes`;
+        document.getElementById('mix-label').textContent = `${mixPct}% Atk / ${100 - mixPct}% Crimes`;
         document.getElementById('daily-leaves-val').textContent = `${dailyLeaves} / day`;
         document.getElementById('daily-nerve-val').textContent = `${dailyNerve} N / day`;
+        const tgtValEl = document.getElementById('planner-target-lvl-val');
+        if (tgtValEl) tgtValEl.textContent = targetLvl === lvl.nextLevel ? `Next (Lvl ${targetLvl})` : `Lvl ${targetLvl}`;
 
-        const atkPortionXP = lvl.xpRemaining * (mixPct / 100);
-        const crimePortionXP = lvl.xpRemaining * ((100 - mixPct) / 100);
+        // Compute total XP needed from current progress through targetLvl
+        let totalTargetXP = lvl.xpRemaining;
+        const baseFn = window.FactionOSCrimesEngine?.baselineLevelThresholdXP;
+        const calibFactor = lvl.personalCalibFactor || 1.0;
+        if (typeof baseFn === 'function' && targetLvl > lvl.nextLevel) {
+            for (let l = lvl.nextLevel; l < targetLvl; l++) {
+                totalTargetXP += Math.round(baseFn(l) * calibFactor);
+            }
+        }
+
+        const atkPortionXP = totalTargetXP * (mixPct / 100);
+        const crimePortionXP = totalTargetXP * ((100 - mixPct) / 100);
         const mixLeaves = Math.ceil(atkPortionXP);
         const mixCrimes = Math.ceil(crimePortionXP / (lvl.avgCrimeXP || 0.189));
-        document.getElementById('mix-output').innerHTML = `At this mix: <strong>~${mixLeaves.toLocaleString()} Leave attacks</strong> + <strong>~${mixCrimes.toLocaleString()} crimes</strong> remaining.`;
+        document.getElementById('mix-output').innerHTML = `To Lvl ${targetLvl}: <strong>~${mixLeaves.toLocaleString()} Leaves</strong> + <strong>~${mixCrimes.toLocaleString()} crimes</strong>.`;
 
         const dailyXP = dailyLeaves * 1.0 + dailyNerve * 0.042;
         const etaEl = document.getElementById('planner-eta-date');
-        if (lvl.xpRemaining <= 0) {
+        if (lvl.currentLevel >= 100) {
+            etaEl.textContent = 'Projected Date: Max Level 100 Reached!';
+        } else if (totalTargetXP <= 0) {
             etaEl.textContent = 'Projected Date: Ready to Upgrade Now!';
         } else if (dailyXP <= 0) {
             etaEl.textContent = 'Projected Date: Set daily attacks or nerve > 0';
         } else {
-            const days = lvl.xpRemaining / dailyXP;
-            const projDate = new Date(Date.now() + days * 86400000);
-            etaEl.textContent = `Projected Lvl ${lvl.nextLevel}: ${projDate.toLocaleDateString()} (~${fmtDaysOrHrs(days)})`;
+            const days = totalTargetXP / dailyXP;
+            const projIso = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+            etaEl.textContent = `Projected Lvl ${targetLvl}: ${projIso} TCT (~${fmtDaysOrHrs(days)})`;
         }
     };
 

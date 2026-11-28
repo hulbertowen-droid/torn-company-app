@@ -120,7 +120,8 @@ const STOP_WORDS = new Set([
 const TORN_DOMAIN_SHORT_TOKENS = new Set([
     'an', 'pi', 'oc', 'cs', 'ce', 'ff', 'jp', 'od', 'cd', 'xp', 'hp', 'rw',
     'sym', 'tci', 'fhg', 'fhc', 'mcs', 'msc', 'prn', 'wsu', 'wlt', 'lsc', 'mun', 'hrg', 'tch', 'sys', 'tcp', 'evl', 'bag', 'cnc', 'msg',
-    'psu', 'cpu', 'gpu', 'dvd', 'fan', '99k', '60k', '50%', '65%', '1%', '2x', '3x', '10*', '10★'
+    'psu', 'cpu', 'gpu', 'dvd', 'fan', '99k', '60k', '50%', '65%', '1%', '2x', '3x', '10*', '10★',
+    '2b', '3b', 'oil', 'rig', 'apr'
 ]);
 
 const KEY_PHRASES = [
@@ -129,7 +130,8 @@ const KEY_PHRASES = [
     'chain bonus', 'bonus hit', 'bonus hits', 'overseas bonus', 'fair fight', 'flat respect', 'retaliation',
     'stock market', 'stocks 3.0', 'share increment', 'share increments', 'doubling', 'unclaimed dividend', 'unclaimed', 'passive',
     'cracking', 'cooling fan', 'cooling fans', 'power supply', 'psu', 'chassis', '50% heat', '65% heat', '1% per minute', 'heat decay', 'locked',
-    'drug cooldown', 'booster cooldown', 'crimes 2.0', 'pickpocketing', 'office chair', 'cut-throat razor'
+    'drug cooldown', 'booster cooldown', 'crimes 2.0', 'pickpocketing', 'office chair', 'cut-throat razor',
+    'west side university', 'education length', 'city bank', 'oil rig', 'fat cat', 'organized crime', 'checkpoint pass rate', 'crime experience', 'staff upkeep'
 ];
 
 // Core Torn Forum guides worth auto-indexing when a Torn key is present

@@ -237,6 +237,7 @@
     ];
 
     const CRIME_BY_KEY = new Map(CRIMES_CATALOG.map(c => [c.key, c]));
+    const CRIME_BY_ID = new Map(CRIMES_CATALOG.map(c => [Number(c.id), c.key]));
 
     // 10k Crime Category Merit Buckets (verified against Torn /v2/torn/crimes & criminalrecord)
     const MERIT_CATEGORIES = [
@@ -306,6 +307,11 @@
 
     function detectCrimeKeyFromLog(log) {
         const d = log.data || {};
+        const rawNum = d.crime_id ?? d.crime;
+        if (rawNum !== '' && rawNum !== null && rawNum !== undefined) {
+            const numId = Number(rawNum);
+            if (!isNaN(numId) && CRIME_BY_ID.has(numId)) return CRIME_BY_ID.get(numId);
+        }
         const explicitRaw = String(d.crime || d.crime_type || d.crime_slug || '').toLowerCase().replace(/[\s-]+/g, '_');
         if (explicitRaw && CRIME_BY_KEY.has(explicitRaw)) return explicitRaw;
 
@@ -386,8 +392,12 @@
 
     // ── Project Attempts & Nerve from currentCS to targetCS ──────────────────
     function projectCrimeSkillRange(crimeStat, targetLevel, dailyNerveAvg) {
+        const nowSec = Math.floor(Date.now() / 1000);
         const curCS = Math.max(0, Math.min(100, Number(crimeStat.currentSkill || 0)));
         const tgt = Math.max(Math.min(100, Math.ceil(curCS + 0.001)), Math.min(100, Math.round(Number(targetLevel || 100))));
+        const anchorNerve = Number(crimeStat.careerNerve ?? crimeStat.totalNerve ?? 0);
+        const anchorAttempts = Number(crimeStat.careerAttempts ?? crimeStat.attempts ?? 0);
+        const effDailyNerve = Math.max(24, Number(dailyNerveAvg || 120));
 
         if (curCS >= 100 || tgt <= curCS) {
             return {
@@ -396,7 +406,15 @@
                 nerveRemaining: 0,
                 hoursRemaining: 0,
                 daysRemaining: 0,
-                forecastPoints: []
+                forecastPoints: [{
+                    cs: Number(curCS.toFixed(2)),
+                    nerve: Math.round(anchorNerve),
+                    attempts: Math.round(anchorAttempts),
+                    daysFromNow: 0,
+                    estTs: nowSec,
+                    isCurrent: true,
+                    isTarget: true
+                }]
             };
         }
 
@@ -407,9 +425,16 @@
 
         let totalAttempts = 0;
         const forecastPoints = [];
-        let cumNerve = crimeStat.totalNerve;
-        let cumAttempts = crimeStat.attempts;
-        forecastPoints.push({ cs: Number(curCS.toFixed(2)), nerve: Math.round(cumNerve), attempts: cumAttempts });
+        let cumNerve = anchorNerve;
+        let cumAttempts = anchorAttempts;
+        forecastPoints.push({
+            cs: Number(curCS.toFixed(2)),
+            nerve: Math.round(cumNerve),
+            attempts: Math.round(cumAttempts),
+            daysFromNow: 0,
+            estTs: nowSec,
+            isCurrent: true
+        });
 
         for (let lvl = curFloor; lvl < tgt; lvl++) {
             const fullLvlAttempts = Math.max(2, baseRate * crimeCurveFactor(lvl + 0.5));
@@ -419,17 +444,20 @@
             cumAttempts += need;
             cumNerve += need * avgNerve;
             if ((lvl + 1) === curFloor + 1 || (lvl + 1) === tgt || (lvl + 1) % 5 === 0) {
+                const daysAtPt = (totalAttempts * avgNerve) / effDailyNerve;
                 forecastPoints.push({
                     cs: lvl + 1,
                     nerve: Math.round(cumNerve),
-                    attempts: Math.round(cumAttempts)
+                    attempts: Math.round(cumAttempts),
+                    daysFromNow: Number(daysAtPt.toFixed(1)),
+                    estTs: nowSec + Math.round(daysAtPt * 86400),
+                    isTarget: (lvl + 1) === tgt
                 });
             }
         }
 
         const attemptsRemaining = Math.ceil(totalAttempts);
         const nerveRemaining = Math.ceil(attemptsRemaining * avgNerve);
-        const effDailyNerve = Math.max(24, Number(dailyNerveAvg || 120));
         const daysRemaining = nerveRemaining / effDailyNerve;
         const hoursRemaining = daysRemaining * 24;
 
@@ -495,10 +523,10 @@
         ) {
             return 'non_win';
         }
-        if (combined.includes('assist') || lid === 8145) return 'assist';
         if (combined.includes('mug') || lid === 8155) return 'mug';
         if (combined.includes('hosp') || lid === 8160) return 'hospitalize';
-        if (combined.includes('leave') || combined.includes('left') || combined.includes('attacked') || combined.includes('won') || combined.includes('arrest') || lid === 8150 || lid === 8165) return 'leave';
+        if (combined.includes('leave') || combined.includes('left') || combined.includes('attacked') || lid === 8150) return 'leave';
+        if (combined.includes('assist') || combined.includes('arrest') || combined.includes('won') || combined.includes('stealth') || lid === 8145 || lid === 8165 || (lid >= 8100 && lid <= 8299)) return 'other';
         return 'non_win';
     }
 
@@ -554,8 +582,15 @@
                 itemsGainedVal: 0,
                 itemsUsedVal: 0,
                 itemsTotalQty: 0,
+                grossLoot: 0,
+                totalCosts: 0,
                 netProfit: 0,
                 cashOnlyProfit: 0,
+                grossLootPerNerve: 0,
+                careerAttempts: 0,
+                careerNerve: 0,
+                allTimeAttempts: 0,
+                windowAttempts: 0,
                 uniquesFound: new Set(),
                 uniquesUnlockedCount: 0,
                 topRewardItems: [],
@@ -569,7 +604,11 @@
                 _lastIntLvl: null,
                 _attemptsSinceLvl: 0,
                 _nerveSinceLvl: 0,
-                _critsSinceLvl: 0
+                _critsSinceLvl: 0,
+                _earliestAttemptTs: null,
+                _loggedAttemptsCount: 0,
+                _loggedNerveSum: 0,
+                _skillEvents: []
             });
         }
 
@@ -609,44 +648,26 @@
 
             // Handle Torn CS Level Up / Down notifications (log 9005 / 9006) purely for CS progression tracking
             if (isSkillEvt) {
-                const lvlCS = d.skill_level !== undefined ? Number(d.skill_level) : (d.crime_skill !== undefined ? Number(d.crime_skill) : null);
-                if (lvlCS !== null && !isNaN(lvlCS)) {
-                    if (Number(log.log) === 9006 && st._lastLoggedCS !== null && lvlCS < st._lastLoggedCS) {
+                const rawSkillVal = d.skill_level ?? d.new_level ?? d.level ?? d.crime_skill;
+                const lvlCS = rawSkillVal !== undefined && rawSkillVal !== null ? Number(rawSkillVal) : null;
+                if (lvlCS !== null && !isNaN(lvlCS) && lvlCS >= 1) {
+                    const isDown = Number(log.log) === 9006;
+                    if (isDown && st._lastLoggedCS !== null && lvlCS < st._lastLoggedCS) {
                         st.critSkillLost += (st._lastLoggedCS - lvlCS);
                     }
                     const intLvl = Math.floor(lvlCS);
-                    if (st._lastIntLvl === null) {
-                        st._lastIntLvl = intLvl;
-                        st._attemptsSinceLvl = 0;
-                        st._nerveSinceLvl = 0;
-                        st._critsSinceLvl = 0;
-                        st.historyPoints.push({ cs: Number(lvlCS.toFixed(2)), nerve: Math.round(st.totalNerve), attempts: st.attempts, ts: log.timestamp });
-                    } else if (intLvl > st._lastIntLvl) {
-                        const spanLvls = intLvl - st._lastIntLvl;
-                        const attPerLvl = st._attemptsSinceLvl / spanLvls;
-                        const nervePerLvl = st._nerveSinceLvl / spanLvls;
-                        // Only record transition when we actually saw attempts in the interval
-                        if (st._attemptsSinceLvl > 0) {
-                            for (let step = 0; step < spanLvls; step++) {
-                                st.transitions.push({
-                                    fromLvl: st._lastIntLvl + step,
-                                    toLvl: st._lastIntLvl + step + 1,
-                                    attempts: Math.round(attPerLvl),
-                                    nerve: Math.round(nervePerLvl),
-                                    critFailsInSpan: step === 0 ? st._critsSinceLvl : 0,
-                                    timestamp: log.timestamp
-                                });
-                            }
-                        }
-                        st._lastIntLvl = intLvl;
-                        st._attemptsSinceLvl = 0;
-                        st._nerveSinceLvl = 0;
-                        st._critsSinceLvl = 0;
-                        st.historyPoints.push({ cs: Number(lvlCS.toFixed(2)), nerve: Math.round(st.totalNerve), attempts: st.attempts, ts: log.timestamp });
-                    } else if (intLvl < st._lastIntLvl) {
-                        st._lastIntLvl = intLvl;
-                    }
+                    st._skillEvents.push({
+                        ts: log.timestamp,
+                        lvlCS: Number(lvlCS.toFixed(2)),
+                        intLvl,
+                        isDown,
+                        cumAtt: st._loggedAttemptsCount,
+                        cumNerve: st._loggedNerveSum,
+                        crits: st._critsSinceLvl
+                    });
+                    st._critsSinceLvl = 0;
                     st._lastLoggedCS = lvlCS;
+                    st._lastIntLvl = intLvl;
                     if (!st._hasAuthoritativeSkill && lvlCS > st.currentSkill) {
                         st.currentSkill = lvlCS;
                     }
@@ -656,6 +677,12 @@
 
             const outcome = detectCrimeOutcome(log);
             const nerve = Number(d.nerve ?? st.meta.avgNerve ?? 3);
+
+            if (st._earliestAttemptTs === null || log.timestamp < st._earliestAttemptTs) {
+                st._earliestAttemptTs = log.timestamp;
+            }
+            st._loggedAttemptsCount++;
+            st._loggedNerveSum += nerve;
 
             st.attempts++;
             st.totalNerve += nerve;
@@ -682,7 +709,9 @@
             const mLoss = Number(d.money_lost || d.cash_lost || 0);
             const iGain = Number(d.items_gained_value ?? computeItemsValue(d.items_gained, itemPrices));
             const iUsed = Number(d.items_used_value ?? computeItemsValue(d.items_used || d.items_lost, itemPrices));
-            const net = (mGain + iGain) - (mLoss + iUsed);
+            const gross = mGain + iGain;
+            const costs = mLoss + iUsed;
+            const net = gross - costs;
             const cashNet = mGain - mLoss;
 
             if (d.items_gained && typeof d.items_gained === 'object') {
@@ -702,6 +731,8 @@
             st.cashLost += mLoss;
             st.itemsGainedVal += iGain;
             st.itemsUsedVal += iUsed;
+            st.grossLoot += gross;
+            st.totalCosts += costs;
             st.netProfit += net;
             st.cashOnlyProfit += cashNet;
             totalCashGained += mGain;
@@ -742,54 +773,43 @@
                 if (log.timestamp < earliestLogTs30d) earliestLogTs30d = log.timestamp;
             }
 
-            // Legacy / explicit crime_skill field if present on attempt log
-            const loggedCS = d.crime_skill !== undefined && d.crime_skill !== null
+            // Legacy / explicit crime_skill field if present as an absolute CS value (>= 1) on attempt log
+            const rawLoggedCS = d.crime_skill !== undefined && d.crime_skill !== null
                 ? Number(d.crime_skill)
-                : (d.skill_after !== undefined ? Number(d.skill_after) : null);
+                : (d.skill_after !== undefined && d.skill_after !== null ? Number(d.skill_after) : null);
+            const isPlausibleAbsCS = rawLoggedCS !== null && !isNaN(rawLoggedCS) && rawLoggedCS >= 1 &&
+                (!st._hasAuthoritativeSkill || Math.abs(rawLoggedCS - st.currentSkill) < 40 || log.timestamp < nowSec - 86400 * 7);
 
-            if (loggedCS !== null && !isNaN(loggedCS)) {
-                if (st._lastLoggedCS !== null && loggedCS < st._lastLoggedCS - 0.01 && outcome === 'critical_failure') {
-                    st.critSkillLost += (st._lastLoggedCS - loggedCS);
+            if (isPlausibleAbsCS) {
+                if (st._lastLoggedCS !== null && rawLoggedCS < st._lastLoggedCS - 0.01 && outcome === 'critical_failure') {
+                    st.critSkillLost += (st._lastLoggedCS - rawLoggedCS);
                 }
-                const intLvl = Math.floor(loggedCS);
-                if (st._lastIntLvl === null) {
-                    st._lastIntLvl = intLvl;
-                    st._attemptsSinceLvl = 0;
-                    st._nerveSinceLvl = 0;
-                    st._critsSinceLvl = 0;
-                    st.historyPoints.push({ cs: Number(loggedCS.toFixed(2)), nerve: Math.round(st.totalNerve), attempts: st.attempts, ts: log.timestamp });
-                } else if (intLvl > st._lastIntLvl) {
-                    const spanLvls = intLvl - st._lastIntLvl;
-                    const attPerLvl = st._attemptsSinceLvl / spanLvls;
-                    const nervePerLvl = st._nerveSinceLvl / spanLvls;
-                    for (let step = 0; step < spanLvls; step++) {
-                        st.transitions.push({
-                            fromLvl: st._lastIntLvl + step,
-                            toLvl: st._lastIntLvl + step + 1,
-                            attempts: Math.round(attPerLvl),
-                            nerve: Math.round(nervePerLvl),
-                            critFailsInSpan: step === 0 ? st._critsSinceLvl : 0,
-                            timestamp: log.timestamp
+                const intLvl = Math.floor(rawLoggedCS);
+                if (st._lastIntLvl === null || intLvl > st._lastIntLvl) {
+                    const lastEvt = st._skillEvents[st._skillEvents.length - 1];
+                    if (!lastEvt || lastEvt.intLvl !== intLvl || Math.abs(lastEvt.ts - log.timestamp) > 60) {
+                        st._skillEvents.push({
+                            ts: log.timestamp,
+                            lvlCS: Number(rawLoggedCS.toFixed(2)),
+                            intLvl,
+                            isDown: false,
+                            cumAtt: st._loggedAttemptsCount,
+                            cumNerve: st._loggedNerveSum,
+                            crits: st._critsSinceLvl
                         });
+                        st._critsSinceLvl = 0;
                     }
                     st._lastIntLvl = intLvl;
-                    st._attemptsSinceLvl = 0;
-                    st._nerveSinceLvl = 0;
-                    st._critsSinceLvl = 0;
-                    st.historyPoints.push({ cs: Number(loggedCS.toFixed(2)), nerve: Math.round(st.totalNerve), attempts: st.attempts, ts: log.timestamp });
-                } else if (st.attempts % 25 === 0) {
-                    st.historyPoints.push({ cs: Number(loggedCS.toFixed(2)), nerve: Math.round(st.totalNerve), attempts: st.attempts, ts: log.timestamp });
                 }
-
                 if (outcome === 'critical_failure') {
-                    st.critFailPoints.push({ cs: Number(loggedCS.toFixed(2)), nerve: Math.round(st.totalNerve), attempts: st.attempts, ts: log.timestamp });
+                    st.critFailPoints.push({ cs: Number(rawLoggedCS.toFixed(2)), nerve: Math.round(st._loggedNerveSum), attempts: st._loggedAttemptsCount, ts: log.timestamp });
                 }
-                st._lastLoggedCS = loggedCS;
-                if (!st._hasAuthoritativeSkill && loggedCS > st.currentSkill) {
-                    st.currentSkill = loggedCS;
+                st._lastLoggedCS = rawLoggedCS;
+                if (!st._hasAuthoritativeSkill && rawLoggedCS > st.currentSkill) {
+                    st.currentSkill = rawLoggedCS;
                 }
             } else if (outcome === 'critical_failure') {
-                st.critFailPoints.push({ cs: Number(st.currentSkill.toFixed(2)), nerve: Math.round(st.totalNerve), attempts: st.attempts, ts: log.timestamp });
+                st.critFailPoints.push({ cs: Number(st.currentSkill.toFixed(2)), nerve: Math.round(st._loggedNerveSum), attempts: st._loggedAttemptsCount, ts: log.timestamp });
             }
         }
 
@@ -829,7 +849,7 @@
 
             for (const st of crimeMap.values()) {
                 const v2 = v2CrimesMap[st.key];
-                if (v2 && (v2.attempts?.total || 0) >= st.attempts) {
+                if (v2 && (Number(v2.attempts?.total || 0) > 0 || Number(v2.nerveSpent || 0) > 0 || Number(v2.cashRewards || 0) > 0)) {
                     st.attempts = Number(v2.attempts.total || 0);
                     st.successes = Number(v2.attempts.success || 0);
                     st.failures = Number(v2.attempts.fail || 0);
@@ -865,10 +885,14 @@
                         topScored = rebuilt.slice(0, 15);
                     }
                     st.cashGained = Number(v2.cashRewards || 0);
+                    st.cashLost = 0;
+                    st.itemsUsedVal = 0;
                     st.itemsGainedVal = Math.round(itemVal);
                     st.itemsTotalQty = qtyTotal;
-                    // Do not mix partial-window log losses into all-time Torn v2 rewards
-                    st.netProfit = st.cashGained + st.itemsGainedVal;
+                    // Torn v2 rewards endpoint reports lifetime gross rewards; never subtract partial-window log costs
+                    st.grossLoot = st.cashGained + st.itemsGainedVal;
+                    st.totalCosts = 0;
+                    st.netProfit = st.grossLoot;
                     st.cashOnlyProfit = st.cashGained;
                     st.uniquesUnlockedCount = Number(v2.uniquesCount || 0);
                     st.topRewardItems = topScored;
@@ -896,19 +920,23 @@
         const naturalDailyNerve = Math.min(265, Math.max(96, Math.round(nnb * 3.9 + 30)));
         let dailyNerveAvg = naturalDailyNerve;
         let dailyNerveSource = `Est. active regen (${nnb} max nerve)`;
+        let dailyNerveSourceShort = 'est. regen';
         if (activeDays14d.size >= 3 && nerveLast14d > 0) {
             const coveredSpan14 = Number.isFinite(earliestLogTs14d) ? Math.max(1, Math.ceil((nowSec - earliestLogTs14d) / 86400)) : activeDays14d.size;
             const denom14 = Math.min(14, Math.max(activeDays14d.size, coveredSpan14));
             dailyNerveAvg = Math.max(24, Math.round(nerveLast14d / denom14));
             dailyNerveSource = `14d rolling avg (${activeDays14d.size} active days)`;
+            dailyNerveSourceShort = '14d avg';
         } else if (activeDays30d.size >= 3 && nerveLast30d > 0) {
             const coveredSpan30 = Number.isFinite(earliestLogTs30d) ? Math.max(1, Math.ceil((nowSec - earliestLogTs30d) / 86400)) : activeDays30d.size;
             const denom30 = Math.min(30, Math.max(activeDays30d.size, coveredSpan30));
             dailyNerveAvg = Math.max(24, Math.round(nerveLast30d / denom30));
             dailyNerveSource = `30d rolling avg (${activeDays30d.size} active days)`;
+            dailyNerveSourceShort = '30d avg';
         } else if (dailyMap.size >= 2 && totalNerve > 0 && !useV2LifetimeTotals) {
             dailyNerveAvg = Math.max(24, Math.round(totalNerve / dailyMap.size));
             dailyNerveSource = `${dailyMap.size}d synced avg`;
+            dailyNerveSourceShort = `${dailyMap.size}d avg`;
         } else if (v2CrimesMap && Number(snapshot?.age || 0) > 14) {
             const allV2Nerve = Object.values(v2CrimesMap).reduce((s, c) => s + Number(c?.nerveSpent || 0), 0);
             const c2Days = Math.max(14, Math.min(Number(snapshot.age), Math.floor((nowSec - CRIMES_2_ERA_TS) / 86400)));
@@ -916,16 +944,18 @@
             if (lifetimePace > naturalDailyNerve) {
                 dailyNerveAvg = Math.min(480, lifetimePace);
                 dailyNerveSource = `Observed Crimes 2.0 pace (~${dailyNerveAvg} N/d)`;
+                dailyNerveSourceShort = 'C2.0 pace';
             }
         }
 
-        // Finalize per-crime nonlinear calibration, projections, crit-fail cost & confidence
+        // Finalize per-crime nonlinear calibration, transitions, projections, crit-fail cost & confidence
+        const isWindowedFilter = !useV2LifetimeTotals && timeframe !== 'all' && timeframe !== 'c2';
         const crimesList = [];
         for (const st of crimeMap.values()) {
             const v2 = v2CrimesMap?.[st.key] || null;
-            const v2AvgNerve = (v2 && v2.attempts?.total > 0 && v2.nerveSpent > 0)
-                ? (v2.nerveSpent / v2.attempts.total)
-                : null;
+            const v2TotalAtt = Number(v2?.attempts?.total || 0);
+            const v2TotalNerve = Number(v2?.nerveSpent || 0);
+            const v2AvgNerve = (v2TotalAtt > 0 && v2TotalNerve > 0) ? (v2TotalNerve / v2TotalAtt) : null;
             const avgNerve = st.attempts > 0
                 ? (st.totalNerve / st.attempts)
                 : (v2AvgNerve || st.meta.avgNerve);
@@ -933,19 +963,86 @@
             st.successRate = st.attempts > 0 ? (st.successes / st.attempts) * 100 : 0;
             st.failRate = st.attempts > 0 ? (st.failures / st.attempts) * 100 : 0;
             st.critFailRate = st.attempts > 0 ? (st.critFails / st.attempts) * 100 : 0;
+
+            st.grossLoot = st.cashGained + st.itemsGainedVal;
+            st.totalCosts = useV2LifetimeTotals ? 0 : (st.cashLost + st.itemsUsedVal);
+            st.netProfit = st.grossLoot - st.totalCosts;
+            st.grossLootPerNerve = st.totalNerve > 0 ? (st.grossLoot / st.totalNerve) : 0;
             st.profitPerNerve = st.totalNerve > 0 ? (st.netProfit / st.totalNerve) : 0;
             st.cashProfitPerNerve = st.totalNerve > 0 ? (st.cashOnlyProfit / st.totalNerve) : 0;
+            st.windowAttempts = st.attempts;
+            st.allTimeAttempts = Math.max(st.attempts, v2TotalAtt);
+            st.careerAttempts = Math.max(st.attempts, v2TotalAtt);
+            st.careerNerve = Math.max(st.totalNerve, v2TotalNerve);
             if (!st.uniquesUnlockedCount) st.uniquesUnlockedCount = st.uniquesFound.size;
 
-            // Recency-weighted nonlinear calibration (Log transitions + Torn API v2 lifetime integral calibration)
-            const recentTrans = st.transitions.slice(-5);
-            const v2TotalAtt = Number(v2?.attempts?.total || 0);
             const cumWeight = cumulativeCrimeCurveWeight(st.currentSkill);
             const v2CalibratedBase = (v2TotalAtt >= 12 && st.currentSkill > 1.05 && cumWeight > 0.2)
                 ? Math.max(1.2, v2TotalAtt / cumWeight)
                 : null;
+            const prelimBase = v2CalibratedBase ?? defaultBaseAttemptsPerLevel(st.meta);
 
-            let calibratedBaseRate = v2CalibratedBase ?? defaultBaseAttemptsPerLevel(st.meta);
+            // Reconstruct empirical CS level-up transitions from synced 9005/9006 & level-crossing events
+            const sortedSkillEvts = [...st._skillEvents].sort((a, b) => a.ts - b.ts);
+            let prevEvt = null;
+            let recordedBoundary = false;
+            for (const evt of sortedSkillEvts) {
+                if (evt.isDown) {
+                    prevEvt = evt;
+                    continue;
+                }
+                if (prevEvt && evt.intLvl > prevEvt.intLvl) {
+                    const spanLvls = evt.intLvl - prevEvt.intLvl;
+                    const deltaAtt = evt.cumAtt - prevEvt.cumAtt;
+                    const deltaNerve = evt.cumNerve - prevEvt.cumNerve;
+                    const inAttemptWindow = st._earliestAttemptTs !== null && prevEvt.ts >= st._earliestAttemptTs;
+                    if (inAttemptWindow && deltaAtt > 0) {
+                        const attPerLvl = deltaAtt / spanLvls;
+                        const nervePerLvl = deltaNerve / spanLvls;
+                        for (let step = 0; step < spanLvls; step++) {
+                            st.transitions.push({
+                                fromLvl: prevEvt.intLvl + step,
+                                toLvl: prevEvt.intLvl + step + 1,
+                                attempts: Math.max(1, Math.round(attPerLvl)),
+                                nerve: Math.max(1, Math.round(nervePerLvl)),
+                                critFailsInSpan: step === 0 ? evt.crits : 0,
+                                timestamp: evt.ts
+                            });
+                        }
+                    } else if (!recordedBoundary && st._earliestAttemptTs !== null && evt.ts >= st._earliestAttemptTs && evt.cumAtt > 0) {
+                        const expAtt = Math.max(4, Math.round(prelimBase * crimeCurveFactor(Math.max(1, evt.intLvl - 0.5))));
+                        if (evt.cumAtt >= Math.max(5, Math.round(expAtt * 0.6))) {
+                            recordedBoundary = true;
+                            st.transitions.push({
+                                fromLvl: Math.max(1, evt.intLvl - 1),
+                                toLvl: evt.intLvl,
+                                attempts: Math.round(evt.cumAtt),
+                                nerve: Math.round(evt.cumNerve),
+                                critFailsInSpan: evt.crits,
+                                timestamp: evt.ts
+                            });
+                        }
+                    }
+                } else if (!prevEvt && !recordedBoundary && st._earliestAttemptTs !== null && evt.ts >= st._earliestAttemptTs && evt.cumAtt > 0 && evt.intLvl >= 2) {
+                    const expAtt = Math.max(4, Math.round(prelimBase * crimeCurveFactor(Math.max(1, evt.intLvl - 0.5))));
+                    if (evt.cumAtt >= Math.max(5, Math.round(expAtt * 0.6))) {
+                        recordedBoundary = true;
+                        st.transitions.push({
+                            fromLvl: Math.max(1, evt.intLvl - 1),
+                            toLvl: evt.intLvl,
+                            attempts: Math.round(evt.cumAtt),
+                            nerve: Math.round(evt.cumNerve),
+                            critFailsInSpan: evt.crits,
+                            timestamp: evt.ts
+                        });
+                    }
+                }
+                prevEvt = evt;
+            }
+
+            // Recency-weighted nonlinear calibration (Log transitions + Torn API v2 lifetime integral calibration)
+            const recentTrans = st.transitions.slice(-5);
+            let calibratedBaseRate = prelimBase;
             let recentAvgAttemptsPerLvl = Math.max(2, Math.round(calibratedBaseRate * crimeCurveFactor(Math.max(1, st.currentSkill))));
             let confidence = 'Low';
             let confidenceMath = '';
@@ -968,29 +1065,41 @@
 
                 if (recentTrans.length >= 5) {
                     confidence = 'High';
-                    confidenceMath = `High Confidence: Weighted nonlinear curve calibrated on ${st.transitions.length} logged skill transitions (last 5 levels weighted 10%→30%, avg ${recentAvgAttemptsPerLvl} attempts/lvl).`;
+                    confidenceMath = `High Confidence: Weighted nonlinear curve calibrated on ${st.transitions.length} logged CS transitions (last 5 levels weighted 10%→30%, avg ${recentAvgAttemptsPerLvl} att/lvl • All-Time: ${st.allTimeAttempts.toLocaleString()} attempts).`;
                 } else {
                     confidence = 'Medium';
-                    confidenceMath = `Medium Confidence: Calibrated on ${recentTrans.length} logged skill transitions (avg ${recentAvgAttemptsPerLvl} attempts/lvl) + Crimes 2.0 nonlinear CS scaling.`;
+                    confidenceMath = `Medium Confidence: Calibrated on ${recentTrans.length} logged CS transitions (avg ${recentAvgAttemptsPerLvl} att/lvl • All-Time: ${st.allTimeAttempts.toLocaleString()} attempts).`;
                 }
             } else if (v2CalibratedBase !== null) {
                 calibratedBaseRate = v2CalibratedBase;
                 recentAvgAttemptsPerLvl = Math.max(2, Math.round(calibratedBaseRate * crimeCurveFactor(Math.max(1, st.currentSkill))));
                 if (v2TotalAtt >= 150 || st.currentSkill >= 100) {
                     confidence = 'High';
-                    confidenceMath = `High Confidence: Calibrated directly on your Torn API v2 lifetime record (${v2TotalAtt.toLocaleString()} attempts, ${Number(v2.nerveSpent || 0).toLocaleString()} nerve to CS ${st.currentSkill.toFixed(2)}; ~${recentAvgAttemptsPerLvl} att/lvl at current CS).`;
+                    confidenceMath = `High Confidence (All-Time Torn v2): Calibrated on ${v2TotalAtt.toLocaleString()} lifetime attempts (${v2TotalNerve.toLocaleString()} nerve) to CS ${st.currentSkill.toFixed(2)}; ~${recentAvgAttemptsPerLvl} att/lvl at current CS.`;
                 } else {
                     confidence = 'Medium';
-                    confidenceMath = `Medium Confidence: Calibrated on your Torn API v2 record (${v2TotalAtt.toLocaleString()} attempts to CS ${st.currentSkill.toFixed(2)}) + Crimes 2.0 nonlinear scaling.`;
+                    confidenceMath = `Medium Confidence (All-Time Torn v2): Calibrated on ${v2TotalAtt.toLocaleString()} lifetime attempts to CS ${st.currentSkill.toFixed(2)} (~${recentAvgAttemptsPerLvl} att/lvl).`;
                 }
             } else if (st.attempts >= 60) {
                 confidence = 'Medium';
                 calibratedBaseRate = defaultBaseAttemptsPerLevel(st.meta) * (1 + (st.critFailRate / 100) * 1.4);
                 recentAvgAttemptsPerLvl = Math.max(2, Math.round(calibratedBaseRate * crimeCurveFactor(Math.max(1, st.currentSkill))));
-                confidenceMath = `Medium Confidence: ${st.attempts} attempts logged; using Crimes 2.0 curve adjusted for your ${st.critFailRate.toFixed(1)}% crit-fail rate.`;
+                confidenceMath = `Medium Confidence: ${st.attempts.toLocaleString()} attempts logged; using Crimes 2.0 curve adjusted for ${st.critFailRate.toFixed(1)}% crit-fail rate.`;
             } else {
                 confidence = 'Low';
                 confidenceMath = `Low Confidence: Fewer than 12 attempts recorded for ${st.meta.name} (CS ${st.currentSkill.toFixed(2)}); using baseline Crimes 2.0 difficulty curve.`;
+            }
+
+            // Align displayed confidence badge with active time filter sample size when windowed (7d/30d/90d/custom)
+            if (isWindowedFilter) {
+                if (st.transitions.length >= 5 || st.attempts >= 150) {
+                    confidence = 'High';
+                } else if (st.transitions.length >= 2 || st.attempts >= 25) {
+                    confidence = 'Medium';
+                } else {
+                    confidence = 'Low';
+                }
+                confidenceMath = `${confidence} Confidence (${timeframe.toUpperCase()} Window: ${st.attempts.toLocaleString()} attempts, ${st.transitions.length} CS transitions • All-Time Torn v2: ${st.allTimeAttempts.toLocaleString()} attempts at CS ${st.currentSkill.toFixed(2)}). ETA curve retains Torn v2 lifetime calibration when available.`;
             }
 
             st.calibratedBaseRate = calibratedBaseRate;
@@ -1014,25 +1123,80 @@
                 st.critSkillLost = Number((st.critFails * 0.38).toFixed(2));
             }
 
-            // Build history trajectory points (use exact log points if available, else synthesize calibrated curve up to currentSkill)
-            if (!st.historyPoints.length && st.currentSkill > 1 && st.attempts > 0) {
-                const totW = Math.max(0.1, cumulativeCrimeCurveWeight(st.currentSkill));
-                const step = st.currentSkill > 30 ? 5 : 2;
-                st.historyPoints.push({ cs: 1, nerve: 0, attempts: 0, ts: nowSec });
-                for (let lvl = step; lvl < st.currentSkill; lvl += step) {
-                    const frac = cumulativeCrimeCurveWeight(lvl) / totW;
+            // Build career-anchored 0–100 historical trajectory (anchors at X=0 -> CS 1 up to X=career -> currentSkill)
+            const careerAtt = st.careerAttempts;
+            const careerNrv = st.careerNerve;
+            const attOffset = Math.max(0, careerAtt - st._loggedAttemptsCount);
+            const nerveOffset = Math.max(0, careerNrv - st._loggedNerveSum);
+
+            const realMilestonePts = [];
+            for (const evt of sortedSkillEvts) {
+                if (evt.isDown || evt.lvlCS < 1 || evt.lvlCS > st.currentSkill + 0.5) continue;
+                let ptAtt, ptNerve;
+                if (st._earliestAttemptTs !== null && evt.ts >= st._earliestAttemptTs && st._loggedAttemptsCount > 0) {
+                    ptAtt = Math.min(careerAtt, Math.max(0, Math.round(attOffset + evt.cumAtt)));
+                    ptNerve = Math.min(careerNrv, Math.max(0, Math.round(nerveOffset + evt.cumNerve)));
+                } else {
+                    const totWFull = Math.max(0.1, cumulativeCrimeCurveWeight(st.currentSkill));
+                    const frac = st.currentSkill > 1 ? Math.min(1, cumulativeCrimeCurveWeight(evt.lvlCS) / totWFull) : 0;
+                    ptAtt = Math.round(careerAtt * frac);
+                    ptNerve = Math.round(careerNrv * frac);
+                }
+                realMilestonePts.push({
+                    cs: Number(Math.min(st.currentSkill, evt.lvlCS).toFixed(2)),
+                    nerve: ptNerve,
+                    attempts: ptAtt,
+                    ts: evt.ts
+                });
+            }
+
+            // Remap any logged critFailPoints into career coordinates too
+            if (st.critFailPoints.length > 0) {
+                st.critFailPoints = st.critFailPoints.map(cf => ({
+                    ...cf,
+                    nerve: Math.min(careerNrv, Math.round(nerveOffset + cf.nerve)),
+                    attempts: Math.min(careerAtt, Math.round(attOffset + cf.attempts))
+                }));
+            }
+
+            st.historyPoints = [];
+            if (st.currentSkill > 1 && careerAtt > 0) {
+                const earliestReal = realMilestonePts.length ? realMilestonePts[0] : null;
+                const synthEndCS = earliestReal ? earliestReal.cs : st.currentSkill;
+                const synthEndNerve = earliestReal ? earliestReal.nerve : careerNrv;
+                const synthEndAtt = earliestReal ? earliestReal.attempts : careerAtt;
+                const synthW = Math.max(0.1, cumulativeCrimeCurveWeight(synthEndCS));
+                const step = synthEndCS > 30 ? 5 : 2;
+                st.historyPoints.push({ cs: 1, nerve: 0, attempts: 0, ts: null, synthetic: true });
+                for (let lvl = step; lvl < synthEndCS - 0.5; lvl += step) {
+                    const frac = cumulativeCrimeCurveWeight(lvl) / synthW;
                     st.historyPoints.push({
                         cs: lvl,
-                        nerve: Math.round(st.totalNerve * frac),
-                        attempts: Math.round(st.attempts * frac),
-                        ts: nowSec
+                        nerve: Math.round(synthEndNerve * frac),
+                        attempts: Math.round(synthEndAtt * frac),
+                        ts: null,
+                        synthetic: true
                     });
                 }
-                st.historyPoints.push({ cs: Number(st.currentSkill.toFixed(2)), nerve: Math.round(st.totalNerve), attempts: st.attempts, ts: nowSec });
-            } else if (!st.historyPoints.length && st.currentSkill > 0) {
-                st.historyPoints.push({ cs: Number(st.currentSkill.toFixed(2)), nerve: Math.round(st.totalNerve), attempts: st.attempts, ts: nowSec });
-            } else if (st.historyPoints.length && st.currentSkill !== st.historyPoints[st.historyPoints.length - 1].cs) {
-                st.historyPoints.push({ cs: Number(st.currentSkill.toFixed(2)), nerve: Math.round(st.totalNerve), attempts: st.attempts, ts: nowSec });
+            }
+            for (const rp of realMilestonePts) {
+                const prevPt = st.historyPoints[st.historyPoints.length - 1];
+                if (prevPt && rp.nerve < prevPt.nerve) continue;
+                if (prevPt && Math.abs(rp.cs - prevPt.cs) < 0.05 && rp.nerve === prevPt.nerve) continue;
+                st.historyPoints.push(rp);
+            }
+            const lastHP = st.historyPoints[st.historyPoints.length - 1];
+            if (!lastHP || Math.abs(lastHP.cs - st.currentSkill) >= 0.01 || lastHP.nerve !== Math.round(careerNrv) || lastHP.attempts !== Math.round(careerAtt)) {
+                st.historyPoints.push({
+                    cs: Number(st.currentSkill.toFixed(2)),
+                    nerve: Math.round(careerNrv),
+                    attempts: Math.round(careerAtt),
+                    ts: nowSec,
+                    isCurrent: true
+                });
+            } else {
+                lastHP.isCurrent = true;
+                lastHP.ts = nowSec;
             }
 
             // Compute Next Level (CS + 1) and CS 100 projections
@@ -1098,6 +1262,8 @@
                 failRate: totalAttempts > 0 ? (totalFailures / totalAttempts) * 100 : 0,
                 critFailRate: totalAttempts > 0 ? (totalCritFails / totalAttempts) * 100 : 0,
                 totalNetProfit,
+                totalGrossLoot: totalCashGained + totalItemsGainedVal,
+                totalCosts: useV2LifetimeTotals ? 0 : Math.max(0, (totalCashGained + totalItemsGainedVal) - totalNetProfit),
                 totalCashGained,
                 totalCashLost,
                 totalItemsGainedVal,
@@ -1106,7 +1272,8 @@
                 avgProfitPerNerve: totalNerve > 0 ? (totalNetProfit / totalNerve) : 0,
                 avgCashPerNerve: totalNerve > 0 ? ((totalCashGained - (useV2LifetimeTotals ? 0 : totalCashLost)) / totalNerve) : 0,
                 dailyNerveAvg,
-                dailyNerveSource
+                dailyNerveSource,
+                dailyNerveSourceShort
             },
             crimes: crimesList,
             dailyTimeline,
@@ -1182,8 +1349,8 @@
             ? Number(manualLevelUpTs)
             : (latestLevelUp ? latestLevelUp.timestamp : (allSortedLogs.length ? allSortedLogs[0].timestamp : nowSec - 30 * 86400));
         const startSource = manualLevelUpTs
-            ? 'Manual Level-Up Date'
-            : (latestLevelUp ? `Logged Level Up (${new Date(latestLevelUp.timestamp * 1000).toLocaleDateString()})` : 'Earliest Synced Data / HoF Heuristic');
+            ? `Manual Level Up (${new Date(Number(manualLevelUpTs) * 1000).toISOString().slice(0, 10)} TCT)`
+            : (latestLevelUp ? `Logged Level Up (${new Date(latestLevelUp.timestamp * 1000).toISOString().slice(0, 10)} TCT)` : 'Earliest Synced Data / HoF Heuristic');
 
         // Count XP actions since last level-up (logs + supplement with recent snapshot attacks if logs sparse)
         const sinceMetrics = tallyXPInRange(allSortedLogs, effectiveStartTs, nowSec + 60, currentLevel, attackLookupByTs);
@@ -1199,7 +1366,7 @@
                     (!atk.attacker_id && myName && String(atk.defender_name || '').toLowerCase() !== myName);
                 if (!isAttacker) continue;
                 const resStr = String(atk.result || '').toLowerCase();
-                if (!['attacked', 'mugged', 'hospitalized'].includes(resStr)) continue;
+                if (!['attacked', 'mugged', 'hospitalized', 'assist', 'arrested'].includes(resStr)) continue;
                 const defLvl = inferDefenderLevelFromAttack(atk, currentLevel);
                 const lvlMult = Math.max(0.35, Math.min(2.25, 0.45 + 0.55 * (defLvl / Math.max(1, currentLevel))));
                 if (resStr === 'attacked') {
@@ -1208,9 +1375,12 @@
                 } else if (resStr === 'mugged') {
                     sinceMetrics.mugs++;
                     sinceMetrics.xpAttacks += 0.57 * lvlMult;
-                } else {
+                } else if (resStr === 'hospitalized') {
                     sinceMetrics.hosps++;
                     sinceMetrics.xpAttacks += 0.40 * lvlMult;
+                } else {
+                    sinceMetrics.otherAttacks++;
+                    sinceMetrics.xpAttacks += 0.25 * lvlMult;
                 }
                 sinceMetrics.attacksTotal++;
             }
@@ -1220,6 +1390,7 @@
         // Threshold Estimation: Personal interval calibration if available, else calibrated Torn scaling curve
         let estimatedThresholdXP = baselineLevelThresholdXP(currentLevel);
         let calibrationMethod = 'Torn Calibrated Level XP Curve';
+        let personalCalibFactor = 1.0;
 
         if (historicalIntervals.length >= 1) {
             const lastInt = historicalIntervals[historicalIntervals.length - 1];
@@ -1228,6 +1399,7 @@
                 const currBase = baselineLevelThresholdXP(currentLevel);
                 const scaleRatio = prevBase > 0 ? (currBase / prevBase) : 1.06;
                 estimatedThresholdXP = Math.round(lastInt.xpTotal * scaleRatio);
+                personalCalibFactor = currBase > 0 ? Math.max(0.5, Math.min(1.8, estimatedThresholdXP / currBase)) : 1.0;
                 calibrationMethod = `Calibrated from your Lvl ${lastInt.fromLevel}→${lastInt.toLevel} interval (${Math.round(lastInt.xpTotal)} XP equiv)`;
             }
         }
@@ -1293,6 +1465,10 @@
         const defaultDailyLeaves = observedDailyLeaves >= 0.5 ? Number(observedDailyLeaves.toFixed(1)) : 6;
         const dailyXP = defaultDailyLeaves * 0.85 + (dailyNerveAvg * 0.042);
         const estDaysToLevel = dailyXP > 0 && xpRemaining > 0 ? (xpRemaining / dailyXP) : 0;
+        const observedAtkPlusCrime = sinceMetrics.xpAttacks + sinceMetrics.xpCrimes;
+        const observedMixPct = observedAtkPlusCrime > 0.1
+            ? Math.max(0, Math.min(100, Math.round((sinceMetrics.xpAttacks / observedAtkPlusCrime) * 100)))
+            : 65;
 
         return {
             currentLevel,
@@ -1301,6 +1477,8 @@
             rawPct: Number(rawPct.toFixed(1)),
             xpAccumulated: Number(effectiveXP.toFixed(1)),
             estimatedThresholdXP,
+            personalCalibFactor: Number(personalCalibFactor.toFixed(3)),
+            observedMixPct,
             xpRemaining: Number(xpRemaining.toFixed(1)),
             leavesRemaining,
             mugsRemaining,
@@ -1326,6 +1504,7 @@
                 leaves: sinceMetrics.leaves,
                 mugs: sinceMetrics.mugs,
                 hosps: sinceMetrics.hosps,
+                otherAttacks: sinceMetrics.otherAttacks,
                 attacksTotal: sinceMetrics.attacksTotal,
                 crimesSuccess: sinceMetrics.crimesSuccess,
                 gymTrains: sinceMetrics.gymTrains,
@@ -1343,6 +1522,7 @@
         let leaves = 0;
         let mugs = 0;
         let hosps = 0;
+        let otherAttacks = 0;
         let attacksTotal = 0;
         let crimesSuccess = 0;
         let gymTrains = 0;
@@ -1363,7 +1543,7 @@
                 if (outcome === 'leave') { leaves++; xpAttacks += 1.0 * lvlScale; }
                 else if (outcome === 'mug') { mugs++; xpAttacks += 0.57 * lvlScale; }
                 else if (outcome === 'hospitalize') { hosps++; xpAttacks += 0.40 * lvlScale; }
-                else if (outcome === 'assist') { xpAttacks += 0.25 * lvlScale; }
+                else { otherAttacks++; xpAttacks += 0.25 * lvlScale; }
                 attacksTotal++;
             } else if (l.kind === 'crime' && isCrimeAttemptLog(l)) {
                 const outcome = detectCrimeOutcome(l);
@@ -1390,6 +1570,7 @@
             leaves,
             mugs,
             hosps,
+            otherAttacks,
             attacksTotal,
             crimesSuccess,
             gymTrains,
