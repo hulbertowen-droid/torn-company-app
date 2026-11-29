@@ -5522,7 +5522,8 @@ function updatePlayerXanaxAndCooldownState(bRec, uData, now = Date.now()) {
             ...(bRec.personalStats || {}),
             xantaken: curXanax,
             refills: Number(rawPs.refills ?? bRec.personalStats?.refills ?? 0),
-            energydrinkused: Number(rawPs.energydrinkused ?? bRec.personalStats?.energydrinkused ?? 0)
+            energydrinkused: Number(rawPs.energydrinkused ?? bRec.personalStats?.energydrinkused ?? 0),
+            statenhancersused: Number(rawPs.statenhancersused ?? bRec.personalStats?.statenhancersused ?? 0)
         };
 
         const xd = bRec.xanaxDaily;
@@ -5671,6 +5672,28 @@ function updatePlayerXanaxAndCooldownState(bRec, uData, now = Date.now()) {
         mutated = true;
     }
 
+    // 4. Live Happy, Life, Medical CD, Active Gym & Perks (persisted for auto-loaded My Training + War Readiness)
+    const medCd = (uData.cooldowns && typeof uData.cooldowns.medical === 'number')
+        ? Math.max(0, Number(uData.cooldowns.medical))
+        : null;
+    if (uData.happy || uData.life || medCd !== null || uData.activeGym != null) {
+        bRec.liveBars = {
+            happyCurrent: typeof uData.happy?.current === 'number' ? Number(uData.happy.current) : (bRec.liveBars?.happyCurrent ?? null),
+            happyMax: typeof uData.happy?.maximum === 'number' ? Number(uData.happy.maximum) : (bRec.liveBars?.happyMax ?? null),
+            lifeCurrent: typeof uData.life?.current === 'number' ? Number(uData.life.current) : (bRec.liveBars?.lifeCurrent ?? null),
+            lifeMax: typeof uData.life?.maximum === 'number' ? Number(uData.life.maximum) : (bRec.liveBars?.lifeMax ?? null),
+            medicalCooldownSec: medCd !== null ? medCd : (bRec.liveBars?.medicalCooldownSec ?? null),
+            medicalCooldownEndsAt: medCd !== null ? (medCd > 0 ? now + medCd * 1000 : null) : (bRec.liveBars?.medicalCooldownEndsAt ?? null),
+            activeGym: uData.activeGym ?? bRec.liveBars?.activeGym ?? null,
+            lastCheckedAt: now
+        };
+        mutated = true;
+    }
+    if (uData.perks && typeof uData.perks === 'object') {
+        bRec.perks = uData.perks;
+        mutated = true;
+    }
+
     return mutated;
 }
 
@@ -5701,8 +5724,8 @@ async function performBattleStatsSnapshot() {
             await Promise.allSettled(batch.map(async (member) => {
                 try {
                     const res = typeof userKeys.fetchUserBarsOrFull === 'function'
-                        ? await userKeys.fetchUserBarsOrFull(member.key, 'profile,bars,cooldowns,battlestats,personalstats,refills')
-                        : { ok: false, data: await userKeys.fetchUserLiveStats(member.key, 'profile,bars,cooldowns,battlestats,personalstats,refills') };
+                        ? await userKeys.fetchUserBarsOrFull(member.key, 'basic,profile,bars,cooldowns,perks,battlestats,personalstats,refills,gym')
+                        : { ok: false, data: await userKeys.fetchUserLiveStats(member.key, 'profile,bars,cooldowns,perks,battlestats,personalstats,refills') };
                     const uData = res?.ok ? res.data : (res?.data || null);
                     const recKey = String(member.tornId);
 
@@ -5730,6 +5753,7 @@ async function performBattleStatsSnapshot() {
                             const exactXanax = Number(uData.personalstats?.xantaken ?? bRec.personalStats?.xantaken ?? 0);
                             const exactRefills = Number(uData.personalstats?.refills ?? bRec.personalStats?.refills ?? 0);
                             const exactEnergyDrinks = Number(uData.personalstats?.energydrinkused ?? bRec.personalStats?.energydrinkused ?? 0);
+                            const exactEnhancers = Number(uData.personalstats?.statenhancersused ?? bRec.personalStats?.statenhancersused ?? 0);
 
                             bRec.history.unshift({
                                 timestamp: now,
@@ -5743,6 +5767,7 @@ async function performBattleStatsSnapshot() {
                                 xantaken: exactXanax,
                                 refills: exactRefills,
                                 energydrinkused: exactEnergyDrinks,
+                                statenhancersused: exactEnhancers,
                                 gains: {
                                     strength: prevStr > 0 ? (Number(uData.battlestats.strength || 0) - prevStr) : 0,
                                     defense: prevDef > 0 ? (Number(uData.battlestats.defense || 0) - prevDef) : 0,
@@ -5938,8 +5963,8 @@ async function pollConnectedXanaxAndCooldowns(options = {}) {
                 const results = await Promise.allSettled(batch.map(async (member) => {
                     const now = Date.now();
                     const res = typeof userKeys.fetchUserBarsOrFull === 'function'
-                        ? await userKeys.fetchUserBarsOrFull(member.key, 'profile,bars,cooldowns,battlestats,personalstats,refills')
-                        : { ok: false, data: await userKeys.fetchUserLiveStats(member.key, 'profile,bars,cooldowns,battlestats,personalstats,refills') };
+                        ? await userKeys.fetchUserBarsOrFull(member.key, 'basic,profile,bars,cooldowns,perks,battlestats,personalstats,refills,gym')
+                        : { ok: false, data: await userKeys.fetchUserLiveStats(member.key, 'profile,bars,cooldowns,perks,battlestats,personalstats,refills') };
                     return { member, res, now };
                 }));
                 for (const outcome of results) {
@@ -5984,8 +6009,8 @@ async function refreshConnectedMemberBars(tornId, maxAgeMs = 15000) {
     if (!member || !member.key) return false;
     const now = Date.now();
     const res = typeof userKeys.fetchUserBarsOrFull === 'function'
-        ? await userKeys.fetchUserBarsOrFull(member.key, 'profile,bars,cooldowns,battlestats,personalstats,refills')
-        : { ok: false, data: await userKeys.fetchUserLiveStats(member.key, 'profile,bars,cooldowns,battlestats,personalstats,refills') };
+        ? await userKeys.fetchUserBarsOrFull(member.key, 'basic,profile,bars,cooldowns,perks,battlestats,personalstats,refills,gym')
+        : { ok: false, data: await userKeys.fetchUserLiveStats(member.key, 'profile,bars,cooldowns,perks,battlestats,personalstats,refills') };
     const mutated = applyConnectedMemberPollResult(member, res, now);
     if (mutated) saveBattleStatsHistory();
     return mutated;
@@ -5993,6 +6018,56 @@ async function refreshConnectedMemberBars(tornId, maxAgeMs = 15000) {
 
 global.pollConnectedXanaxAndCooldowns = pollConnectedXanaxAndCooldowns;
 global.refreshConnectedMemberBars = refreshConnectedMemberBars;
+global.getBattleStatsHistoryRef = () => battleStatsHistory;
+global.saveBattleStatsHistory = saveBattleStatsHistory;
+global.deleteMemberBattleStats = (tornId) => {
+    const k = String(tornId || '').trim();
+    if (!k) return false;
+    const existed = Boolean(battleStatsHistory[k]);
+    delete battleStatsHistory[k];
+    saveBattleStatsHistory();
+    return existed;
+};
+global.getPlayerStatsFromFFScouter = getPlayerStatsFromFFScouter;
+global.getSpyDatabase = () => spyDatabase;
+global.applyConnectedMemberPollResult = applyConnectedMemberPollResult;
+global.dispatchWarReadinessDiscordAlert = async ({ factionId, targetEnergy = 750, actorName = 'Leadership', refreshBars = false } = {}) => {
+    const cfg = getFactionDiscordConfig ? getFactionDiscordConfig(factionId) : discordConfig;
+    const token = cfg?.globalBotToken || discordConfig.globalBotToken;
+    const channelId = cfg?.warAlertChannelId || cfg?.alertChannelId || cfg?.channelId || discordConfig.warAlertChannelId || discordConfig.alertChannelId || discordConfig.channelId;
+    if (!token || !channelId) {
+        return { success: false, error: 'Discord Sentinel bot token or war/alert channel is not configured yet.' };
+    }
+    const fid = String(factionId || cfg?.factionId || discordConfig.factionId || '52355').trim();
+    const apiKey = cfg?.apiKey || discordConfig.apiKey || TORN_API_KEY || getNextApiKey();
+    const summary = await warReadinessEngine.computeLiveReadiness(fid, apiKey, {
+        targetEnergy: Math.max(250, Number(targetEnergy) || 750),
+        refreshBars: Boolean(refreshBars)
+    });
+    const embed = warReadinessEngine.buildWarReadinessEmbed(summary, {
+        includeButtons: false,
+        checkpointLabel: `Triggered by ${actorName}`
+    });
+    const sendRes = await sendChannelMessage(token, channelId, embed, '', true);
+    return {
+        success: Boolean(sendRes && sendRes.success !== false),
+        channelId,
+        error: sendRes?.error || null,
+        summaryCounts: summary.counts || null
+    };
+};
+global.updatePreWarAlertSchedule = ({ enabled }) => {
+    discordConfig.preWarStackAlertsEnabled = Boolean(enabled);
+    saveDiscordConfig();
+    return {
+        enabled: Boolean(discordConfig.preWarStackAlertsEnabled),
+        channelConfigured: Boolean(discordConfig.warAlertChannelId || discordConfig.alertChannelId || discordConfig.channelId)
+    };
+};
+global.getPreWarAlertStatus = () => ({
+    enabled: Boolean(discordConfig.preWarStackAlertsEnabled),
+    channelConfigured: Boolean(discordConfig.warAlertChannelId || discordConfig.alertChannelId || discordConfig.channelId)
+});
 
 setTimeout(() => { pollConnectedXanaxAndCooldowns().catch(() => {}); }, 5000);
 setInterval(() => { pollConnectedXanaxAndCooldowns().catch(() => {}); }, 3 * 60 * 1000);

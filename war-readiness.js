@@ -29,31 +29,30 @@ function formatDurationCompact(sec) {
 }
 
 function normalizeReviveSetting(rawVal, isRevivableBool = null) {
-    if (typeof isRevivableBool === 'boolean' && rawVal === undefined) {
+    if (typeof isRevivableBool === 'boolean' && (rawVal === undefined || rawVal === null || rawVal === '')) {
         return {
             setting: isRevivableBool ? 'Everyone' : 'No One',
             isPublic: isRevivableBool
         };
     }
     const str = String(rawVal ?? '').toLowerCase().trim();
-    const num = (rawVal !== '' && rawVal !== null && rawVal !== undefined && !isNaN(rawVal)) ? Number(rawVal) : null;
 
-    if (str === 'everyone' || str === '0' || num === 0) {
+    if (str === 'everyone' || str === 'all' || str === 'public') {
         return { setting: 'Everyone', isPublic: true };
     }
-    if (str.includes('friend') || str.includes('faction') || str === '1' || num === 1) {
+    if (str.includes('friend') || str.includes('faction')) {
         return { setting: 'Friends & Faction', isPublic: false };
     }
-    if (str === 'no one' || str === 'nobody' || str === 'none' || str === 'off' || str === '2' || num === 2) {
+    if (str === 'no one' || str === 'nobody' || str === 'none' || str === 'off') {
         return { setting: 'No One', isPublic: false };
     }
-    if (isRevivableBool === true) {
-        return { setting: 'Everyone', isPublic: true };
+    if (typeof isRevivableBool === 'boolean') {
+        return {
+            setting: isRevivableBool ? 'Everyone' : 'No One',
+            isPublic: isRevivableBool
+        };
     }
-    if (isRevivableBool === false) {
-        return { setting: 'No One', isPublic: false };
-    }
-    return { setting: 'Unknown', isPublic: false };
+    return { setting: 'N/A', isPublic: false };
 }
 
 function inferXanaxFallback(current, maximum) {
@@ -98,12 +97,16 @@ function evaluateMemberReadiness(memberInfo = {}, bRec = null, nowMs = Date.now(
 
     const isAbroadOrTraveling = (statusState === 'Traveling' || statusState === 'Abroad');
     const isHospital = (statusState === 'Hospital');
+    const isJail = (statusState === 'Jail' || statusState === 'Federal');
     const statusUntil = Number(statusObj.until || 0);
+    const nowSec = Math.floor(nowMs / 1000);
+    const statusRemainingSec = statusUntil > nowSec ? (statusUntil - nowSec) : null;
     const onlineStatus = String(memberInfo.last_action?.status || memberInfo.onlineStatus || 'Offline');
 
     const reviveInfo = normalizeReviveSetting(memberInfo.revive_setting, memberInfo.is_revivable);
 
     const le = bRec?.liveEnergy || null;
+    const lb = bRec?.liveBars || null;
     const hasValidEnergy = Boolean(le && (!le.status || le.status === 'ok') && typeof le.current === 'number');
 
     let energyCurrent = null;
@@ -112,9 +115,14 @@ function evaluateMemberReadiness(memberInfo = {}, bRec = null, nowMs = Date.now(
     let minXanaxFromEnergy = null;
     let boosterCdSec = null;
     let boosterReady = null;
+    let medicalCdSec = null;
+    let medicalReady = null;
+    let lifeCurrent = null;
+    let lifeMax = null;
+    let lifePct = null;
     let refillUsed = null;
     let trackingStatus = le?.status || 'unlinked';
-    let lastCheckedAt = le?.lastCheckedAt || null;
+    let lastCheckedAt = bRec?.lastBackgroundSync || le?.lastCheckedAt || null;
 
     if (hasValidEnergy) {
         energyCurrent = Math.max(0, Number(le.current));
@@ -136,6 +144,24 @@ function evaluateMemberReadiness(memberInfo = {}, bRec = null, nowMs = Date.now(
         excessEnergy = Math.max(0, energyCurrent - energyMax);
         minXanaxFromEnergy = inf.minXanaxFromEnergy ?? 0;
         trackingStatus = 'ok';
+    }
+
+    if (lb && (!le?.status || le.status === 'ok')) {
+        if (typeof lb.medicalCooldownEndsAt === 'number') {
+            medicalCdSec = lb.medicalCooldownEndsAt > nowMs
+                ? Math.max(1, Math.ceil((lb.medicalCooldownEndsAt - nowMs) / 1000))
+                : 0;
+        } else if (typeof lb.medicalCooldownSec === 'number') {
+            const elapsed = lb.lastCheckedAt ? Math.max(0, Math.floor((nowMs - lb.lastCheckedAt) / 1000)) : 0;
+            medicalCdSec = Math.max(0, Number(lb.medicalCooldownSec) - elapsed);
+        }
+        medicalReady = (typeof medicalCdSec === 'number') ? (medicalCdSec === 0) : null;
+
+        if (typeof lb.lifeCurrent === 'number' && typeof lb.lifeMax === 'number' && lb.lifeMax > 0) {
+            lifeCurrent = Math.max(0, Number(lb.lifeCurrent));
+            lifeMax = Math.max(1, Number(lb.lifeMax));
+            lifePct = Math.min(100, Math.round((lifeCurrent / lifeMax) * 100));
+        }
     }
 
     // Live Drug Cooldown calculation
@@ -179,6 +205,9 @@ function evaluateMemberReadiness(memberInfo = {}, bRec = null, nowMs = Date.now(
     if (isHospital) {
         warnings.push('In Hospital');
     }
+    if (isJail) {
+        warnings.push(statusState === 'Federal' ? 'Federal Jail' : 'In Jail');
+    }
 
     return {
         playerId,
@@ -188,8 +217,10 @@ function evaluateMemberReadiness(memberInfo = {}, bRec = null, nowMs = Date.now(
         statusState,
         statusDesc: descStr,
         statusUntil,
+        statusRemainingSec,
         isAbroadOrTraveling,
         isHospital,
+        isJail,
         reviveSetting: reviveInfo.setting,
         revivesPublicWarning: reviveInfo.isPublic,
         tracked: hasValidEnergy,
@@ -201,10 +232,16 @@ function evaluateMemberReadiness(memberInfo = {}, bRec = null, nowMs = Date.now(
         minXanaxFromEnergy,
         boosterCdSec,
         boosterReady,
+        medicalCdSec,
+        medicalReady,
+        lifeCurrent,
+        lifeMax,
+        lifePct,
         drugCdSec,
         drugReady,
         refillUsed,
         lastCheckedAt,
+        lastSyncedAt: lastCheckedAt,
         warnings
     };
 }
@@ -230,8 +267,10 @@ function buildWarReadinessSummary(rosterMembers, battleStatsHistory = {}, upcomi
         untracked: 0,
         boosterReady: 0,
         drugReady: 0,
+        medicalReady: 0,
         travelingOrAbroad: 0,
         inHospital: 0,
+        inJail: 0,
         revivesEveryone: 0
     };
 
@@ -262,12 +301,14 @@ function buildWarReadinessSummary(rosterMembers, battleStatsHistory = {}, upcomi
             }
             if (m.boosterReady === true) counts.boosterReady++;
             if (m.drugReady === true) counts.drugReady++;
+            if (m.medicalReady === true) counts.medicalReady++;
         } else {
             counts.untracked++;
         }
 
         if (m.isAbroadOrTraveling) counts.travelingOrAbroad++;
         if (m.isHospital) counts.inHospital++;
+        if (m.isJail) counts.inJail++;
         if (m.revivesPublicWarning) counts.revivesEveryone++;
     }
 
@@ -489,21 +530,36 @@ function createWarReadinessEngine(deps = {}) {
             if (ended) continue;
             let enemyName = null;
             let enemyId = null;
+            let myScore = 0;
+            let enemyScore = 0;
+            let myChain = 0;
+            let enemyChain = 0;
             if (w.factions) {
                 for (const [fId, fObj] of Object.entries(w.factions)) {
                     if (String(fId) !== String(myFactionId)) {
                         enemyId = String(fId);
                         enemyName = fObj?.name || `Faction [${fId}]`;
-                        break;
+                        enemyScore = Number(fObj?.score || 0);
+                        enemyChain = Number(fObj?.chain || 0);
+                    } else {
+                        myScore = Number(fObj?.score || 0);
+                        myChain = Number(fObj?.chain || 0);
                     }
                 }
             }
+            const start = Number(w.war.start || 0);
             const item = {
                 warId: String(warId),
-                start: Number(w.war.start || 0),
+                state: start > nowSec ? 'upcoming' : 'active',
+                start,
                 target: Number(w.war.target || 0),
                 enemyId,
-                enemyName
+                enemyName,
+                myScore,
+                enemyScore,
+                myChain,
+                enemyChain,
+                secondsUntilStart: Math.max(0, start - nowSec)
             };
             if (item.start > nowSec) {
                 if (!upcoming || item.start < upcoming.start) upcoming = item;

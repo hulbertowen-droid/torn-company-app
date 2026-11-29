@@ -89,6 +89,8 @@ function encryptKey(rawKey) {
  * Decrypt an encrypted API key record using AES-256-GCM.
  * Seamlessly supports keys encrypted under earlier production configurations (e.g. MONGODB_URI).
  */
+const decryptWarnedSet = new Set();
+
 function decryptKey(record) {
     if (!record || !record.ciphertext || !record.iv || !record.tag) return null;
     const secrets = getCandidateSecrets();
@@ -105,7 +107,11 @@ function decryptKey(record) {
             }
         } catch (err) {}
     }
-    console.error('[UserKeys] Decryption error: Could not decrypt key with any candidate secret.');
+    const sig = `${record.tornId || 'unknown'}_${String(record.iv).slice(0, 8)}`;
+    if (!decryptWarnedSet.has(sig)) {
+        decryptWarnedSet.add(sig);
+        console.warn(`[UserKeys] Decryption skipped for record ${sig}: could not decrypt with configured secret.`);
+    }
     return null;
 }
 
@@ -740,7 +746,7 @@ async function fetchUserMinimalBars(apiKey) {
 /**
  * Fetch live stats and preserve Torn API error code if access is minimal/paused/inactive.
  */
-async function fetchUserBarsOrFull(apiKey, selections = 'profile,bars,cooldowns,battlestats,personalstats,refills') {
+async function fetchUserBarsOrFull(apiKey, selections = 'basic,profile,bars,cooldowns,perks,battlestats,personalstats,refills,gym') {
     if (!apiKey) return { ok: false, data: null, errorCode: 2, errorText: 'Missing key' };
     const cacheKey = crypto.createHash('sha256').update(`${apiKey}_barsorfull_${selections}`).digest('hex');
     const now = Date.now();
@@ -774,11 +780,14 @@ async function fetchUserBarsOrFull(apiKey, selections = 'profile,bars,cooldowns,
         const energyCur = e.current ?? 0;
         const energyMax = e.maximum ?? 100;
         const energyFullSec = e.fulltime ?? 0;
+        const hasPerks = Array.isArray(raw.faction_perks) || Array.isArray(raw.property_perks) || Array.isArray(raw.education_perks);
         const data = {
             playerId: raw.player_id,
             playerName: raw.name,
             level: raw.level ?? 1,
-            keyAccessLevel: 'full',
+            revivable: raw.revivable ?? null,
+            activeGym: raw.active_gym ?? null,
+            keyAccessLevel: 'limited_or_full',
             energy: {
                 current: energyCur,
                 maximum: energyMax,
@@ -803,7 +812,7 @@ async function fetchUserBarsOrFull(apiKey, selections = 'profile,bars,cooldowns,
                 medical: c.medical ?? 0,
                 medicalMinutes: Math.ceil((c.medical ?? 0) / 60)
             },
-            status: { state: p.state || 'Okay', description: p.description || 'Okay' },
+            status: { state: p.state || 'Okay', description: p.description || 'Okay', until: Number(p.until || 0) },
             battlestats: (raw.total !== undefined || raw.strength !== undefined) ? {
                 strength: raw.strength ?? 0,
                 defense: raw.defense ?? 0,
@@ -817,6 +826,16 @@ async function fetchUserBarsOrFull(apiKey, selections = 'profile,bars,cooldowns,
                     dexterity: raw.dexterity_modifier ?? 0
                 }
             } : null,
+            perks: hasPerks ? {
+                faction_perks: raw.faction_perks || [],
+                property_perks: raw.property_perks || [],
+                education_perks: raw.education_perks || [],
+                job_perks: raw.job_perks || [],
+                book_perks: raw.book_perks || [],
+                merit_perks: raw.merit_perks || [],
+                enhancer_perks: raw.enhancer_perks || [],
+                stock_perks: raw.stock_perks || []
+            } : null,
             refills: raw.refills ? {
                 energy_refill_used: !!raw.refills.energy_refill_used,
                 nerve_refill_used: !!raw.refills.nerve_refill_used,
@@ -825,7 +844,7 @@ async function fetchUserBarsOrFull(apiKey, selections = 'profile,bars,cooldowns,
             } : null,
             personalstats: raw.personalstats || null
         };
-        const payload = { ok: true, data, errorCode: null, errorText: null, keyAccessLevel: 'full' };
+        const payload = { ok: true, data, errorCode: null, errorText: null, keyAccessLevel: 'limited_or_full' };
         userStatsCache.set(cacheKey, { payload, timestamp: now });
         return payload;
     } catch (err) {
