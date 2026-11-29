@@ -43,6 +43,7 @@ const userAlerts = require('./user-alerts');
 const bugManager = require('./bug-manager');
 const { buildSlashCommands } = require('./discord-slash-builder');
 const tornKnowledge = require('./torn-knowledge');
+const yataForeignStock = require('./yata-foreign-stock');
 const fridayWikiForumRag = require('./friday-wiki-forum-rag');
 const fridayFreeroamTools = require('./friday-freeroam-tools');
 setTimeout(() => {
@@ -12068,100 +12069,189 @@ const NEW_TORN_CORE_RULES = `You are an expert Torn City strategist and mechanic
 
 1. NEVER GUESS OR HALLUCINATE MECHANICS: Only state a specific Torn rule, formula, or threshold if it is explicitly supported by the retrieved Wiki/Forum context or live Torn API telemetry. Prefer official Torn Wiki chunks (wiki.torn.com) as primary authority over forum opinions for hard game rules. If retrieved context does not confirm a specific mechanic, explicitly state "I cannot verify [specific mechanic] in my current sources" rather than guessing.
 2. VERIFY USER PREMISES & NO OVER-CORRECTION: Never blindly trust the user's numbers, cooldowns, or assumptions—independently calculate totals before answering. **NO OVER-CORRECTION WHEN REJECTING PREMISES:** If you disprove or cannot verify a user's claimed number or mechanic (e.g., "60 seconds of mug protection upon landing"), NEVER invent the opposite extreme (e.g., "0 seconds / immediately vulnerable") unless retrieved sources explicitly confirm that opposite state. Reject the unsupported claim, state only what your retrieved sources confirm (such as the 15-second attack grace period), and stop there.
-3. EXPLAIN TORN API BOUNDARIES: If a user asks for real-time data the official Torn API does NOT expose (such as live foreign shop stock counts or exact foreign shop restock countdown timers), explicitly state that the official Torn API does not provide an endpoint for that data and note that players and third-party tools rely on crowdsourced player-scouted trackers (such as YATA, Prometheus, or Torn PDA) for estimates.
-4. CHECK EVERY SUB-QUESTION: Before finalizing any response, check every part and sub-question in the user's prompt (e.g., city shop reselling, bazaar fees, travel inventory usage) and make sure EVERY sub-question is directly addressed—even if the answer to one sub-part is "I cannot verify X in my current sources". Never silently skip a sub-question.
+3. LIVE FOREIGN STOCK (YATA) & API BOUNDARIES: When LIVE_YATA_FOREIGN_STOCK data is present in your context, USE IT to answer live stock counts, foreign shop prices, 0-stock checks, top in-stock plushies/flowers, and exact cash-to-bring math. Always cite each country's snapshot age (e.g., "updated 3m ago via YATA") and clearly note that YATA data is crowdsourced (not guaranteed real-time from Torn servers, and exact future restock minutes cannot be guaranteed—only 15-minute clock ticks :00/:15/:30/:45 apply). Only refuse to give stock counts if LIVE_YATA_FOREIGN_STOCK is missing or reports a fetch error.
+4. CHECK EVERY SUB-QUESTION: Before finalizing any response, check every part and sub-question in the user's prompt (e.g., city shop reselling, bazaar fees, travel inventory usage, cash to bring, 0-stock items) and make sure EVERY sub-question is directly addressed—even if the answer to one sub-part is "I cannot verify X in my current sources". Never silently skip a sub-question.
 5. STACKED-ENERGY TELEMETRY AWARENESS: When live telemetry shows the user's energy state is STACKED (current > maximum, e.g. 650/150), recognize they are intentionally stacking (for a Ranked War, chain, or Happy Jump) and natural energy regeneration is ALREADY paused. NEVER tell a STACKED user to "dump" or burn their energy before flying—account for preserving their stack! Only advise spending energy before long flights when state is FULL or REGENERATING and natural regen would cap mid-flight.
-6. CURRENT META, TEMP VS. PERMANENT & OPPORTUNITY COST: Always use current Torn mechanics (Travel 2.0 +1/+2/+3 suitcases & 10/15 base capacities, Item Market 2.0 5% tax, Stocks 3.0 doubling increments & paused unclaimed timers, Crimes 2.0, OC 2.0, Torn API v2). Clearly separate permanent unlocks from active-only perks, and include full opportunity costs.
-7. DISCORD SECTION FORMATTING (BAN TOP-LEVEL ORDERED LISTS): NEVER format multi-part section titles as bare ordered lists ("1. Section Title", "2. Section Title") because Discord's Markdown parser resets numbered lists back to "1." after paragraphs, bullets, or dividers. ALWAYS format major sections as Markdown headings ("### 1. Section Title", "### 2. Section Title", "### 3. Section Title") or bold headers ("**1. Section Title**"). Never leave raw [1] or [2] citation markers in prose.`;
+6. CURRENT META, EXACT ITEM NAMES, TEMP VS. PERMANENT & OPPORTUNITY COST: Always use current Torn mechanics (Travel 2.0: Small Suitcase +1, Medium Suitcase +2, Large Suitcase +3 & 10/15 base capacities — ALWAYS say "Large Suitcase", NEVER say "Large Briefcase"; Item Market 2.0 5% tax; Stocks 3.0 doubling increments & paused unclaimed timers; Crimes 2.0; OC 2.0; Torn API v2). When TRAVEL_CAPACITY is provided in context, always compute exact cash-to-bring = Total Capacity × YATA Item Cost. Clearly separate permanent unlocks from active-only perks, and include full opportunity costs.
+7. DISCORD SECTION FORMATTING (BAN TOP-LEVEL ORDERED LISTS): NEVER format multi-part section titles as bare ordered lists ("1. Section Title", "2. Section Title") because Discord's Markdown parser resets numbered lists back to "1." after paragraphs, bullets, or dividers. ALWAYS format major sections as Markdown headings ("### 1. Section Title", "### 2. Section Title", "### 3. Section Title") without horizontal "---" dividers between them. Never leave raw [1] or [2] citation markers in prose.`;
 
-function normalizeTopLevelSectionNumbering(text) {
-    const lines = String(text || '').split('\n');
-    let inFence = false;
-    let sawBreakOrSubcontentSinceHeader = false;
-    let firstSectionCandidateIdx = -1;
-    let topSectionCounter = 0;
-
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        if (/^\s*```/.test(line)) {
-            inFence = !inFence;
-            continue;
-        }
-        if (inFence) continue;
-
-        const trimmed = line.trim();
-        if (!trimmed) {
-            sawBreakOrSubcontentSinceHeader = true;
-            continue;
-        }
-        if (/^(?:---+|===+|\*\*\*+)$/.test(trimmed)) {
-            sawBreakOrSubcontentSinceHeader = true;
-            continue;
-        }
-
-        // Case A: Existing Markdown heading with number ("### 1. Title" or "### 1. **Title**")
-        const mdHeadNumMatch = line.match(/^#{1,4}\s*(\d+)\.\s+(.+)$/);
-        if (mdHeadNumMatch) {
-            topSectionCounter += 1;
-            const body = mdHeadNumMatch[2].trim();
-            lines[i] = `### ${topSectionCounter}. ${body}`;
-            sawBreakOrSubcontentSinceHeader = false;
-            continue;
-        }
-
-        // Case B: Standalone unindented bold numbered header ("1. **Title**" with no trailing paragraph on the same line)
-        const boldNumMatch = line.match(/^(\d+)\.\s+\*\*([^*\n]{3,90})\*\*:?\s*$/);
-        if (boldNumMatch && (topSectionCounter > 0 || sawBreakOrSubcontentSinceHeader || Number(boldNumMatch[1]) === 1)) {
-            if (topSectionCounter === 0 && firstSectionCandidateIdx === -1 && Number(boldNumMatch[1]) === 1) {
-                firstSectionCandidateIdx = i;
-                sawBreakOrSubcontentSinceHeader = false;
-                continue;
-            }
-            if (firstSectionCandidateIdx !== -1) {
-                const prevM = lines[firstSectionCandidateIdx].match(/^1\.\s+(.+)$/);
-                if (prevM) {
-                    topSectionCounter = 1;
-                    lines[firstSectionCandidateIdx] = `### 1. ${prevM[1].trim()}`;
-                }
-                firstSectionCandidateIdx = -1;
-            }
-            topSectionCounter += 1;
-            lines[i] = `### ${topSectionCounter}. **${boldNumMatch[2].trim()}**`;
-            sawBreakOrSubcontentSinceHeader = false;
-            continue;
-        }
-
-        // Case C: Bare unindented "1. Section Title" separated by paragraphs, bullets, or "---"
-        const bareOneMatch = line.match(/^1\.\s+(.+)$/);
-        if (bareOneMatch) {
-            if (topSectionCounter === 0 && firstSectionCandidateIdx === -1) {
-                firstSectionCandidateIdx = i;
-                sawBreakOrSubcontentSinceHeader = false;
-                continue;
-            }
-            if (sawBreakOrSubcontentSinceHeader || firstSectionCandidateIdx !== -1 || topSectionCounter > 0) {
-                // Upgrade the earlier first "1." too so Discord renders "### 1." ... "### 2." consistently
-                if (firstSectionCandidateIdx !== -1) {
-                    const prevM = lines[firstSectionCandidateIdx].match(/^1\.\s+(.+)$/);
-                    if (prevM) {
-                        topSectionCounter = 1;
-                        lines[firstSectionCandidateIdx] = `### 1. ${prevM[1].trim()}`;
-                    }
-                    firstSectionCandidateIdx = -1;
-                }
-                topSectionCounter += 1;
-                lines[i] = `### ${topSectionCounter}. ${bareOneMatch[1].trim()}`;
-                sawBreakOrSubcontentSinceHeader = false;
-                continue;
-            }
-        }
-
-        // Track if non-numbered body/bullet content appeared (so any later "1." is a broken Discord list)
-        if (!/^\d+\.\s+/.test(line)) {
-            sawBreakOrSubcontentSinceHeader = true;
+function cleanHeadingTitleBody(rawTitle = '') {
+    let t = String(rawTitle || '').trim();
+    // Unwrap balanced outer bold around entire heading: "**Title**" -> "Title", "**Title:**" -> "Title:"
+    if (t.startsWith('**') && t.endsWith('**') && t.indexOf('**', 2) === t.length - 2) {
+        t = t.slice(2, -2).trim();
+    } else if (/^\*\*[^*]+\*\*:?$/.test(t)) {
+        t = t.replace(/^\*\*([^*]+)\*\*:?$/, '$1').trim();
+    } else {
+        // Fix stray trailing "**" left over from "**1. Title**" when "**1. " prefix was stripped
+        const boldMarkers = (t.match(/\*\*/g) || []).length;
+        if (boldMarkers % 2 === 1 && t.endsWith('**')) {
+            t = t.slice(0, -2).trim();
+        } else if (boldMarkers % 2 === 1 && /\*\*[:\s]*$/.test(t)) {
+            t = t.replace(/\*\*([:\s]*)$/, '$1').trim();
         }
     }
-    return lines.join('\n');
+    return t;
+}
+
+function isDividerLine(line = '') {
+    return /^(?:---+|\*\*\*+|===+|___+)$/.test(String(line || '').trim());
+}
+
+function normalizeTopLevelSectionNumbering(text) {
+    const rawLines = String(text || '').split('\n');
+    const lines = [...rawLines];
+    let inFence = false;
+
+    const nonFenceInfo = lines.map((line) => {
+        if (/^\s*```/.test(line)) {
+            inFence = !inFence;
+            return { inFence: true };
+        }
+        return { inFence };
+    });
+
+    // Helper: remove any standalone divider lines ("---") directly preceding a target header index
+    const stripPrecedingDividers = (idx) => {
+        for (let j = idx - 1; j >= 0; j--) {
+            if (nonFenceInfo[j].inFence) break;
+            const tr = lines[j].trim();
+            if (!tr) continue;
+            if (isDividerLine(tr)) {
+                lines[j] = '';
+                continue;
+            }
+            break;
+        }
+    };
+
+    // Identify all numbered Markdown headings ("### 1. Title", "## 2. **Title**", etc.)
+    const mdHeadingIndices = [];
+    for (let i = 0; i < lines.length; i++) {
+        if (nonFenceInfo[i].inFence) continue;
+        if (/^#{1,6}\s*(?:\*\*)?\d+\.\s+/.test(lines[i])) {
+            mdHeadingIndices.push(i);
+        }
+    }
+
+    // Identify unindented top-level numbered section candidates ("1. Title", "2. Title", "**1. Title**", "**1.** Title")
+    const topNumRx = /^(?:\*\*)?(\d+)\.(?:\*\*)?\s+(.+)$/;
+    const candidateTopIndices = [];
+    for (let i = 0; i < lines.length; i++) {
+        if (nonFenceInfo[i].inFence) continue;
+        if (/^#{1,6}\s+/.test(lines[i])) continue; // already a markdown heading
+        const m = lines[i].match(topNumRx);
+        if (!m) continue;
+        // Must be unindented and preceded by start-of-text, blank line, divider, or bullet/paragraph break
+        const prevNonBlankIdx = (() => {
+            for (let j = i - 1; j >= 0; j--) {
+                if (lines[j].trim()) return j;
+            }
+            return -1;
+        })();
+        const hasBlankOrDividerBefore = i === 0 || !lines[i - 1].trim() || isDividerLine(lines[i - 1]);
+        const prevIsNonListLine = prevNonBlankIdx !== -1 && !topNumRx.test(lines[prevNonBlankIdx]);
+        const looksLikeSectionTitle =
+            lines[i].includes('**') ||
+            Number(m[1]) === 1 ||
+            hasBlankOrDividerBefore ||
+            prevIsNonListLine;
+        if (looksLikeSectionTitle && (i === 0 || hasBlankOrDividerBefore || prevIsNonListLine)) {
+            candidateTopIndices.push(i);
+        }
+    }
+
+    // Check if candidate bare numbers are separated by paragraphs, bullets, blank lines, or "---" dividers
+    let hasInterruptedBareSections = false;
+    if (candidateTopIndices.length >= 2) {
+        for (let k = 1; k < candidateTopIndices.length; k++) {
+            const start = candidateTopIndices[k - 1] + 1;
+            const end = candidateTopIndices[k];
+            for (let j = start; j < end; j++) {
+                const tr = lines[j].trim();
+                if (!tr || isDividerLine(tr) || !topNumRx.test(lines[j])) {
+                    hasInterruptedBareSections = true;
+                    break;
+                }
+            }
+            if (hasInterruptedBareSections) break;
+        }
+        // Also true if any candidate repeats "1."
+        if (!hasInterruptedBareSections) {
+            const nums = candidateTopIndices.map(idx => Number(lines[idx].match(topNumRx)[1]));
+            if (nums.filter(n => n === 1).length >= 2) hasInterruptedBareSections = true;
+        }
+    }
+
+    // Mode 1: Response has >= 2 numbered Markdown headings ("### 1.", "### 2." or "### 1.", "### 1.")
+    // (or 1 Markdown heading plus interrupted bare numbered section headers)
+    if (mdHeadingIndices.length >= 2 || (mdHeadingIndices.length === 1 && hasInterruptedBareSections)) {
+        let headingCounter = 0;
+        const firstMdIdx = mdHeadingIndices[0];
+        const combinedHeaders = new Set(mdHeadingIndices);
+        // Only promote unindented top-level bare headers AFTER a divider or matching bold title style if mixed with 1 MD heading
+        if (mdHeadingIndices.length === 1 && hasInterruptedBareSections) {
+            for (const cIdx of candidateTopIndices) {
+                if (cIdx > firstMdIdx) {
+                    const prevLine = lines[cIdx - 1] ? lines[cIdx - 1].trim() : '';
+                    const isBoldOrAfterDivider = lines[cIdx].trim().startsWith('**') || isDividerLine(prevLine) ||
+                        (cIdx >= 2 && !prevLine && isDividerLine(lines[cIdx - 2] || ''));
+                    if (isBoldOrAfterDivider) combinedHeaders.add(cIdx);
+                }
+            }
+        }
+
+        const sortedHeaderIndices = Array.from(combinedHeaders).sort((a, b) => a - b);
+        for (const hIdx of sortedHeaderIndices) {
+            stripPrecedingDividers(hIdx);
+            const mdM = lines[hIdx].match(/^#{1,6}\s*(?:\*\*)?\d+\.(?:\*\*)?\s+(.+)$/);
+            const bareM = !mdM ? lines[hIdx].match(topNumRx) : null;
+            const rawBody = mdM ? mdM[1] : (bareM ? bareM[2] : lines[hIdx]);
+            headingCounter += 1;
+            lines[hIdx] = `### ${headingCounter}. ${cleanHeadingTitleBody(rawBody)}`;
+        }
+
+        // Inside each Markdown heading section, prevent Discord from resetting interrupted sub-lists ("1. Item\n - detail\n\n2. Item") back to "1."
+        let sectionItemCounter = 0;
+        for (let i = 0; i < lines.length; i++) {
+            if (nonFenceInfo[i].inFence) continue;
+            if (combinedHeaders.has(i)) {
+                sectionItemCounter = 0;
+                continue;
+            }
+            const subM = lines[i].match(/^(\d+)\.\s+(.+)$/);
+            if (subM) {
+                // Check whether another bare numbered item in this section is interrupted by a blank line or bullet
+                let nextItemHasBreak = false;
+                let prevItemHadBreak = false;
+                for (let j = i - 1; j >= 0 && !combinedHeaders.has(j); j--) {
+                    if (/^\d+\.\s+/.test(lines[j])) break;
+                    if (!lines[j].trim() || /^\s*[-*•]/.test(lines[j])) prevItemHadBreak = true;
+                }
+                for (let j = i + 1; j < lines.length && !combinedHeaders.has(j); j++) {
+                    if (/^\d+\.\s+/.test(lines[j])) break;
+                    if (!lines[j].trim() || /^\s*[-*•]/.test(lines[j])) nextItemHasBreak = true;
+                }
+                if (prevItemHadBreak || nextItemHasBreak) {
+                    sectionItemCounter += 1;
+                    lines[i] = `**${sectionItemCounter}.** ${subM[2].trim()}`;
+                }
+            }
+        }
+    } else if (hasInterruptedBareSections) {
+        // Mode 2: Convert ALL separated top-level "1. ...", "2. ...", "1. ...", "**1. ...**" into sequential "### 1.", "### 2.", "### 3."
+        let secNum = 0;
+        for (const cIdx of candidateTopIndices) {
+            stripPrecedingDividers(cIdx);
+            const m = lines[cIdx].match(topNumRx);
+            if (!m) continue;
+            secNum += 1;
+            lines[cIdx] = `### ${secNum}. ${cleanHeadingTitleBody(m[2])}`;
+        }
+    }
+
+    // Collapse excessive blank lines (>2) created when stripping dividers above headers
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function extractVerifiedCitations(rawReply, candidateSources = []) {
@@ -12746,9 +12836,13 @@ async function askTornAI(message, history = [], userAccountData = null, invokerN
     const crimeSlugRequested = detectPersonalCrimeQuery(message);
     const shouldPrefetchCrime = crimeSlugRequested !== null && Boolean(userTornKey);
     const needsLookup = fridayWikiForumRag.needsWikiOrForumLookup(message);
+    const yataTriggered = yataForeignStock.shouldTriggerYataForeignStock(message);
+    if (!yataTriggered) {
+        console.log(`[YATA Foreign Stock] Trigger=NO (query did not match travel/stock keywords)`);
+    }
 
-    // Stage 1: Fast parallel pre-grounding (vector similarity RAG + personal Crimes 2.0 telemetry when relevant)
-    const [ragEvidence, crimeAnalyticsPrefetch] = await Promise.all([
+    // Stage 1: Fast parallel pre-grounding (vector similarity RAG + live YATA foreign stock + personal Crimes 2.0 telemetry)
+    const [ragEvidence, yataEvidence, crimeAnalyticsPrefetch] = await Promise.all([
         needsLookup
             ? fridayWikiForumRag.gatherTornWikiAndForumEvidence(message, primaryKey, allGemKeys).catch(() => ({
                 contextBlock: '',
@@ -12758,14 +12852,29 @@ async function askTornAI(message, history = [], userAccountData = null, invokerN
                 usedWikiOrForum: false
             }))
             : Promise.resolve({ contextBlock: '', sources: [], candidateChunks: [], emptyContext: false, usedWikiOrForum: false }),
+        yataTriggered
+            ? yataForeignStock.buildYataPromptContext(message).catch((err) => ({
+                triggered: true,
+                ok: false,
+                error: err.message,
+                contextBlock: `═══ LIVE_YATA_FOREIGN_STOCK (FETCH ERROR) ═══\nYATA failed: ${err.message}\n`,
+                countryCount: 0,
+                itemsInjected: 0
+            }))
+            : Promise.resolve({ triggered: false, ok: false, contextBlock: '', countryCount: 0, itemsInjected: 0 }),
         shouldPrefetchCrime
             ? toolExecutor.executeTool('get_user_crime_and_level_analytics', crimeSlugRequested ? { crimeName: crimeSlugRequested } : {}).catch(() => null)
             : Promise.resolve(null)
     ]);
 
     const hasRagChunks = Array.isArray(ragEvidence.sources) && ragEvidence.sources.length > 0;
-    const isRagEmptyForMechanics = needsLookup && !hasRagChunks;
+    const isRagEmptyForMechanics = needsLookup && !hasRagChunks && !yataEvidence.ok;
     const tornIntel = tornKnowledge.buildTornKnowledgeContext(message, userAccountData, invokerName, { ragEmpty: isRagEmptyForMechanics });
+    const travelCapInfo = userKeys.computeTravelCapacityTelemetry(userAccountData, tornKnowledge.liveFactionPerks);
+    const showTravelCapacityBlock = Boolean(userAccountData || yataTriggered || /\b(?:travel|fly|flying|flight|capacity|suitcase|full\s+load|cash\s+to\s+bring|abroad)\b/i.test(message));
+    const travelCapacityContext = showTravelCapacityBlock
+        ? `═══ ${travelCapInfo.summaryLine} ═══\n\n`
+        : '';
 
     const crimeTelemetryBlock = crimeAnalyticsPrefetch && Array.isArray(crimeAnalyticsPrefetch.crimeReports) && crimeAnalyticsPrefetch.crimeReports.length > 0
         ? `═══ LIVE USER CRIMES 2.0 TELEMETRY (COMPUTED FROM TORN API v2) ═══\nPlayer: ${crimeAnalyticsPrefetch.player} | Key: ${crimeAnalyticsPrefetch.keyAccessType}\n${JSON.stringify(crimeAnalyticsPrefetch.crimeReports)}\nCRITICAL: Answer directly with the player's live currentSkill, lifetimeAttempts, nextSkillLevel, estAttemptsToNextLevel, estNerveToNextLevel, estHoursToNextLevel, and targetSkill projections above.\n══════════════════════════════════════════════════════════════════\n\n`
@@ -12825,8 +12934,8 @@ async function askTornAI(message, history = [], userAccountData = null, invokerN
         throw new Error("Neither Gemini nor OpenRouter API key is configured. Please paste a key in the dashboard or chat.");
     }
 
-    const hasLiveTelemetry = Boolean(userAccountData || (crimeAnalyticsPrefetch && Array.isArray(crimeAnalyticsPrefetch.crimeReports) && crimeAnalyticsPrefetch.crimeReports.length > 0));
-    const needsLiveEntityApi = /\b(?:war|ranked\s*war|enemy|roster|faction\s*\d+|player\s*\d+|oc\s*available|armory|market\s*price|points\s*market|travel\s*profit|best\s+fly)\b|\[\d{4,9}\]/i.test(message);
+    const hasLiveTelemetry = Boolean(userAccountData || yataEvidence?.ok || (crimeAnalyticsPrefetch && Array.isArray(crimeAnalyticsPrefetch.crimeReports) && crimeAnalyticsPrefetch.crimeReports.length > 0));
+    const needsLiveEntityApi = Boolean(yataTriggered) || /\b(?:war|ranked\s*war|enemy|roster|faction\s*\d+|player\s*\d+|oc\s*available|armory|market\s*price|points\s*market|travel\s*profit|best\s+fly)\b|\[\d{4,9}\]/i.test(message);
     const enforceEmptyContextFallback = isRagEmptyForMechanics && !hasLiveTelemetry && !needsLiveEntityApi;
 
     let result = { success: false };
@@ -12847,15 +12956,18 @@ async function askTornAI(message, history = [], userAccountData = null, invokerN
             : getFridayTornSystemPrompt();
 
         const citationNote = hasRagChunks
-            ? `\n[CITATION & PARTIAL-CONTEXT RULE: Only state specific numbers/mechanics EXPLICITLY written inside chunks [1]..[N] or live Torn API tool results above. For any sub-question or mechanic NOT verified in [1]..[N] or tool results, explicitly say "I cannot verify [specific mechanic] in my current sources" rather than guessing from memory. End your response on a new final line with [[CITED: 1, 2]] listing ONLY chunk numbers actually used, or [[CITED: NONE]].]`
+            ? `\n[CITATION & PARTIAL-CONTEXT RULE: Only state specific numbers/mechanics EXPLICITLY written inside chunks [1]..[N], LIVE_YATA_FOREIGN_STOCK, TRAVEL_CAPACITY, or live Torn API tool results above. For any sub-question or mechanic NOT verified in those sources, explicitly say "I cannot verify [specific mechanic] in my current sources" rather than guessing from memory. End your response on a new final line with [[CITED: 1, 2]] listing ONLY chunk numbers actually used, or [[CITED: NONE]].]`
             : (enforceEmptyContextFallback ? `\n[EMPTY CONTEXT: ${EMPTY_RAG_FALLBACK_INSTRUCTION}]` : '');
+        const yataReminder = yataEvidence?.ok
+            ? `\n[LIVE YATA & TRAVEL MATH RULE: LIVE_YATA_FOREIGN_STOCK and TRAVEL_CAPACITY are injected directly above. Answer using ONLY exact item quantities, unit costs, 0-stock items, and snapshot ages ("updated Xm ago via YATA") from LIVE_YATA_FOREIGN_STOCK, multiply ${travelCapInfo.totalCapacity} × YATA unit cost for cash-to-bring, say "Large Suitcase" (never "Large Briefcase"), and format multi-part sections as "### 1.", "### 2.", "### 3." with NO "---" dividers.]`
+            : '';
         const sourcingReminder = enforceEmptyContextFallback
             ? citationNote
-            : `\n[AUTONOMOUS TOOL DIRECTIVE: Call tools first when live Torn API data (player, faction, war, market, crimes) is needed and not already supplied above. Never invent unverified mechanics or attach unrelated sources.]${citationNote}`;
+            : `\n[AUTONOMOUS TOOL DIRECTIVE: Call tools first when live Torn API data (player, faction, war, market, crimes) is needed and not already supplied above. Never invent unverified mechanics or attach unrelated sources.]${yataReminder}${citationNote}`;
 
         contents.push({
             role: 'user',
-            parts: [{ text: `${accountContext}${crimeTelemetryBlock}${tornIntel}${ragEvidence.contextBlock}\nUser Question: ${message.trim()}${sourcingReminder}` }]
+            parts: [{ text: `${accountContext}${travelCapacityContext}${crimeTelemetryBlock}${yataEvidence?.contextBlock || ''}${tornIntel}${ragEvidence.contextBlock}\nUser Question: ${message.trim()}${sourcingReminder}` }]
         });
 
         if (enforceEmptyContextFallback) {
@@ -12890,7 +13002,7 @@ async function askTornAI(message, history = [], userAccountData = null, invokerN
             : getFridayTornSystemPrompt();
         const userPrompt = enforceEmptyContextFallback
             ? `${accountContext}${crimeTelemetryBlock}\nUser Question: ${message.trim()}\n[${EMPTY_RAG_FALLBACK_INSTRUCTION}]`
-            : `${accountContext}${crimeTelemetryBlock}${tornIntel}${ragEvidence.contextBlock}\nUser Question: ${message.trim()}`;
+            : `${accountContext}${travelCapacityContext}${crimeTelemetryBlock}${yataEvidence?.contextBlock || ''}${tornIntel}${ragEvidence.contextBlock}\nUser Question: ${message.trim()}`;
         const orResult = await callOpenRouterFallback(orSys, userPrompt, history);
         if (orResult.success && orResult.text) {
             const cited = extractVerifiedCitations(orResult.text, candidateSources);
@@ -13001,20 +13113,42 @@ async function generateChatResponse(convoLines = [], hint = "", invokerName = ""
     const crimeSlugRequested = detectPersonalCrimeQuery(cleanSpeech);
     const shouldPrefetchCrime = crimeSlugRequested !== null && Boolean(userTornKey);
     const shouldRunRag = fridayWikiForumRag.needsWikiOrForumLookup(cleanSpeech);
+    const yataTriggered = yataForeignStock.shouldTriggerYataForeignStock(cleanSpeech);
+    if (!yataTriggered && cleanSpeech.length > 6) {
+        console.log(`[YATA Foreign Stock] Trigger=NO (chat query did not match travel/stock keywords)`);
+    }
 
-    const [ragEvidence, crimeAnalyticsPrefetch] = await Promise.all([
+    const [ragEvidence, yataEvidence, crimeAnalyticsPrefetch] = await Promise.all([
         shouldRunRag
             ? fridayWikiForumRag.gatherTornWikiAndForumEvidence(cleanSpeech, primaryTornKey, allGemKeys).catch(() => null)
             : Promise.resolve(null),
+        yataTriggered
+            ? yataForeignStock.buildYataPromptContext(cleanSpeech).catch((err) => ({
+                triggered: true,
+                ok: false,
+                error: err.message,
+                contextBlock: `═══ LIVE_YATA_FOREIGN_STOCK (FETCH ERROR) ═══\nYATA failed: ${err.message}\n`
+            }))
+            : Promise.resolve({ triggered: false, ok: false, contextBlock: '' }),
         shouldPrefetchCrime
             ? chatToolExecutor.executeTool('get_user_crime_and_level_analytics', crimeSlugRequested ? { crimeName: crimeSlugRequested } : {}).catch(() => null)
             : Promise.resolve(null)
     ]);
 
     const ragUsed = Boolean(ragEvidence && ragEvidence.contextBlock);
-    const isRagEmptyForMechanics = shouldRunRag && !ragUsed;
+    const isRagEmptyForMechanics = shouldRunRag && !ragUsed && !yataEvidence?.ok;
     const tornIntel = tornKnowledge.buildTornKnowledgeContext(cleanSpeech, userAccountData, invokerName, { ragEmpty: isRagEmptyForMechanics });
     convoPrompt += tornIntel;
+
+    const chatTravelCapInfo = userKeys.computeTravelCapacityTelemetry(userAccountData, tornKnowledge.liveFactionPerks);
+    const showChatTravelCap = Boolean(userAccountData || yataTriggered || /\b(?:travel|fly|flying|flight|capacity|suitcase|full\s+load|cash\s+to\s+bring|abroad)\b/i.test(cleanSpeech));
+    if (showChatTravelCap) {
+        convoPrompt += `═══ ${chatTravelCapInfo.summaryLine} ═══\n\n`;
+    }
+
+    if (yataEvidence && yataEvidence.contextBlock) {
+        convoPrompt += yataEvidence.contextBlock;
+    }
 
     if (ragUsed) {
         convoPrompt += ragEvidence.contextBlock;
@@ -13102,19 +13236,23 @@ async function generateChatResponse(convoLines = [], hint = "", invokerName = ""
     }
 
     const hasPreFetchedCrime = Boolean(crimeAnalyticsPrefetch && Array.isArray(crimeAnalyticsPrefetch.crimeReports) && crimeAnalyticsPrefetch.crimeReports.length > 0);
-    const hasChatTelemetry = Boolean(userAccountData || hasPreFetchedCrime);
-    const chatNeedsLiveEntity = /\b(?:war|ranked\s*war|enemy|roster|faction\s*\d+|player\s*\d+|oc\s*available|armory|market\s*price|points\s*market|travel\s*profit|best\s+fly)\b|\[\d{4,9}\]/i.test(cleanSpeech);
+    const hasChatTelemetry = Boolean(userAccountData || yataEvidence?.ok || hasPreFetchedCrime);
+    const chatNeedsLiveEntity = Boolean(yataTriggered) || /\b(?:war|ranked\s*war|enemy|roster|faction\s*\d+|player\s*\d+|oc\s*available|armory|market\s*price|points\s*market|travel\s*profit|best\s+fly)\b|\[\d{4,9}\]/i.test(cleanSpeech);
     const chatEmptyContextFallback = isRagEmptyForMechanics && !hasChatTelemetry && !chatNeedsLiveEntity && !replyContext;
 
     convoPrompt += hasPreFetchedCrime
         ? "\nRespond concisely and supportively in 2-4 crisp sentences using the member's verified LIVE USER CRIMES 2.0 TELEMETRY above — state their exact current CS, attempts, and concrete estimated attempts & nerve to reach their next skill level (and optionally CS 100):"
         : (chatEmptyContextFallback
             ? `\n${EMPTY_RAG_FALLBACK_INSTRUCTION}`
-            : (ragUsed
-                ? `\nRespond clearly using ONLY facts explicitly present in chunks [1]..[N] or live telemetry above. For any sub-part NOT confirmed in retrieved chunks, explicitly say "I cannot verify [missing part] in my current sources" instead of guessing. End with [[CITED: 1, ...]] or [[CITED: NONE]]:`
-                : "\nNow respond naturally in 1-3 sentences to the latest message. Resolve follow-up references ('who is that?', 'which one?') using the recent messages above and your freeroam tools — NEVER repeat or paraphrase what you already said in the previous message, and NEVER dodge with vague 'everyone is great' answers. If greeting/casual chat, keep it warm and brief:"));
+            : (yataEvidence?.ok
+                ? `\nUse LIVE_YATA_FOREIGN_STOCK and TRAVEL_CAPACITY above to answer EVERY sub-question accurately. Always state each item's exact quantity, shop price, snapshot age ("updated Xm ago via YATA"), any 0-stock plushies/flowers/Xanax, note that YATA data is crowdsourced (15-min clock ticks :00/:15/:30/:45), calculate exact cash-to-bring = ${chatTravelCapInfo.totalCapacity} × YATA unit cost, say "Large Suitcase" (never "Large Briefcase"), and format sections as "### 1.", "### 2.", "### 3." with NO "---" dividers.${ragUsed ? ' End with [[CITED: 1, ...]] or [[CITED: NONE]].' : ''}`
+                : (ragUsed
+                    ? `\nRespond clearly using ONLY facts explicitly present in chunks [1]..[N] or live telemetry above. For any sub-part NOT confirmed in retrieved chunks, explicitly say "I cannot verify [missing part] in my current sources" instead of guessing. End with [[CITED: 1, ...]] or [[CITED: NONE]]:`
+                    : "\nNow respond naturally in 1-3 sentences to the latest message. Resolve follow-up references ('who is that?', 'which one?') using the recent messages above and your freeroam tools — NEVER repeat or paraphrase what you already said in the previous message, and NEVER dodge with vague 'everyone is great' answers. If greeting/casual chat, keep it warm and brief:")));
 
-    const cleanReplyOutput = (raw) => extractVerifiedCitations(raw, ragUsed ? (ragEvidence?.sources || []) : []).reply;
+    const cleanReplyOutput = (raw) => normalizeTopLevelSectionNumbering(
+        extractVerifiedCitations(raw, ragUsed ? (ragEvidence?.sources || []) : []).reply
+    );
     const responderSysPrompt = chatEmptyContextFallback
         ? `${getFridayResponderSystemPrompt()}\n\nEMPTY-CONTEXT SYSTEM MANDATE:\n${EMPTY_RAG_FALLBACK_INSTRUCTION}`
         : getFridayResponderSystemPrompt();
@@ -15334,11 +15472,11 @@ function triggerYataBackgroundFetch() {
                 try {
                     const data = await fetchJsonWithHardTimeout(ep.url, {
                         headers: {
-                            'User-Agent': 'FactionOS-TravelDesk/2.2',
+                            'User-Agent': 'FactionOS-TravelDesk/2.2 (+https://faction-os.duckdns.org)',
                             'Accept': 'application/json, text/plain, */*',
                             'Cache-Control': 'no-cache'
                         }
-                    }, 4500);
+                    }, 7000);
                     if (data && data.stocks) {
                         cachedYataStocks = data;
                         lastYataFetchTime = Date.now();
@@ -28582,7 +28720,7 @@ function setupSlashBotEvents(bot, token) {
     }
 
     function splitDiscordChunks(text, maxLen = 1950) {
-        const clean = String(text || '').trim();
+        const clean = normalizeTopLevelSectionNumbering(String(text || '').trim());
         if (!clean) return [];
         if (clean.length <= maxLen) return [clean];
         const chunks = [];
@@ -28774,14 +28912,15 @@ function setupSlashBotEvents(bot, token) {
 
             const accountIntent = userKeys.detectUserAccountIntent(userSpeech);
             const tornGameplayIntent = tornKnowledge.detectTornGameplayIntent(userSpeech);
-            const isAccountInquiry = Boolean(accountIntent || /\b(?:my|i|me|mine|stats?|merits?|energy|nerve|happy|cooldowns?|battlestats?|workstats?|vault|money|cash|refills?|crimes?|xanax|overdoses?|education|job)\b/i.test(userSpeech));
+            const yataIntent = yataForeignStock.shouldTriggerYataForeignStock(userSpeech);
+            const isAccountInquiry = Boolean(accountIntent || /\b(?:my|i|me|mine|stats?|merits?|energy|nerve|happy|cooldowns?|battlestats?|workstats?|vault|money|cash|refills?|crimes?|xanax|overdoses?|education|job|capacity|suitcases?|travel(?:ing)?|fly(?:ing)?)\b/i.test(userSpeech));
 
             let userAccountData = null;
 
-            if (resolved && (isAccountInquiry || tornGameplayIntent)) {
+            if (resolved && (isAccountInquiry || tornGameplayIntent || yataIntent)) {
                 // User HAS an API key or is the owner! Fetch real-time live stats!
                 userAccountData = await userKeys.fetchUserLiveStats(resolved.key, userSpeech);
-            } else if (!resolved && accountIntent && !tornGameplayIntent) {
+            } else if (!resolved && accountIntent && !tornGameplayIntent && !yataIntent) {
                 // User asked an account-specific stat (e.g. energy/bars/merits) but has no linked key
                 const linkEmbed = UI.warning(
                     '🔑 Torn Limited API Key Required',
@@ -31632,9 +31771,11 @@ function setupSlashBotEvents(bot, token) {
                 const invokerName = interaction.member?.displayName || interaction.user?.username || 'Member';
                 const resolved = userKeys.resolveUserApiKey(interaction.user.id, invokerName, interaction.user.username);
                 const accountIntent = userKeys.detectUserAccountIntent(question);
-                const isAccountInquiry = Boolean(accountIntent || /\b(?:my|i|me|mine|stats?|merits?|energy|nerve|happy|cooldowns?|battlestats?|workstats?|vault|money|cash|refills?|crimes?|xanax|overdoses?|education|job)\b/i.test(question));
+                const tornGameplayIntent = tornKnowledge.detectTornGameplayIntent(question);
+                const yataIntent = yataForeignStock.shouldTriggerYataForeignStock(question);
+                const isAccountInquiry = Boolean(accountIntent || /\b(?:my|i|me|mine|stats?|merits?|energy|nerve|happy|cooldowns?|battlestats?|workstats?|vault|money|cash|refills?|crimes?|xanax|overdoses?|education|job|capacity|suitcases?)\b/i.test(question));
 
-                if (!resolved && isAccountInquiry) {
+                if (!resolved && accountIntent && !tornGameplayIntent && !yataIntent) {
                     const linkEmbed = UI.warning(
                         '🔑 Torn Limited API Key Required',
                         `Hey **${invokerName}**, to check your live personal merits, battle stats, energy, nerve, cooldowns, or account stats, I need your Torn **Limited Access API Key**.\n\n` +
@@ -31649,11 +31790,12 @@ function setupSlashBotEvents(bot, token) {
                 }
 
                 let userAccountData = null;
-                if (resolved && isAccountInquiry) {
+                if (resolved && (isAccountInquiry || tornGameplayIntent || yataIntent)) {
                     userAccountData = await userKeys.fetchUserLiveStats(resolved.key, question);
                 }
 
-                const { reply, sources } = await askTornAI(question, [], userAccountData, invokerName, resolved?.key || "");
+                const { reply: rawAskReply, sources } = await askTornAI(question, [], userAccountData, invokerName, resolved?.key || "");
+                const reply = normalizeTopLevelSectionNumbering(rawAskReply);
 
                 // Ensure reply fits within Discord embed description limit (4096 chars)
                 const desc = reply.length > 4000 ? reply.slice(0, 3990) + "\n\n*(response truncated)*" : reply;
@@ -31747,7 +31889,8 @@ function setupSlashBotEvents(bot, token) {
 
                 const resolved = userKeys.resolveUserApiKey(interaction.user.id, invokerName, interaction.user.username);
                 const accountIntent = userKeys.detectUserAccountIntent(hint);
-                const isAccountInquiry = Boolean(accountIntent || /\b(?:my|i|me|mine|stats?|merits?|energy|nerve|happy|cooldowns?|battlestats?|workstats?|vault|money|cash|refills?|crimes?|xanax|overdoses?|education|job)\b/i.test(hint));
+                const yataIntent = yataForeignStock.shouldTriggerYataForeignStock(hint);
+                const isAccountInquiry = Boolean(accountIntent || yataIntent || /\b(?:my|i|me|mine|stats?|merits?|energy|nerve|happy|cooldowns?|battlestats?|workstats?|vault|money|cash|refills?|crimes?|xanax|overdoses?|education|job|capacity|suitcases?)\b/i.test(hint));
 
                 let userAccountData = null;
                 if (resolved && isAccountInquiry) {
@@ -31755,7 +31898,7 @@ function setupSlashBotEvents(bot, token) {
                 }
 
                 const aiReply = await generateChatResponse(convoLines, hint, invokerName, null, userAccountData, accountIntent, hint, resolved?.key || "");
-                const safeReply = (aiReply || "").trim() || `Hey **${invokerName}**! I've joined the chat. What's on your mind?`;
+                const safeReply = normalizeTopLevelSectionNumbering((aiReply || "").trim()) || `Hey **${invokerName}**! I've joined the chat. What's on your mind?`;
 
                 return await interaction.editReply({
                     content: safeReply

@@ -376,9 +376,9 @@ DYNAMIC TRAVEL CAPACITY:
   • **Black Market shops** buy back their stocked items at **100% (1:1)** of the current foreign shop price.
   • **Standard foreign shops** (General Stores / Arms Dealers) buy back their stocked items at **75%** of the item's base shop price.
   • Selling items back increases that shop's stock and is capped at **100 sales of a particular item per trip**.
-- Foreign Restock Timers & Official Torn API Boundary:
-  • Foreign shops hold finite global inventory that players deplete on arrival and that restocks periodically via server-side restock intervals.
-  • **OFFICIAL TORN API LIMITATION:** The official Torn API does **NOT** provide any endpoint for live foreign shop stock counts or exact foreign restock countdown timers. Live stock tables and restock predictions in **YATA**, **Prometheus**, **Torn PDA**, and FactionOS rely exclusively on **crowdsourced snapshots** submitted by players currently visiting those destinations.`
+- Foreign Restock Timers & Live YATA Foreign Stock Integration:
+  • Foreign shops hold finite global inventory that players deplete on arrival and that restocks periodically at 15-minute clock intervals (:00, :15, :30, :45), though Torn itself never guarantees exact per-item refill timing.
+  • **TORN API VS LIVE YATA FEED:** The official Torn API does **NOT** expose foreign shop stock counts directly, so FactionOS / F.R.I.D.A.Y. pulls **live crowdsourced foreign shop snapshots directly from YATA** (https://yata.yt/api/v1/travel/export/) into LIVE_YATA_FOREIGN_STOCK. Whenever LIVE_YATA_FOREIGN_STOCK is present in context, use those live YATA counts, prices, 0-stock statuses, and snapshot ages (Xm ago) directly while noting YATA data is crowdsourced.`
             }
         ]
     },

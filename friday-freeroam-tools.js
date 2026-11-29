@@ -15,6 +15,7 @@
  */
 
 const fridayWikiForumRag = require('./friday-wiki-forum-rag');
+const yataForeignStock = require('./yata-foreign-stock');
 
 const FUNCTION_DECLARATIONS = [
     {
@@ -690,17 +691,47 @@ function createFreeroamToolExecutor(deps) {
                         }
                     }
                 }
-                if (args.includeTravelTop !== false && typeof getCachedTravelItems === 'function') {
-                    const travelData = await getCachedTravelItems().catch(() => null);
+                if (args.includeTravelTop !== false) {
+                    const [travelData, yataLive] = await Promise.all([
+                        typeof getCachedTravelItems === 'function' ? getCachedTravelItems().catch(() => null) : Promise.resolve(null),
+                        yataForeignStock.fetchYataForeignStock({ query: args.itemQuery || '' }).catch(() => null)
+                    ]);
+                    if (yataLive && yataLive.ok && Array.isArray(yataLive.allItems)) {
+                        const pf = yataLive.allItems.filter(it => it.category === 'plushie' || it.category === 'flower');
+                        out.yataSnapshot = {
+                            source: yataForeignStock.YATA_EXPORT_URL,
+                            note: 'Crowdsourced live foreign shop inventory from YATA (Torn official API lacks live foreign stock endpoints). Restocks follow 15-minute clock ticks (:00/:15/:30/:45).',
+                            countryCount: yataLive.countryCount,
+                            cacheAgeSeconds: yataLive.cacheAgeSeconds,
+                            inStockOver200PlushiesAndFlowers: pf
+                                .filter(it => it.quantity >= 200)
+                                .sort((a, b) => b.quantity - a.quantity || a.cost - b.cost)
+                                .map(it => ({
+                                    name: it.name,
+                                    country: it.country,
+                                    quantity: it.quantity,
+                                    cost: it.cost,
+                                    ageMinutes: it.ageMinutes
+                                })),
+                            soldOutMajorItems: yataLive.allItems
+                                .filter(it => it.quantity === 0 && (it.category === 'plushie' || it.category === 'flower' || it.category === 'xanax'))
+                                .map(it => ({
+                                    name: it.name,
+                                    country: it.country,
+                                    quantity: 0,
+                                    cost: it.cost,
+                                    ageMinutes: it.ageMinutes
+                                }))
+                        };
+                    }
                     if (travelData && Array.isArray(travelData.items)) {
                         if (travelData.pointMarketPrice) out.pointMarketPrice = travelData.pointMarketPrice;
                         if (travelData.bctMarketPrice) out.bctMarketPrice = travelData.bctMarketPrice;
                         out.dataSource = travelData.dataSource || 'yata+prom';
-                        out.apiBoundaryNote = 'IMPORTANT: The official Torn API does NOT provide live foreign shop stock counts or exact foreign restock countdown timers. Stock figures here come from crowdsourced trackers (YATA / Prometheus / Torn PDA) and may change before landing.';
                         out.topTravelRuns = travelData.items
                             .filter(it => Number(it.stock || 0) > 0 && Number(it.profitPerHr || 0) > 0 && it.liquidityTier !== 'trap')
                             .sort((a, b) => Number(b.profitPerHr || 0) - Number(a.profitPerHr || 0))
-                            .slice(0, 8)
+                            .slice(0, 12)
                             .map(it => ({
                                 name: it.name,
                                 category: it.category,
@@ -710,7 +741,7 @@ function createFreeroamToolExecutor(deps) {
                                 buyCost: it.cost,
                                 marketSell: it.marketPrice,
                                 profitPerItem: it.profit,
-                                profitPerHourAt29Cap: Math.round(Number(it.profitPerHr || 0)),
+                                profitPerHourAtCap: Math.round(Number(it.profitPerHr || 0)),
                                 roundTripMinsAirstrip: it.roundTrip
                             }));
                     }
