@@ -12112,13 +12112,13 @@ function normalizeTopLevelSectionNumbering(text) {
         // Case B: Standalone unindented bold numbered header ("1. **Title**" with no trailing paragraph on the same line)
         const boldNumMatch = line.match(/^(\d+)\.\s+\*\*([^*\n]{3,90})\*\*:?\s*$/);
         if (boldNumMatch && (topSectionCounter > 0 || sawBreakOrSubcontentSinceHeader || Number(boldNumMatch[1]) === 1)) {
-            if (topSectionCounter === 0 && Number(boldNumMatch[1]) === 1) {
+            if (topSectionCounter === 0 && firstSectionCandidateIdx === -1 && Number(boldNumMatch[1]) === 1) {
                 firstSectionCandidateIdx = i;
                 sawBreakOrSubcontentSinceHeader = false;
                 continue;
             }
             if (firstSectionCandidateIdx !== -1) {
-                const prevM = lines[firstSectionCandidateIdx].match(/^(?:1\.\s+(.+))$/);
+                const prevM = lines[firstSectionCandidateIdx].match(/^1\.\s+(.+)$/);
                 if (prevM) {
                     topSectionCounter = 1;
                     lines[firstSectionCandidateIdx] = `### 1. ${prevM[1].trim()}`;
