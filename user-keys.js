@@ -896,10 +896,11 @@ async function fetchUserLiveStats(apiKey, userQuery = "") {
     if (!apiKey) return null;
 
     const queryLower = (userQuery || "").toLowerCase();
+    const needsTravelDetails = /\b(?:yata|stocks?|restocks?|fly|flying|flights?|travel(?:ing|ling)?|abroad|overseas|shelf|capacity|suitcase|bag|full\s+load|plushies?|flowers?|xanax|peony|opium|profit|mexico|cayman|canada|hawaii|united\s+kingdom|\buk\b|argentina|switzerland|japan|china|\buae\b|dubai|south\s+africa)\b/i.test(queryLower);
     const needsPersonalStats = /\b(?:personal\s*stats?|xanax|drugs?|overdose|od\b|attack|defend|revive|bount|jail|dump|travel\s*count)\b/i.test(queryLower);
     const needsCrimes = /\b(?:crimes?|criminal\s*record|offences?)\b/i.test(queryLower);
-    const needsInventory = /\b(?:inventory|weapons?|armou?r|items?|gear)\b/i.test(queryLower);
-    const needsProperties = /\b(?:properties|property|private\s*island|pi\b)\b/i.test(queryLower);
+    const needsInventory = /\b(?:inventory|weapons?|armou?r|items?|gear|suitcase)\b/i.test(queryLower);
+    const needsProperties = needsTravelDetails || /\b(?:properties|property|private\s*island|pi\b|airstrip|pilot)\b/i.test(queryLower);
     const needsAttacks = /\b(?:who\s*attacked|recent\s*attacks?|last\s*fight)\b/i.test(queryLower);
 
     let selections = 'profile,bars,cooldowns,travel,merits,perks,battlestats,workstats,money,refills,education';
@@ -909,7 +910,7 @@ async function fetchUserLiveStats(apiKey, userQuery = "") {
     if (needsProperties) selections += ',properties';
     if (needsAttacks) selections += ',attacks';
 
-    const cacheKey = crypto.createHash('sha256').update(`${apiKey}_${selections}`).digest('hex');
+    const cacheKey = crypto.createHash('sha256').update(`${apiKey}_${selections}_${needsTravelDetails ? 'v2ti' : 'std'}`).digest('hex');
     const now = Date.now();
     if (userStatsCache.has(cacheKey)) {
         const cached = userStatsCache.get(cacheKey);
@@ -920,8 +921,17 @@ async function fetchUserLiveStats(apiKey, userQuery = "") {
 
     try {
         const url = `${TORN_BASE}/user/?selections=${selections}&key=${apiKey}`;
-        const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        const v2TravelInvUrl = `${TORN_BASE}/v2/user/travelinventory?key=${apiKey}`;
+        const [res, travelInvRes] = await Promise.all([
+            fetch(url, { signal: AbortSignal.timeout(8000) }),
+            needsTravelDetails
+                ? fetch(v2TravelInvUrl, { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null)
+                : Promise.resolve(null)
+        ]);
         const raw = await res.json();
+        const travelInventory = (travelInvRes && !travelInvRes.error && travelInvRes.travelinventory)
+            ? travelInvRes.travelinventory
+            : null;
 
         if (raw.error || !raw.player_id) {
             if (raw.error?.code === 16 || raw.error?.code === 7) {
@@ -1074,6 +1084,7 @@ async function fetchUserLiveStats(apiKey, userQuery = "") {
             personalstats: raw.personalstats || null,
             crimes: raw.criminalrecord || null,
             inventory: raw.inventory || null,
+            travelInventory: travelInventory || null,
             properties: raw.properties || null,
             attacks: raw.attacks || null
         };
@@ -1399,6 +1410,7 @@ function getAllConnectedMembers() {
 function computeTravelCapacityTelemetry(userAccountData = null, factionPerks = {}) {
     const fallbackFactionBonus = Math.max(0, Number(factionPerks?.travelCapacityBonus || 0) || 0);
     const perks = userAccountData && userAccountData.perks ? userAccountData.perks : null;
+    const v2Cap = userAccountData?.travelInventory?.capacity || null;
     const hasPersonalPerks = Boolean(
         perks &&
         (
@@ -1409,7 +1421,7 @@ function computeTravelCapacityTelemetry(userAccountData = null, factionPerks = {
         )
     );
 
-    if (!hasPersonalPerks) {
+    if (!userAccountData || (!hasPersonalPerks && typeof v2Cap?.base !== 'number')) {
         const assumedBase = 15;
         const assumedSuitcase = 3;
         const totalAssumed = assumedBase + assumedSuitcase + fallbackFactionBonus;
@@ -1417,9 +1429,11 @@ function computeTravelCapacityTelemetry(userAccountData = null, factionPerks = {
         const facName = factionPerks?.factionName || 'Faction';
         return {
             verifiedPersonal: false,
+            flightTier: 'Airstrip',
             baseCapacity: assumedBase,
-            baseLabel: 'Assumed PI Airstrip (15)',
+            baseLabel: 'Assumed PI Airstrip (15 base)',
             suitcaseBonus: assumedSuitcase,
+            suitcaseVerified: false,
             suitcaseLabel: 'Assumed Large Suitcase (+3)',
             factionBonus: fallbackFactionBonus,
             extraGeneralBonus: 0,
@@ -1427,50 +1441,55 @@ function computeTravelCapacityTelemetry(userAccountData = null, factionPerks = {
             totalCapacity: totalAssumed,
             standardTicketCapacity: standardTicketTotal,
             summaryLine:
-                `TRAVEL_CAPACITY (ASSUMED SETUP — NO PERSONAL PERKS KEY LINKED): Total = ${totalAssumed} items ` +
-                `[Assumed PI Airstrip (15) + Large Suitcase (+3) + Live ${facName} Excursion (+${fallbackFactionBonus}) = ${totalAssumed} items; ` +
+                `TRAVEL_CAPACITY (ASSUMED DEFAULT — NO LINKED API KEY): Total = ${totalAssumed} items ` +
+                `[Assumed PI Airstrip (15 base) + Assumed Large Suitcase (+3) + Live ${facName} Excursion (+${fallbackFactionBonus}) = ${totalAssumed} items; ` +
                 `Standard Ticket would be ${standardTicketTotal} items]. ` +
-                `State this assumption explicitly and compute Cash-to-Bring = ${totalAssumed} × YATA Item Cost. ` +
-                `(Travel 2.0 suitcases: Small +1, Medium +2, Large +3 — ALWAYS say "Large Suitcase", NEVER say "Large Briefcase".)`
+                `Quote this assumption explicitly. Cash-to-Bring = ${totalAssumed} × YATA Item Cost.`
         };
     }
 
-    const propList = Array.isArray(perks.property_perks) ? perks.property_perks : [];
-    const stockList = Array.isArray(perks.stock_perks) ? perks.stock_perks : [];
-    const enhList = Array.isArray(perks.enhancer_perks) ? perks.enhancer_perks : [];
-    const facList = Array.isArray(perks.faction_perks) ? perks.faction_perks : [];
-    const jobList = Array.isArray(perks.job_perks) ? perks.job_perks : [];
-    const bookList = Array.isArray(perks.book_perks) ? perks.book_perks : [];
+    const propList = Array.isArray(perks?.property_perks) ? perks.property_perks : [];
+    const stockList = Array.isArray(perks?.stock_perks) ? perks.stock_perks : [];
+    const enhList = Array.isArray(perks?.enhancer_perks) ? perks.enhancer_perks : [];
+    const facList = Array.isArray(perks?.faction_perks) ? perks.faction_perks : [];
+    const jobList = Array.isArray(perks?.job_perks) ? perks.job_perks : [];
+    const bookList = Array.isArray(perks?.book_perks) ? perks.book_perks : [];
 
-    const hasAirstrip = propList.some(p => /airstrip/i.test(String(p)));
-    const hasWlt = stockList.some(p => /wind\s*lines|wlt|private\s*jet/i.test(String(p)));
-    const baseCapacity = (hasAirstrip || hasWlt) ? 15 : 10;
-    const baseLabel = hasWlt
-        ? (hasAirstrip ? 'PI Airstrip & WLT (15)' : 'WLT Private Jet (15)')
-        : (hasAirstrip ? 'PI Airstrip (15)' : 'Standard Ticket Base (10)');
+    // 1. Flight Tier & Base Capacity (WLT > Airstrip > Standard)
+    const hasWlt = stockList.some(p => /wind\s*lines|\bwlt\b|private\s*jet/i.test(String(p)));
+    const hasAirstripPerk = propList.some(p => /airstrip/i.test(String(p)));
 
-    let suitcaseBonus = 0;
-    let suitcaseLabel = 'No Suitcase (+0)';
-    for (const rawEntry of enhList) {
-        const s = String(rawEntry || '');
-        if (/large\s+suitcase/i.test(s) || (/\+\s*3\s+travel\s+item/i.test(s) && /suitcase/i.test(s))) {
-            suitcaseBonus = 3;
-            suitcaseLabel = 'Large Suitcase (+3)';
-            break;
-        }
-        if (/medium\s+suitcase/i.test(s) || (/\+\s*2\s+travel\s+item/i.test(s) && /suitcase/i.test(s))) {
-            if (suitcaseBonus < 2) {
-                suitcaseBonus = 2;
-                suitcaseLabel = 'Medium Suitcase (+2)';
-            }
-        } else if (/small\s+suitcase/i.test(s) || (/\+\s*1\s+travel\s+item/i.test(s) && /suitcase/i.test(s))) {
-            if (suitcaseBonus < 1) {
-                suitcaseBonus = 1;
-                suitcaseLabel = 'Small Suitcase (+1)';
+    // Inspect property details when present to explain why PI Airstrip is inactive (e.g. pilot not hired)
+    let piMissingPilot = false;
+    if (!hasAirstripPerk && userAccountData.properties && typeof userAccountData.properties === 'object') {
+        for (const propObj of Object.values(userAccountData.properties)) {
+            if (!propObj) continue;
+            const hasStrip = Number(propObj?.modifications?.airstrip || 0) === 1;
+            const hasPilot = Number(propObj?.staff?.pilot || 0) >= 1;
+            if (hasStrip && !hasPilot) {
+                piMissingPilot = true;
+                break;
             }
         }
     }
 
+    let flightTier = 'Standard';
+    let baseCapacity = 10;
+    let baseLabel = piMissingPilot
+        ? 'Standard Ticket (10 base — PI Airstrip built, no Pilot hired)'
+        : 'Standard Ticket (10 base)';
+
+    if (hasWlt) {
+        flightTier = 'WLT';
+        baseCapacity = 15;
+        baseLabel = hasAirstripPerk ? 'WLT Private Jet + PI Airstrip (15 base)' : 'WLT Private Jet (15 base)';
+    } else if (hasAirstripPerk) {
+        flightTier = 'Airstrip';
+        baseCapacity = 15;
+        baseLabel = 'PI Airstrip (15 base)';
+    }
+
+    // 2. Faction Excursion & Job/Book Bonuses
     let factionBonus = 0;
     for (const rawEntry of facList) {
         const m = String(rawEntry || '').match(/\+\s*(\d+)\s+travel\s+item/i);
@@ -1503,25 +1522,101 @@ function computeTravelCapacityTelemetry(userAccountData = null, factionPerks = {
         }
     }
 
-    const totalCapacity = baseCapacity + suitcaseBonus + factionBonus + extraGeneralBonus;
+    // 3. Suitcase Detection (Check enhancer_perks, inventory array, AND v2/user/travelinventory.capacity.base)
+    let suitcaseBonus = 0;
+    let suitcaseVerified = false;
+    let suitcaseLabel = 'Suitcase: Unverified (not accessible on current key; showing base + faction only)';
+
+    for (const rawEntry of enhList) {
+        const s = String(rawEntry || '');
+        if (/large\s+suitcase/i.test(s) || (/\+\s*3\s+travel\s+item/i.test(s) && /suitcase/i.test(s))) {
+            suitcaseBonus = 3;
+            suitcaseVerified = true;
+            suitcaseLabel = 'Large Suitcase (+3)';
+            break;
+        }
+        if (/medium\s+suitcase/i.test(s) || (/\+\s*2\s+travel\s+item/i.test(s) && /suitcase/i.test(s))) {
+            if (suitcaseBonus < 2) {
+                suitcaseBonus = 2;
+                suitcaseVerified = true;
+                suitcaseLabel = 'Medium Suitcase (+2)';
+            }
+        } else if (/small\s+suitcase/i.test(s) || (/\+\s*1\s+travel\s+item/i.test(s) && /suitcase/i.test(s))) {
+            if (suitcaseBonus < 1) {
+                suitcaseBonus = 1;
+                suitcaseVerified = true;
+                suitcaseLabel = 'Small Suitcase (+1)';
+            }
+        }
+    }
+
+    // Check v1 inventory array if accessible and suitcase not yet found in enhancer_perks
+    if (!suitcaseVerified && Array.isArray(userAccountData.inventory)) {
+        suitcaseVerified = true;
+        for (const it of userAccountData.inventory) {
+            const iName = String(it?.name || '');
+            if (/large\s+suitcase/i.test(iName)) { suitcaseBonus = 3; suitcaseLabel = 'Large Suitcase (+3)'; break; }
+            if (/medium\s+suitcase/i.test(iName) && suitcaseBonus < 2) { suitcaseBonus = 2; suitcaseLabel = 'Medium Suitcase (+2)'; }
+            if (/small\s+suitcase/i.test(iName) && suitcaseBonus < 1) { suitcaseBonus = 1; suitcaseLabel = 'Small Suitcase (+1)'; }
+        }
+        if (suitcaseBonus === 0) {
+            suitcaseLabel = 'No Suitcase (+0, verified in inventory)';
+        }
+    }
+
+    // Check server-authoritative v2/user/travelinventory.capacity.base
+    let totalCapacity = baseCapacity + suitcaseBonus + factionBonus + extraGeneralBonus;
+    if (typeof v2Cap?.base === 'number' && v2Cap.base > 0) {
+        totalCapacity = v2Cap.base;
+        const impliedSuitcase = totalCapacity - baseCapacity - factionBonus - extraGeneralBonus;
+        if (impliedSuitcase === 3) {
+            suitcaseBonus = 3;
+            suitcaseVerified = true;
+            suitcaseLabel = 'Large Suitcase (+3)';
+        } else if (impliedSuitcase === 2) {
+            suitcaseBonus = 2;
+            suitcaseVerified = true;
+            suitcaseLabel = 'Medium Suitcase (+2)';
+        } else if (impliedSuitcase === 1) {
+            suitcaseBonus = 1;
+            suitcaseVerified = true;
+            suitcaseLabel = 'Small Suitcase (+1)';
+        } else if (impliedSuitcase === 0) {
+            suitcaseBonus = 0;
+            suitcaseVerified = true;
+            suitcaseLabel = 'No Suitcase (+0, verified via v2/user/travelinventory)';
+        } else if (!suitcaseVerified && impliedSuitcase > 0) {
+            suitcaseBonus = impliedSuitcase;
+            suitcaseVerified = true;
+            suitcaseLabel = `Other Capacity Bonus (+${impliedSuitcase}, verified via v2/user/travelinventory)`;
+        }
+        if (Number(v2Cap.special || 0) > 0) {
+            conditionalNotes.push(`+${v2Cap.special} conditional special capacity (Plushies/Flowers)`);
+        }
+    }
+
     const extraTxt = extraParts.length > 0 ? ` + ${extraParts.join(' + ')}` : '';
-    const condTxt = conditionalNotes.length > 0 ? ` | Conditional Job/Book Bonus: ${conditionalNotes.join(', ')}` : '';
+    const condTxt = conditionalNotes.length > 0 ? ` | Conditional Bonus: ${conditionalNotes.join(', ')}` : '';
+    const suitcaseGuardRule = suitcaseBonus === 3
+        ? 'Quote this exact TRAVEL_CAPACITY breakdown verbatim.'
+        : 'Quote this exact TRAVEL_CAPACITY breakdown verbatim. CRITICAL: User does NOT have Large Suitcase (+3) active here — NEVER write "Large Suitcase" or "Large Suitcase allowance"!';
 
     return {
         verifiedPersonal: true,
+        flightTier,
         baseCapacity,
         baseLabel,
         suitcaseBonus,
+        suitcaseVerified,
         suitcaseLabel,
         factionBonus,
         extraGeneralBonus,
         conditionalNotes,
         totalCapacity,
         summaryLine:
-            `TRAVEL_CAPACITY (LIVE VERIFIED FOR ${userAccountData.playerName || 'Player'}): Total = ${totalCapacity} items ` +
-            `[${baseLabel} + ${suitcaseLabel} + Faction Excursion (+${factionBonus})${extraTxt}]${condTxt}. ` +
-            `Cash-to-Bring Formula for a full load: ${totalCapacity} × YATA Foreign Unit Cost. ` +
-            `(Travel 2.0 suitcases: Small +1, Medium +2, Large +3 — ALWAYS say "Large Suitcase", NEVER say "Large Briefcase".)`
+            `TRAVEL_CAPACITY (LIVE VERIFIED FOR ${userAccountData.playerName || 'Player'}): Total = ${totalCapacity} items | ` +
+            `Flight Tier: ${flightTier} | Breakdown: ${baseLabel} + ${suitcaseLabel} + Faction Excursion (+${factionBonus})${extraTxt}${condTxt}. ` +
+            `Cash-to-Bring = ${totalCapacity} × YATA Foreign Unit Cost. ${suitcaseGuardRule}`
     };
 }
 

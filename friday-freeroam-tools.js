@@ -692,58 +692,52 @@ function createFreeroamToolExecutor(deps) {
                     }
                 }
                 if (args.includeTravelTop !== false) {
-                    const [travelData, yataLive] = await Promise.all([
+                    const travelCapHeuristic = Number(userTotalStats || 0) >= 0 ? 27 : 27;
+                    const [travelData, yataLive, itemMarketMap] = await Promise.all([
                         typeof getCachedTravelItems === 'function' ? getCachedTravelItems().catch(() => null) : Promise.resolve(null),
-                        yataForeignStock.fetchYataForeignStock({ query: args.itemQuery || '' }).catch(() => null)
+                        yataForeignStock.fetchYataForeignStock({ query: args.itemQuery || '' }).catch(() => null),
+                        yataForeignStock.fetchTornItemMarketMap(tornKey || getUserTornKey()).catch(() => null)
                     ]);
                     if (yataLive && yataLive.ok && Array.isArray(yataLive.allItems)) {
-                        const pf = yataLive.allItems.filter(it => it.category === 'plushie' || it.category === 'flower');
+                        const enriched = yataForeignStock.enrichItemsWithProfitMath(yataLive.allItems, itemMarketMap, travelCapHeuristic, 'Airstrip');
+                        const inStockRuns = enriched.filter(it => it.quantity > 0 && (it.category === 'plushie' || it.category === 'flower' || it.category === 'xanax' || it.category === 'key_travel'));
+                        const soldOutMajor = enriched.filter(it => it.quantity === 0 && (it.category === 'plushie' || it.category === 'flower' || it.category === 'xanax'));
                         out.yataSnapshot = {
                             source: yataForeignStock.YATA_EXPORT_URL,
-                            note: 'Crowdsourced live foreign shop inventory from YATA (Torn official API lacks live foreign stock endpoints). Restocks follow 15-minute clock ticks (:00/:15/:30/:45).',
+                            note: 'Crowdsourced live foreign shop inventory merged with Torn v2 market_price (strictly partitioned: quantity > 0 inStock, quantity === 0 soldOut). Restocks follow 15-minute clock ticks (:00/:15/:30/:45).',
                             countryCount: yataLive.countryCount,
                             cacheAgeSeconds: yataLive.cacheAgeSeconds,
-                            inStockOver200PlushiesAndFlowers: pf
-                                .filter(it => it.quantity >= 200)
-                                .sort((a, b) => b.quantity - a.quantity || a.cost - b.cost)
+                            topProfitableInStock: inStockRuns
+                                .filter(it => (it.profitPerHourNet ?? 0) > 0)
+                                .sort((a, b) => (b.profitPerHourNet ?? -Infinity) - (a.profitPerHourNet ?? -Infinity))
+                                .slice(0, 15)
                                 .map(it => ({
                                     name: it.name,
                                     country: it.country,
                                     quantity: it.quantity,
-                                    cost: it.cost,
+                                    buyCost: it.cost,
+                                    tornMarketPrice: it.marketPrice,
+                                    netProfitItemMarket: it.netProfitItemMarket,
+                                    netProfitBazaar: it.netProfitBazaar,
+                                    profitPerBagNet27: it.profitPerBagNet,
+                                    profitPerHourNet27Airstrip: it.profitPerHourNet,
+                                    roundTripMinutesAirstrip: it.roundTripMinutes,
                                     ageMinutes: it.ageMinutes
                                 })),
-                            soldOutMajorItems: yataLive.allItems
-                                .filter(it => it.quantity === 0 && (it.category === 'plushie' || it.category === 'flower' || it.category === 'xanax'))
-                                .map(it => ({
-                                    name: it.name,
-                                    country: it.country,
-                                    quantity: 0,
-                                    cost: it.cost,
-                                    ageMinutes: it.ageMinutes
-                                }))
+                            soldOutZeroStockOnly: soldOutMajor.map(it => ({
+                                name: it.name,
+                                country: it.country,
+                                quantity: 0,
+                                buyCost: it.cost,
+                                tornMarketPrice: it.marketPrice,
+                                ageMinutes: it.ageMinutes
+                            }))
                         };
                     }
                     if (travelData && Array.isArray(travelData.items)) {
                         if (travelData.pointMarketPrice) out.pointMarketPrice = travelData.pointMarketPrice;
                         if (travelData.bctMarketPrice) out.bctMarketPrice = travelData.bctMarketPrice;
-                        out.dataSource = travelData.dataSource || 'yata+prom';
-                        out.topTravelRuns = travelData.items
-                            .filter(it => Number(it.stock || 0) > 0 && Number(it.profitPerHr || 0) > 0 && it.liquidityTier !== 'trap')
-                            .sort((a, b) => Number(b.profitPerHr || 0) - Number(a.profitPerHr || 0))
-                            .slice(0, 12)
-                            .map(it => ({
-                                name: it.name,
-                                category: it.category,
-                                liquidityTier: it.liquidityTier,
-                                country: it.country,
-                                stock: it.stock,
-                                buyCost: it.cost,
-                                marketSell: it.marketPrice,
-                                profitPerItem: it.profit,
-                                profitPerHourAtCap: Math.round(Number(it.profitPerHr || 0)),
-                                roundTripMinsAirstrip: it.roundTrip
-                            }));
+                        out.dataSource = travelData.dataSource || 'yata+prom+torn_v2_items';
                     }
                 }
                 return Object.keys(out).length ? out : { note: 'No matching live market/travel data available right now.' };

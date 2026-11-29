@@ -12069,11 +12069,103 @@ const NEW_TORN_CORE_RULES = `You are an expert Torn City strategist and mechanic
 
 1. NEVER GUESS OR HALLUCINATE MECHANICS: Only state a specific Torn rule, formula, or threshold if it is explicitly supported by the retrieved Wiki/Forum context or live Torn API telemetry. Prefer official Torn Wiki chunks (wiki.torn.com) as primary authority over forum opinions for hard game rules. If retrieved context does not confirm a specific mechanic, explicitly state "I cannot verify [specific mechanic] in my current sources" rather than guessing.
 2. VERIFY USER PREMISES & NO OVER-CORRECTION: Never blindly trust the user's numbers, cooldowns, or assumptions—independently calculate totals before answering. **NO OVER-CORRECTION WHEN REJECTING PREMISES:** If you disprove or cannot verify a user's claimed number or mechanic (e.g., "60 seconds of mug protection upon landing"), NEVER invent the opposite extreme (e.g., "0 seconds / immediately vulnerable") unless retrieved sources explicitly confirm that opposite state. Reject the unsupported claim, state only what your retrieved sources confirm (such as the 15-second attack grace period), and stop there.
-3. LIVE FOREIGN STOCK (YATA) & API BOUNDARIES: When LIVE_YATA_FOREIGN_STOCK data is present in your context, USE IT to answer live stock counts, foreign shop prices, 0-stock checks, top in-stock plushies/flowers, and exact cash-to-bring math. Always cite each country's snapshot age (e.g., "updated 3m ago via YATA") and clearly note that YATA data is crowdsourced (not guaranteed real-time from Torn servers, and exact future restock minutes cannot be guaranteed—only 15-minute clock ticks :00/:15/:30/:45 apply). Only refuse to give stock counts if LIVE_YATA_FOREIGN_STOCK is missing or reports a fetch error.
+3. LIVE FOREIGN STOCK (YATA), STRICT STOCK PARTITIONING & TORN PROFIT MATH: When LIVE_YATA_FOREIGN_STOCK data is present in your context, USE IT for live stock counts, buy prices, Torn market_price, net profit per item/bag/hour, and cash-to-bring math. NEVER place any country or item with quantity > 0 inside a "Sold Out" section—always list every IN_STOCK (quantity > 0) country with its exact quantity, buy price, and snapshot age ("updated Xm ago via YATA"), sorted/compared cleanly, and put ONLY quantity === 0 items under Sold Out. Note that YATA data is crowdsourced (15-minute clock restock ticks :00/:15/:30/:45 apply). Use the pre-computed Item Market 2.0 (5% tax) and Bazaar (0% fee) profit figures in LIVE_YATA_FOREIGN_STOCK rather than doing mental math.
 4. CHECK EVERY SUB-QUESTION: Before finalizing any response, check every part and sub-question in the user's prompt (e.g., city shop reselling, bazaar fees, travel inventory usage, cash to bring, 0-stock items) and make sure EVERY sub-question is directly addressed—even if the answer to one sub-part is "I cannot verify X in my current sources". Never silently skip a sub-question.
 5. STACKED-ENERGY TELEMETRY AWARENESS: When live telemetry shows the user's energy state is STACKED (current > maximum, e.g. 650/150), recognize they are intentionally stacking (for a Ranked War, chain, or Happy Jump) and natural energy regeneration is ALREADY paused. NEVER tell a STACKED user to "dump" or burn their energy before flying—account for preserving their stack! Only advise spending energy before long flights when state is FULL or REGENERATING and natural regen would cap mid-flight.
-6. CURRENT META, EXACT ITEM NAMES, TEMP VS. PERMANENT & OPPORTUNITY COST: Always use current Torn mechanics (Travel 2.0: Small Suitcase +1, Medium Suitcase +2, Large Suitcase +3 & 10/15 base capacities — ALWAYS say "Large Suitcase", NEVER say "Large Briefcase"; Item Market 2.0 5% tax; Stocks 3.0 doubling increments & paused unclaimed timers; Crimes 2.0; OC 2.0; Torn API v2). When TRAVEL_CAPACITY is provided in context, always compute exact cash-to-bring = Total Capacity × YATA Item Cost. Clearly separate permanent unlocks from active-only perks, and include full opportunity costs.
-7. DISCORD SECTION FORMATTING (BAN TOP-LEVEL ORDERED LISTS): NEVER format multi-part section titles as bare ordered lists ("1. Section Title", "2. Section Title") because Discord's Markdown parser resets numbered lists back to "1." after paragraphs, bullets, or dividers. ALWAYS format major sections as Markdown headings ("### 1. Section Title", "### 2. Section Title", "### 3. Section Title") without horizontal "---" dividers between them. Never leave raw [1] or [2] citation markers in prose.`;
+6. CURRENT META, VERBATIM TRAVEL CAPACITY & SUITCASE ACCURACY: Always use current Torn mechanics (Travel 2.0: Small Suitcase +1, Medium Suitcase +2, Large Suitcase +3 & 10/15 base capacities — never say "Briefcase"; Item Market 2.0 5% tax; Stocks 3.0 doubling increments & paused unclaimed timers; Crimes 2.0; OC 2.0; Torn API v2). Quote the exact TRAVEL_CAPACITY breakdown from telemetry verbatim. NEVER mention "Large Suitcase" or "Large Suitcase allowance" unless telemetry explicitly shows "Large Suitcase (+3)". Clearly separate permanent unlocks from active-only perks, and include full opportunity costs.
+7. DISCORD FORMATTING (BAN LATEX, ORDERED LISTS & EMPTY SOURCES FOOTERS): NEVER use LaTeX ($...$, $$...$$, \times, \mathbf, \frac, etc.) anywhere in your response—Discord does not render LaTeX; use plain Unicode symbols (×, ÷, =, ~) and standard Discord bolding (**$95,000**). ALWAYS format major sections ONLY as Markdown headings ("### 1. Section Title", "### 2. Section Title", "### 3. Section Title") without "---" dividers, and ALWAYS use bullet points ("- **Item:**")—NEVER ordered lists ("1.", "2.")—for items or rankings inside sections. NEVER write a "Verified Wiki & Forum Sources" header or footer yourself, and never leave raw [1] or [2] citation markers in prose.`;
+
+function sanitizeDiscordLatex(text) {
+    const raw = String(text || '');
+    if (!raw) return '';
+
+    const segments = raw.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+    for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+        if (sIdx % 2 === 1) continue; // preserve fenced & inline code blocks verbatim
+        let s = segments[sIdx];
+
+        // 1. Unwrap \[...\] and \(...\) display/inline LaTeX wrappers
+        s = s.replace(/\\\[\s*([\s\S]*?)\s*\\\]/g, '$1');
+        s = s.replace(/\\\(\s*([\s\S]*?)\s*\\\)/g, '$1');
+
+        // 2. Replace LaTeX math formatting commands (\mathbf, \textbf, \boldsymbol, \text, \mathrm, \frac)
+        for (let pass = 0; pass < 3; pass++) {
+            s = s.replace(/\\(?:mathbf|textbf|boldsymbol)\{([^{}]+)\}/g, '**$1**');
+            s = s.replace(/\\(?:text|mathrm|operatorname|mathit)\{([^{}]+)\}/g, '$1');
+            s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1 / $2)');
+        }
+        s = s.replace(/\\(?:left|right)\s*([()[\]|])/g, '$1');
+        s = s.replace(/\\(?:left|right)/g, '');
+
+        // 3. Convert LaTeX operator tokens to plain Unicode
+        s = s
+            .replace(/\\times\b/g, '×')
+            .replace(/\\div\b/g, '÷')
+            .replace(/\\approx\b/g, '~')
+            .replace(/\\cdot\b/g, '·')
+            .replace(/\\pm\b/g, '±')
+            .replace(/\\(?:leq|le)\b/g, '≤')
+            .replace(/\\(?:geq|ge)\b/g, '≥')
+            .replace(/\\(?:neq|ne)\b/g, '≠')
+            .replace(/\\(?:rightarrow|to)\b/g, '→')
+            .replace(/\\%/g, '%')
+            .replace(/\\\$/g, '$');
+
+        // 4. Collapse "$$" display math delimiters while keeping currency "$54,416"
+        //    e.g. "$$54,416 × 0.95 = $51,695$" -> "$54,416 × 0.95 = $51,695$"
+        s = s.replace(/\$\$(?=\s*\d)/g, '$');
+        s = s.replace(/\$\$/g, '');
+
+        // 5. Strip math-mode opener "$" before "(..." or quantity multiplier like "$19 × $5,000" (never touch currency "$5,000" or "$54,416")
+        s = s.replace(/(^|[\s(:=\-])\$(?=\()/g, '$1');
+        s = s.replace(/(^|[\s(:=\-])\$(?=\d{1,3}\s*×\s*(?:\$\d|\())/g, '$1');
+
+        // 6. Strip any stray "$" NOT directly followed by a digit (closing math "$", e.g. "**$95,000**$" -> "**$95,000**")
+        s = s.replace(/\$(?!\d)/g, '');
+
+        // 7. Clean doubled bold markers left when "**" wrapped "\mathbf{...}" ("****$95,000****" -> "**$95,000**")
+        s = s.replace(/\*{4,}([^*\n]+)\*{4,}/g, '**$1**');
+
+        segments[sIdx] = s;
+    }
+
+    return segments.join('');
+}
+
+function fixSmashedInlineLists(text) {
+    const raw = String(text || '');
+    if (!raw) return '';
+    const segments = raw.split(/(```[\s\S]*?```|`[^`\n]+`|https?:\/\/\S+)/g);
+    for (let i = 0; i < segments.length; i++) {
+        if (i % 2 === 1) continue;
+        // Split inline concatenated numbered items after punctuation: "capacity:1. Heather" -> "capacity:\n1. Heather"
+        segments[i] = segments[i].replace(/([.:)])[ \t]*(\d+\.\s+(?:\*\*|[A-Z]))/g, '$1\n$2');
+    }
+    return segments.join('');
+}
+
+function stripEmptySourcesFooter(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return '';
+    const lines = raw.split('\n');
+    const footerHeaderRx = /^(?:#{1,6}\s*)?(?:\*{1,2})?(?:📚\s*)?Verified\s+Wiki\s*(?:&|and)\s*Forum\s+Sources:?(?:\*{1,2})?$/i;
+
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const trimmed = lines[i].trim();
+        if (!trimmed || isDividerLine(trimmed)) continue;
+        if (footerHeaderRx.test(trimmed)) {
+            const tail = lines.slice(i + 1).join('\n');
+            if (!/https?:\/\//i.test(tail)) {
+                lines.splice(i);
+                while (lines.length > 0 && (!lines[lines.length - 1].trim() || isDividerLine(lines[lines.length - 1]))) {
+                    lines.pop();
+                }
+            }
+        }
+        break;
+    }
+    return lines.join('\n').trim();
+}
 
 function cleanHeadingTitleBody(rawTitle = '') {
     let t = String(rawTitle || '').trim();
@@ -12098,9 +12190,18 @@ function isDividerLine(line = '') {
     return /^(?:---+|\*\*\*+|===+|___+)$/.test(String(line || '').trim());
 }
 
+function isCompactOrderedSublistStart(lines, nonFenceInfo, idx) {
+    const first = lines[idx]?.match(/^(?:\*\*)?(\d+)\.(?:\*\*)?\s+(.+)$/);
+    if (!first || Number(first[1]) !== 1) return false;
+    const nextIdx = idx + 1;
+    if (nextIdx >= lines.length || nonFenceInfo[nextIdx]?.inFence) return false;
+    const nextMatch = lines[nextIdx].match(/^(\d+)\.\s+(.+)$/);
+    return Boolean(nextMatch && Number(nextMatch[1]) === 2);
+}
+
 function normalizeTopLevelSectionNumbering(text) {
-    const rawLines = String(text || '').split('\n');
-    const lines = [...rawLines];
+    const cleanedInput = fixSmashedInlineLists(sanitizeDiscordLatex(text));
+    const lines = cleanedInput.split('\n');
     let inFence = false;
 
     const nonFenceInfo = lines.map((line) => {
@@ -12111,7 +12212,6 @@ function normalizeTopLevelSectionNumbering(text) {
         return { inFence };
     });
 
-    // Helper: remove any standalone divider lines ("---") directly preceding a target header index
     const stripPrecedingDividers = (idx) => {
         for (let j = idx - 1; j >= 0; j--) {
             if (nonFenceInfo[j].inFence) break;
@@ -12125,43 +12225,33 @@ function normalizeTopLevelSectionNumbering(text) {
         }
     };
 
-    // Identify all numbered Markdown headings ("### 1. Title", "## 2. **Title**", etc.)
+    const mdHeadRx = /^#{1,6}\s*(?:\*\*)?(\d+)\.(?:\*\*)?\s+(.+)$/;
+    const topNumRx = /^(?:\*\*)?(\d+)\.(?:\*\*)?\s+(.+)$/;
+
     const mdHeadingIndices = [];
     for (let i = 0; i < lines.length; i++) {
         if (nonFenceInfo[i].inFence) continue;
-        if (/^#{1,6}\s*(?:\*\*)?\d+\.\s+/.test(lines[i])) {
-            mdHeadingIndices.push(i);
-        }
+        if (mdHeadRx.test(lines[i])) mdHeadingIndices.push(i);
     }
 
-    // Identify unindented top-level numbered section candidates ("1. Title", "2. Title", "**1. Title**", "**1.** Title")
-    const topNumRx = /^(?:\*\*)?(\d+)\.(?:\*\*)?\s+(.+)$/;
+    // Scan candidate unindented top-level numbered lines ("1. ...", "2. ...", "**1. ...**")
     const candidateTopIndices = [];
     for (let i = 0; i < lines.length; i++) {
         if (nonFenceInfo[i].inFence) continue;
-        if (/^#{1,6}\s+/.test(lines[i])) continue; // already a markdown heading
+        if (/^#{1,6}\s+/.test(lines[i])) continue;
         const m = lines[i].match(topNumRx);
         if (!m) continue;
-        // Must be unindented and preceded by start-of-text, blank line, divider, or bullet/paragraph break
-        const prevNonBlankIdx = (() => {
-            for (let j = i - 1; j >= 0; j--) {
-                if (lines[j].trim()) return j;
-            }
-            return -1;
-        })();
-        const hasBlankOrDividerBefore = i === 0 || !lines[i - 1].trim() || isDividerLine(lines[i - 1]);
-        const prevIsNonListLine = prevNonBlankIdx !== -1 && !topNumRx.test(lines[prevNonBlankIdx]);
-        const looksLikeSectionTitle =
-            lines[i].includes('**') ||
-            Number(m[1]) === 1 ||
-            hasBlankOrDividerBefore ||
-            prevIsNonListLine;
-        if (looksLikeSectionTitle && (i === 0 || hasBlankOrDividerBefore || prevIsNonListLine)) {
+        const num = Number(m[1]);
+        const prevLine = i > 0 ? lines[i - 1].trim() : '';
+        const atBoundary = i === 0 || !prevLine || isDividerLine(prevLine) || !topNumRx.test(lines[i - 1]);
+        const isBoldHeader = /^\*\*\d+\./.test(lines[i].trim()) || /^(\d+)\.\s+\*\*/.test(lines[i].trim());
+        const notCompactSublist = !isCompactOrderedSublistStart(lines, nonFenceInfo, i);
+        if (atBoundary && (num === 1 ? notCompactSublist : (isBoldHeader || !lines[i - 1]?.trim() || !topNumRx.test(lines[i - 1])))) {
             candidateTopIndices.push(i);
         }
     }
 
-    // Check if candidate bare numbers are separated by paragraphs, bullets, blank lines, or "---" dividers
+    // Determine whether bare top-level sections exist (separated by prose/bullets/blanks/dividers or repeating "1.")
     let hasInterruptedBareSections = false;
     if (candidateTopIndices.length >= 2) {
         for (let k = 1; k < candidateTopIndices.length; k++) {
@@ -12176,70 +12266,78 @@ function normalizeTopLevelSectionNumbering(text) {
             }
             if (hasInterruptedBareSections) break;
         }
-        // Also true if any candidate repeats "1."
         if (!hasInterruptedBareSections) {
-            const nums = candidateTopIndices.map(idx => Number(lines[idx].match(topNumRx)[1]));
-            if (nums.filter(n => n === 1).length >= 2) hasInterruptedBareSections = true;
+            const ones = candidateTopIndices.filter(idx => Number(lines[idx].match(topNumRx)[1]) === 1);
+            if (ones.length >= 2) hasInterruptedBareSections = true;
         }
     }
 
-    // Mode 1: Response has >= 2 numbered Markdown headings ("### 1.", "### 2." or "### 1.", "### 1.")
-    // (or 1 Markdown heading plus interrupted bare numbered section headers)
     if (mdHeadingIndices.length >= 2 || (mdHeadingIndices.length === 1 && hasInterruptedBareSections)) {
-        let headingCounter = 0;
-        const firstMdIdx = mdHeadingIndices[0];
         const combinedHeaders = new Set(mdHeadingIndices);
-        // Only promote unindented top-level bare headers AFTER a divider or matching bold title style if mixed with 1 MD heading
+        // Only promote standalone bare section headers (repeating "1." after prose/divider or bold section headers) if mixed with 1 MD heading
         if (mdHeadingIndices.length === 1 && hasInterruptedBareSections) {
+            const firstMdIdx = mdHeadingIndices[0];
+            const bareOnesAfter = candidateTopIndices.filter(idx => idx > firstMdIdx && Number(lines[idx].match(topNumRx)?.[1]) === 1);
+            const hasRepeatedBareOnes = bareOnesAfter.length >= 2;
+            const hasBareTwoAfter = candidateTopIndices.some(idx => idx > firstMdIdx && Number(lines[idx].match(topNumRx)?.[1]) === 2);
             for (const cIdx of candidateTopIndices) {
-                if (cIdx > firstMdIdx) {
-                    const prevLine = lines[cIdx - 1] ? lines[cIdx - 1].trim() : '';
-                    const isBoldOrAfterDivider = lines[cIdx].trim().startsWith('**') || isDividerLine(prevLine) ||
-                        (cIdx >= 2 && !prevLine && isDividerLine(lines[cIdx - 2] || ''));
-                    if (isBoldOrAfterDivider) combinedHeaders.add(cIdx);
+                if (cIdx <= firstMdIdx) continue;
+                const m = lines[cIdx].match(topNumRx);
+                const prevLine = lines[cIdx - 1] ? lines[cIdx - 1].trim() : '';
+                const looksSectionTitle = Boolean(
+                    m && (
+                        isDividerLine(prevLine) ||
+                        (cIdx >= 2 && !prevLine && isDividerLine(lines[cIdx - 2] || '')) ||
+                        (Number(m[1]) === 1 && (hasRepeatedBareOnes || !hasBareTwoAfter)) ||
+                        (!hasRepeatedBareOnes && /^\*\*\d+\./.test(lines[cIdx].trim()))
+                    )
+                );
+                if (looksSectionTitle && (hasRepeatedBareOnes || !/^\s*[-*•]/.test(lines[cIdx + 1] || ''))) {
+                    combinedHeaders.add(cIdx);
                 }
             }
         }
 
-        const sortedHeaderIndices = Array.from(combinedHeaders).sort((a, b) => a - b);
-        for (const hIdx of sortedHeaderIndices) {
+        const sortedHeaders = Array.from(combinedHeaders).sort((a, b) => a - b);
+        let headingCounter = 0;
+        for (const hIdx of sortedHeaders) {
             stripPrecedingDividers(hIdx);
-            const mdM = lines[hIdx].match(/^#{1,6}\s*(?:\*\*)?\d+\.(?:\*\*)?\s+(.+)$/);
+            const mdM = lines[hIdx].match(mdHeadRx);
             const bareM = !mdM ? lines[hIdx].match(topNumRx) : null;
-            const rawBody = mdM ? mdM[1] : (bareM ? bareM[2] : lines[hIdx]);
+            const rawBody = mdM ? mdM[2] : (bareM ? bareM[2] : lines[hIdx]);
             headingCounter += 1;
             lines[hIdx] = `### ${headingCounter}. ${cleanHeadingTitleBody(rawBody)}`;
         }
 
-        // Inside each Markdown heading section, prevent Discord from resetting interrupted sub-lists ("1. Item\n - detail\n\n2. Item") back to "1."
-        let sectionItemCounter = 0;
+        // Convert any unindented numbered sub-items inside existing ### sections (that aren't pure tight lists) into bullet points so Discord never resets <ol>
+        let subCounter = 0;
         for (let i = 0; i < lines.length; i++) {
             if (nonFenceInfo[i].inFence) continue;
             if (combinedHeaders.has(i)) {
-                sectionItemCounter = 0;
+                subCounter = 0;
                 continue;
             }
             const subM = lines[i].match(/^(\d+)\.\s+(.+)$/);
             if (subM) {
-                // Check whether another bare numbered item in this section is interrupted by a blank line or bullet
-                let nextItemHasBreak = false;
-                let prevItemHadBreak = false;
-                for (let j = i - 1; j >= 0 && !combinedHeaders.has(j); j--) {
-                    if (/^\d+\.\s+/.test(lines[j])) break;
-                    if (!lines[j].trim() || /^\s*[-*•]/.test(lines[j])) prevItemHadBreak = true;
-                }
-                for (let j = i + 1; j < lines.length && !combinedHeaders.has(j); j++) {
-                    if (/^\d+\.\s+/.test(lines[j])) break;
-                    if (!lines[j].trim() || /^\s*[-*•]/.test(lines[j])) nextItemHasBreak = true;
-                }
-                if (prevItemHadBreak || nextItemHasBreak) {
-                    sectionItemCounter += 1;
-                    lines[i] = `**${sectionItemCounter}.** ${subM[2].trim()}`;
+                if (!isCompactOrderedSublistStart(lines, nonFenceInfo, i)) {
+                    let hasBreakBetweenItems = false;
+                    for (let j = i - 1; j >= 0 && !combinedHeaders.has(j); j--) {
+                        if (/^(\d+)\.\s+/.test(lines[j])) break;
+                        if (!lines[j].trim() || /^\s*[-*•]/.test(lines[j])) hasBreakBetweenItems = true;
+                    }
+                    for (let j = i + 1; j < lines.length && !combinedHeaders.has(j); j++) {
+                        if (/^(\d+)\.\s+/.test(lines[j])) break;
+                        if (!lines[j].trim() || /^\s*[-*•]/.test(lines[j])) hasBreakBetweenItems = true;
+                    }
+                    if (hasBreakBetweenItems) {
+                        subCounter += 1;
+                        lines[i] = `- **${subCounter}.** ${subM[2].trim()}`;
+                    }
                 }
             }
         }
     } else if (hasInterruptedBareSections) {
-        // Mode 2: Convert ALL separated top-level "1. ...", "2. ...", "1. ...", "**1. ...**" into sequential "### 1.", "### 2.", "### 3."
+        // Promote ALL separated top-level "1. ...", "2. ...", "1. ...", "**1. ...**" to sequential "### 1.", "### 2.", "### 3."
         let secNum = 0;
         for (const cIdx of candidateTopIndices) {
             stripPrecedingDividers(cIdx);
@@ -12248,10 +12346,17 @@ function normalizeTopLevelSectionNumbering(text) {
             secNum += 1;
             lines[cIdx] = `### ${secNum}. ${cleanHeadingTitleBody(m[2])}`;
         }
+    } else {
+        // Check single repeated "1." section case or inline single top "### 1." + broken "1."
+        for (let i = 0; i < lines.length; i++) {
+            if (nonFenceInfo[i].inFence) continue;
+            if (isDividerLine(lines[i]) && i + 1 < lines.length && /^#{1,6}\s+/.test(lines[i + 1])) {
+                lines[i] = '';
+            }
+        }
     }
 
-    // Collapse excessive blank lines (>2) created when stripping dividers above headers
-    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    return stripEmptySourcesFooter(lines.join('\n').replace(/\n{3,}/g, '\n\n').trim());
 }
 
 function extractVerifiedCitations(rawReply, candidateSources = []) {
@@ -12837,11 +12942,12 @@ async function askTornAI(message, history = [], userAccountData = null, invokerN
     const shouldPrefetchCrime = crimeSlugRequested !== null && Boolean(userTornKey);
     const needsLookup = fridayWikiForumRag.needsWikiOrForumLookup(message);
     const yataTriggered = yataForeignStock.shouldTriggerYataForeignStock(message);
+    const travelCapInfo = userKeys.computeTravelCapacityTelemetry(userAccountData, tornKnowledge.liveFactionPerks);
     if (!yataTriggered) {
         console.log(`[YATA Foreign Stock] Trigger=NO (query did not match travel/stock keywords)`);
     }
 
-    // Stage 1: Fast parallel pre-grounding (vector similarity RAG + live YATA foreign stock + personal Crimes 2.0 telemetry)
+    // Stage 1: Fast parallel pre-grounding (vector similarity RAG + live YATA foreign stock + Torn v2 market math + personal Crimes 2.0 telemetry)
     const [ragEvidence, yataEvidence, crimeAnalyticsPrefetch] = await Promise.all([
         needsLookup
             ? fridayWikiForumRag.gatherTornWikiAndForumEvidence(message, primaryKey, allGemKeys).catch(() => ({
@@ -12853,7 +12959,7 @@ async function askTornAI(message, history = [], userAccountData = null, invokerN
             }))
             : Promise.resolve({ contextBlock: '', sources: [], candidateChunks: [], emptyContext: false, usedWikiOrForum: false }),
         yataTriggered
-            ? yataForeignStock.buildYataPromptContext(message).catch((err) => ({
+            ? yataForeignStock.buildYataPromptContext(message, { apiKey: primaryKey || userTornKey, travelCapacityInfo }).catch((err) => ({
                 triggered: true,
                 ok: false,
                 error: err.message,
@@ -12870,8 +12976,7 @@ async function askTornAI(message, history = [], userAccountData = null, invokerN
     const hasRagChunks = Array.isArray(ragEvidence.sources) && ragEvidence.sources.length > 0;
     const isRagEmptyForMechanics = needsLookup && !hasRagChunks && !yataEvidence.ok;
     const tornIntel = tornKnowledge.buildTornKnowledgeContext(message, userAccountData, invokerName, { ragEmpty: isRagEmptyForMechanics });
-    const travelCapInfo = userKeys.computeTravelCapacityTelemetry(userAccountData, tornKnowledge.liveFactionPerks);
-    const showTravelCapacityBlock = Boolean(userAccountData || yataTriggered || /\b(?:travel|fly|flying|flight|capacity|suitcase|full\s+load|cash\s+to\s+bring|abroad)\b/i.test(message));
+    const showTravelCapacityBlock = Boolean(userAccountData || yataTriggered || /\b(?:travel|fly|flying|flight|capacity|suitcase|full\s+load|cash\s+to\s+bring|abroad|bag)\b/i.test(message));
     const travelCapacityContext = showTravelCapacityBlock
         ? `═══ ${travelCapInfo.summaryLine} ═══\n\n`
         : '';
@@ -12959,8 +13064,8 @@ async function askTornAI(message, history = [], userAccountData = null, invokerN
             ? `\n[CITATION & PARTIAL-CONTEXT RULE: Only state specific numbers/mechanics EXPLICITLY written inside chunks [1]..[N], LIVE_YATA_FOREIGN_STOCK, TRAVEL_CAPACITY, or live Torn API tool results above. For any sub-question or mechanic NOT verified in those sources, explicitly say "I cannot verify [specific mechanic] in my current sources" rather than guessing from memory. End your response on a new final line with [[CITED: 1, 2]] listing ONLY chunk numbers actually used, or [[CITED: NONE]].]`
             : (enforceEmptyContextFallback ? `\n[EMPTY CONTEXT: ${EMPTY_RAG_FALLBACK_INSTRUCTION}]` : '');
         const yataReminder = yataEvidence?.ok
-            ? `\n[LIVE YATA & TRAVEL MATH RULE: LIVE_YATA_FOREIGN_STOCK and TRAVEL_CAPACITY are injected directly above. Answer using ONLY exact item quantities, unit costs, 0-stock items, and snapshot ages ("updated Xm ago via YATA") from LIVE_YATA_FOREIGN_STOCK, multiply ${travelCapInfo.totalCapacity} × YATA unit cost for cash-to-bring, say "Large Suitcase" (never "Large Briefcase"), and format multi-part sections as "### 1.", "### 2.", "### 3." with NO "---" dividers.]`
-            : '';
+            ? `\n[LIVE YATA, PROFIT MATH & DISCORD FORMAT RULE: LIVE_YATA_FOREIGN_STOCK and TRAVEL_CAPACITY are injected above. NEVER put any quantity > 0 country inside a Sold Out section. Use ONLY the pre-computed Torn marketPrice, 5% Item Market net, 0% Bazaar net, profitPerBag, profitPerHourNet, exact quantities, and snapshot ages ("updated Xm ago via YATA"). Quote TRAVEL_CAPACITY verbatim (NEVER mention "Large Suitcase" unless "Large Suitcase (+3)" appears in TRAVEL_CAPACITY). NEVER use LaTeX ($...$, \\times, \\mathbf); use Unicode × and **$95,000**. Format major headings as "### 1.", "### 2.", "### 3." with bullet items (- **Item:**) and NO "Verified Wiki & Forum Sources" header.]`
+            : `\n[DISCORD FORMAT RULE: NEVER use LaTeX ($...$, \\times, \\mathbf); use Unicode × and **$...**. Use "### 1.", "### 2." headings with bullet points (- **Item:**) and never write an empty "Verified Wiki & Forum Sources" header.]`;
         const sourcingReminder = enforceEmptyContextFallback
             ? citationNote
             : `\n[AUTONOMOUS TOOL DIRECTIVE: Call tools first when live Torn API data (player, faction, war, market, crimes) is needed and not already supplied above. Never invent unverified mechanics or attach unrelated sources.]${yataReminder}${citationNote}`;
@@ -13114,6 +13219,7 @@ async function generateChatResponse(convoLines = [], hint = "", invokerName = ""
     const shouldPrefetchCrime = crimeSlugRequested !== null && Boolean(userTornKey);
     const shouldRunRag = fridayWikiForumRag.needsWikiOrForumLookup(cleanSpeech);
     const yataTriggered = yataForeignStock.shouldTriggerYataForeignStock(cleanSpeech);
+    const chatTravelCapInfo = userKeys.computeTravelCapacityTelemetry(userAccountData, tornKnowledge.liveFactionPerks);
     if (!yataTriggered && cleanSpeech.length > 6) {
         console.log(`[YATA Foreign Stock] Trigger=NO (chat query did not match travel/stock keywords)`);
     }
@@ -13123,7 +13229,7 @@ async function generateChatResponse(convoLines = [], hint = "", invokerName = ""
             ? fridayWikiForumRag.gatherTornWikiAndForumEvidence(cleanSpeech, primaryTornKey, allGemKeys).catch(() => null)
             : Promise.resolve(null),
         yataTriggered
-            ? yataForeignStock.buildYataPromptContext(cleanSpeech).catch((err) => ({
+            ? yataForeignStock.buildYataPromptContext(cleanSpeech, { apiKey: primaryTornKey || userTornKey, travelCapacityInfo: chatTravelCapInfo }).catch((err) => ({
                 triggered: true,
                 ok: false,
                 error: err.message,
@@ -13140,8 +13246,7 @@ async function generateChatResponse(convoLines = [], hint = "", invokerName = ""
     const tornIntel = tornKnowledge.buildTornKnowledgeContext(cleanSpeech, userAccountData, invokerName, { ragEmpty: isRagEmptyForMechanics });
     convoPrompt += tornIntel;
 
-    const chatTravelCapInfo = userKeys.computeTravelCapacityTelemetry(userAccountData, tornKnowledge.liveFactionPerks);
-    const showChatTravelCap = Boolean(userAccountData || yataTriggered || /\b(?:travel|fly|flying|flight|capacity|suitcase|full\s+load|cash\s+to\s+bring|abroad)\b/i.test(cleanSpeech));
+    const showChatTravelCap = Boolean(userAccountData || yataTriggered || /\b(?:travel|fly|flying|flight|capacity|suitcase|full\s+load|cash\s+to\s+bring|abroad|bag)\b/i.test(cleanSpeech));
     if (showChatTravelCap) {
         convoPrompt += `═══ ${chatTravelCapInfo.summaryLine} ═══\n\n`;
     }
@@ -13245,7 +13350,7 @@ async function generateChatResponse(convoLines = [], hint = "", invokerName = ""
         : (chatEmptyContextFallback
             ? `\n${EMPTY_RAG_FALLBACK_INSTRUCTION}`
             : (yataEvidence?.ok
-                ? `\nUse LIVE_YATA_FOREIGN_STOCK and TRAVEL_CAPACITY above to answer EVERY sub-question accurately. Always state each item's exact quantity, shop price, snapshot age ("updated Xm ago via YATA"), any 0-stock plushies/flowers/Xanax, note that YATA data is crowdsourced (15-min clock ticks :00/:15/:30/:45), calculate exact cash-to-bring = ${chatTravelCapInfo.totalCapacity} × YATA unit cost, say "Large Suitcase" (never "Large Briefcase"), and format sections as "### 1.", "### 2.", "### 3." with NO "---" dividers.${ragUsed ? ' End with [[CITED: 1, ...]] or [[CITED: NONE]].' : ''}`
+                ? `\nUse LIVE_YATA_FOREIGN_STOCK and TRAVEL_CAPACITY above to answer EVERY sub-question accurately. STRICT RULES: (1) NEVER place any quantity > 0 country inside a Sold Out section; list all IN_STOCK (qty > 0) countries clearly with quantity, buy price, and snapshot age ("updated Xm ago via YATA"). (2) Use the pre-computed Torn marketPrice, 5% Item Market net, 0% Bazaar net, profitPerBag, and profitPerHourNet directly rather than doing mental math. (3) Quote TRAVEL_CAPACITY verbatim—NEVER mention "Large Suitcase" unless "Large Suitcase (+3)" is shown in TRAVEL_CAPACITY. (4) NEVER use LaTeX ($...$, \\times, \\mathbf); use Unicode × and **$...**. (5) Use "### 1.", "### 2.", "### 3." headings with bullet points (- **Item:**) and NO "Verified Wiki & Forum Sources" header.${ragUsed ? ' End with [[CITED: 1, ...]] or [[CITED: NONE]].' : ''}`
                 : (ragUsed
                     ? `\nRespond clearly using ONLY facts explicitly present in chunks [1]..[N] or live telemetry above. For any sub-part NOT confirmed in retrieved chunks, explicitly say "I cannot verify [missing part] in my current sources" instead of guessing. End with [[CITED: 1, ...]] or [[CITED: NONE]]:`
                     : "\nNow respond naturally in 1-3 sentences to the latest message. Resolve follow-up references ('who is that?', 'which one?') using the recent messages above and your freeroam tools — NEVER repeat or paraphrase what you already said in the previous message, and NEVER dodge with vague 'everyone is great' answers. If greeting/casual chat, keep it warm and brief:")));
