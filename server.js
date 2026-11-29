@@ -12109,11 +12109,24 @@ function normalizeTopLevelSectionNumbering(text) {
             continue;
         }
 
-        // Case B: Unindented bold numbered section ("1. **Title**" or "2. **Title**")
-        const boldNumMatch = line.match(/^(\d+)\.\s+(\*\*[^*\n]+\*\*.*)$/);
-        if (boldNumMatch && (topSectionCounter === 0 || sawBreakOrSubcontentSinceHeader || Number(boldNumMatch[1]) === 1)) {
+        // Case B: Standalone unindented bold numbered header ("1. **Title**" with no trailing paragraph on the same line)
+        const boldNumMatch = line.match(/^(\d+)\.\s+\*\*([^*\n]{3,90})\*\*:?\s*$/);
+        if (boldNumMatch && (topSectionCounter > 0 || sawBreakOrSubcontentSinceHeader || Number(boldNumMatch[1]) === 1)) {
+            if (topSectionCounter === 0 && Number(boldNumMatch[1]) === 1) {
+                firstSectionCandidateIdx = i;
+                sawBreakOrSubcontentSinceHeader = false;
+                continue;
+            }
+            if (firstSectionCandidateIdx !== -1) {
+                const prevM = lines[firstSectionCandidateIdx].match(/^(?:1\.\s+(.+))$/);
+                if (prevM) {
+                    topSectionCounter = 1;
+                    lines[firstSectionCandidateIdx] = `### 1. ${prevM[1].trim()}`;
+                }
+                firstSectionCandidateIdx = -1;
+            }
             topSectionCounter += 1;
-            lines[i] = `### ${topSectionCounter}. ${boldNumMatch[2].trim()}`;
+            lines[i] = `### ${topSectionCounter}. **${boldNumMatch[2].trim()}**`;
             sawBreakOrSubcontentSinceHeader = false;
             continue;
         }
@@ -12201,7 +12214,13 @@ function extractVerifiedCitations(rawReply, candidateSources = []) {
         .replace(/\n?\s*\[{1,2}\s*(?:CITED|SOURCES_USED)\s*:[^\]]*\]{1,2}\s*/gi, '')
         .replace(/\s*\[\s*SRC-\d+(?:\s*,\s*SRC-\d+)*\s*\](?!\()/gi, '')
         .replace(/\s*\[(\s*\d{1,2}(?:\s*,\s*\d{1,2})*\s*)\](?!\()/g, '');
-    cleanReply = normalizeTopLevelSectionNumbering(cleanReply.replace(/ +([.,;:!?])/g, '$1').trim());
+    cleanReply = normalizeTopLevelSectionNumbering(
+        cleanReply
+            .replace(/ +([.,;:!?])/g, '$1')
+            .replace(/,\s*\./g, '.')
+            .replace(/\.\s*,/g, '.')
+            .trim()
+    );
 
     return { reply: cleanReply, sources: verified };
 }
