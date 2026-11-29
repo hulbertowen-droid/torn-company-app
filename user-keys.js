@@ -671,6 +671,49 @@ function computeEnergyXanaxInference(energyObj, boosterCooldownSec = null, refil
     };
 }
 
+function formatEnergyTelemetryState(energy) {
+    if (!energy || typeof energy.current !== 'number' || typeof energy.maximum !== 'number') {
+        return { state: 'UNKNOWN', label: 'Unknown' };
+    }
+    const cur = Number(energy.current);
+    const max = Math.max(1, Number(energy.maximum));
+    const fullMins = energy.fulltimeMinutes ?? Math.ceil(Number(energy.fulltimeSeconds || 0) / 60);
+    if (cur > max) {
+        return {
+            state: 'STACKED',
+            label: `STACKED (${cur}/${max} — intentionally stacked +${cur - max}e over cap; natural regen is already paused)`
+        };
+    }
+    if (cur === max) {
+        return {
+            state: 'FULL',
+            label: `FULL (${cur}/${max} — natural regen capped)`
+        };
+    }
+    return {
+        state: 'REGENERATING',
+        label: `REGENERATING (${cur}/${max} — ${max - cur}e below cap, full in ~${fullMins}m)`
+    };
+}
+
+function buildEnergyStateObj(energyCur, energyMax, energyFullSec) {
+    const energyFullMin = Math.ceil((energyFullSec || 0) / 60);
+    const isStacked = energyCur > energyMax;
+    const isFull = (energyFullSec === 0 && energyCur >= energyMax) || isStacked;
+    const obj = {
+        current: energyCur,
+        maximum: energyMax,
+        isFull,
+        isStacked,
+        fulltimeSeconds: energyFullSec,
+        fulltimeMinutes: energyFullMin
+    };
+    const formatted = formatEnergyTelemetryState(obj);
+    obj.state = formatted.state;
+    obj.telemetryLabel = formatted.label;
+    return obj;
+}
+
 /**
  * Fetch lightweight bars + cooldowns + profile for Minimal / Restricted Torn API keys.
  */
@@ -706,13 +749,7 @@ async function fetchUserMinimalBars(apiKey) {
             playerName: raw.name,
             level: raw.level ?? 1,
             keyAccessLevel: 'minimal',
-            energy: {
-                current: energyCur,
-                maximum: energyMax,
-                isFull: energyFullSec === 0 && energyCur >= energyMax,
-                fulltimeSeconds: energyFullSec,
-                fulltimeMinutes: Math.ceil(energyFullSec / 60)
-            },
+            energy: buildEnergyStateObj(energyCur, energyMax, energyFullSec),
             nerve: {
                 current: n.current ?? 0,
                 maximum: n.maximum ?? 15,
@@ -788,13 +825,7 @@ async function fetchUserBarsOrFull(apiKey, selections = 'basic,profile,bars,cool
             revivable: raw.revivable ?? null,
             activeGym: raw.active_gym ?? null,
             keyAccessLevel: 'limited_or_full',
-            energy: {
-                current: energyCur,
-                maximum: energyMax,
-                isFull: energyFullSec === 0 && energyCur >= energyMax,
-                fulltimeSeconds: energyFullSec,
-                fulltimeMinutes: Math.ceil(energyFullSec / 60)
-            },
+            energy: buildEnergyStateObj(energyCur, energyMax, energyFullSec),
             nerve: {
                 current: n.current ?? 0,
                 maximum: n.maximum ?? 15,
@@ -944,13 +975,7 @@ async function fetchUserLiveStats(apiKey, userQuery = "") {
             rank: raw.rank || '',
             age: raw.age ?? 0,
             gender: raw.gender || '',
-            energy: {
-                current: energyCur,
-                maximum: energyMax,
-                isFull: isEnergyFull,
-                fulltimeSeconds: energyFullSec,
-                fulltimeMinutes: energyFullMin
-            },
+            energy: buildEnergyStateObj(energyCur, energyMax, energyFullSec),
             nerve: {
                 current: nerveCur,
                 maximum: nerveMax,
@@ -1270,8 +1295,11 @@ function formatDeterministicStatsReply(stats, invokerName, intent, rawQuery = ""
     }
 
     if (intent === 'energy') {
+        if (stats.energy.current > stats.energy.maximum) {
+            return `⚡ Your energy is **STACKED at ${stats.energy.current}/${stats.energy.maximum}** (+${stats.energy.current - stats.energy.maximum}e over cap), ${invokerName}. Natural energy regeneration is already paused while stacked—keep holding your stack if you're prepping for a war, chain, or jump!`;
+        }
         if (stats.energy.isFull) {
-            return `⚡ You're sitting on a full **${stats.energy.current}/${stats.energy.maximum}** energy, ${invokerName}. Go burn it before you waste natural regen.`;
+            return `⚡ You're sitting on a full **${stats.energy.current}/${stats.energy.maximum}** energy, ${invokerName}. Natural regen is capped—spend it before boarding a flight or idling.`;
         }
         return `⚡ You're at **${stats.energy.current}/${stats.energy.maximum}** energy, ${invokerName}. It'll be completely full in about ${stats.energy.fulltimeMinutes} minutes.`;
     }
@@ -1376,6 +1404,7 @@ module.exports = {
     getAllConnectedMembers,
     sanitizeErrorMessage,
     computeEnergyXanaxInference,
+    formatEnergyTelemetryState,
     fetchUserMinimalBars,
     fetchUserBarsOrFull,
     fetchUserLiveStats,

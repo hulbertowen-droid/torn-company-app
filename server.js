@@ -12066,19 +12066,20 @@ const EMPTY_RAG_FALLBACK_INSTRUCTION =
 
 const NEW_TORN_CORE_RULES = `You are an expert Torn City strategist and mechanics analyst. Follow these strict rules on every response:
 
-1. NEVER GUESS OR HALLUCINATE MECHANICS: Only state a specific Torn rule, formula, or threshold if it is explicitly supported by the retrieved Wiki/Forum context or live Torn API telemetry. If the retrieved context does not confirm a specific mechanic, explicitly state "I cannot verify [specific mechanic] in my current sources" rather than guessing or falling back on outdated memory.
-2. VERIFY USER PREMISES & DO THE MATH FIRST: Never blindly trust the user's numbers, cooldowns, or assumptions. Independently calculate totals (happy, energy, drug vs. booster cooldowns, share counts, respect) before answering. If the user's prompt contains a math error or impossible mechanic, correct it first.
-3. CURRENT META ONLY: Always use current Torn mechanics (Stocks 3.0 with doubling share increments for active dividends and non-stacking unclaimed payouts, Crimes 2.0, OC 2.0, Torn API v2). Never mix in outdated Stocks 2.0 or Crimes 1.0 rules.
-4. SEPARATE TEMPORARY VS. PERMANENT: Clearly distinguish between permanent unlocks (e.g., gym experience/unlocks, education, merits) and active-only perks that vanish when leaving a job, faction, or stock block.
-5. FACTOR IN FULL OPPORTUNITY COST: Include job point income (e.g., E-DVDs from 10★ Adult Novelties), cooldowns, and upkeep when comparing strategies.
-6. CLEAN FORMATTING: Use Markdown headings (### 1. Section Title, ### 2. Section Title) for multi-part answers instead of top-level numbered lists separated by horizontal rules (---). Never repeat "1." across multiple top-level sections, and never leave raw [1] or [2] bracket markers in prose.`;
+1. NEVER GUESS OR HALLUCINATE MECHANICS: Only state a specific Torn rule, formula, or threshold if it is explicitly supported by the retrieved Wiki/Forum context or live Torn API telemetry. Prefer official Torn Wiki chunks (wiki.torn.com) as primary authority over forum opinions for hard game rules. If retrieved context does not confirm a specific mechanic, explicitly state "I cannot verify [specific mechanic] in my current sources" rather than guessing.
+2. VERIFY USER PREMISES & NO OVER-CORRECTION: Never blindly trust the user's numbers, cooldowns, or assumptions—independently calculate totals before answering. **NO OVER-CORRECTION WHEN REJECTING PREMISES:** If you disprove or cannot verify a user's claimed number or mechanic (e.g., "60 seconds of mug protection upon landing"), NEVER invent the opposite extreme (e.g., "0 seconds / immediately vulnerable") unless retrieved sources explicitly confirm that opposite state. Reject the unsupported claim, state only what your retrieved sources confirm (such as the 15-second attack grace period), and stop there.
+3. EXPLAIN TORN API BOUNDARIES: If a user asks for real-time data the official Torn API does NOT expose (such as live foreign shop stock counts or exact foreign shop restock countdown timers), explicitly state that the official Torn API does not provide an endpoint for that data and note that players and third-party tools rely on crowdsourced player-scouted trackers (such as YATA, Prometheus, or Torn PDA) for estimates.
+4. CHECK EVERY SUB-QUESTION: Before finalizing any response, check every part and sub-question in the user's prompt (e.g., city shop reselling, bazaar fees, travel inventory usage) and make sure EVERY sub-question is directly addressed—even if the answer to one sub-part is "I cannot verify X in my current sources". Never silently skip a sub-question.
+5. STACKED-ENERGY TELEMETRY AWARENESS: When live telemetry shows the user's energy state is STACKED (current > maximum, e.g. 650/150), recognize they are intentionally stacking (for a Ranked War, chain, or Happy Jump) and natural energy regeneration is ALREADY paused. NEVER tell a STACKED user to "dump" or burn their energy before flying—account for preserving their stack! Only advise spending energy before long flights when state is FULL or REGENERATING and natural regen would cap mid-flight.
+6. CURRENT META, TEMP VS. PERMANENT & OPPORTUNITY COST: Always use current Torn mechanics (Travel 2.0 +1/+2/+3 suitcases & 10/15 base capacities, Item Market 2.0 5% tax, Stocks 3.0 doubling increments & paused unclaimed timers, Crimes 2.0, OC 2.0, Torn API v2). Clearly separate permanent unlocks from active-only perks, and include full opportunity costs.
+7. DISCORD SECTION FORMATTING (BAN TOP-LEVEL ORDERED LISTS): NEVER format multi-part section titles as bare ordered lists ("1. Section Title", "2. Section Title") because Discord's Markdown parser resets numbered lists back to "1." after paragraphs, bullets, or dividers. ALWAYS format major sections as Markdown headings ("### 1. Section Title", "### 2. Section Title", "### 3. Section Title") or bold headers ("**1. Section Title**"). Never leave raw [1] or [2] citation markers in prose.`;
 
 function normalizeTopLevelSectionNumbering(text) {
     const lines = String(text || '').split('\n');
     let inFence = false;
-    let seenFirstTopOne = false;
-    let sawDividerSinceOne = false;
-    let topSectionCounter = 1;
+    let sawBreakOrSubcontentSinceHeader = false;
+    let firstSectionCandidateIdx = -1;
+    let topSectionCounter = 0;
 
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
@@ -12087,23 +12088,64 @@ function normalizeTopLevelSectionNumbering(text) {
             continue;
         }
         if (inFence) continue;
-        if (/^\s*(?:---+|===+|\*\*\*+)\s*$/.test(line)) {
-            if (seenFirstTopOne) sawDividerSinceOne = true;
+
+        const trimmed = line.trim();
+        if (!trimmed) {
+            sawBreakOrSubcontentSinceHeader = true;
             continue;
         }
-        // Match unindented top-level "1. **Header**" or top-level "1. " after a horizontal rule
-        const topOneMatch = line.match(/^1\.\s+(.+)$/);
-        if (topOneMatch) {
-            const isHeadingLike = /^\*\*[^*]+\*\*/.test(topOneMatch[1]);
-            if (!seenFirstTopOne) {
-                seenFirstTopOne = true;
-                topSectionCounter = 1;
-                sawDividerSinceOne = false;
-            } else if (sawDividerSinceOne || isHeadingLike) {
-                topSectionCounter += 1;
-                lines[i] = `${topSectionCounter}. ${topOneMatch[1]}`;
-                sawDividerSinceOne = false;
+        if (/^(?:---+|===+|\*\*\*+)$/.test(trimmed)) {
+            sawBreakOrSubcontentSinceHeader = true;
+            continue;
+        }
+
+        // Case A: Existing Markdown heading with number ("### 1. Title" or "### 1. **Title**")
+        const mdHeadNumMatch = line.match(/^#{1,4}\s*(\d+)\.\s+(.+)$/);
+        if (mdHeadNumMatch) {
+            topSectionCounter += 1;
+            const body = mdHeadNumMatch[2].trim();
+            lines[i] = `### ${topSectionCounter}. ${body}`;
+            sawBreakOrSubcontentSinceHeader = false;
+            continue;
+        }
+
+        // Case B: Unindented bold numbered section ("1. **Title**" or "2. **Title**")
+        const boldNumMatch = line.match(/^(\d+)\.\s+(\*\*[^*\n]+\*\*.*)$/);
+        if (boldNumMatch && (topSectionCounter === 0 || sawBreakOrSubcontentSinceHeader || Number(boldNumMatch[1]) === 1)) {
+            topSectionCounter += 1;
+            lines[i] = `### ${topSectionCounter}. ${boldNumMatch[2].trim()}`;
+            sawBreakOrSubcontentSinceHeader = false;
+            continue;
+        }
+
+        // Case C: Bare unindented "1. Section Title" separated by paragraphs, bullets, or "---"
+        const bareOneMatch = line.match(/^1\.\s+(.+)$/);
+        if (bareOneMatch) {
+            if (topSectionCounter === 0 && firstSectionCandidateIdx === -1) {
+                firstSectionCandidateIdx = i;
+                sawBreakOrSubcontentSinceHeader = false;
+                continue;
             }
+            if (sawBreakOrSubcontentSinceHeader || firstSectionCandidateIdx !== -1 || topSectionCounter > 0) {
+                // Upgrade the earlier first "1." too so Discord renders "### 1." ... "### 2." consistently
+                if (firstSectionCandidateIdx !== -1) {
+                    const prevM = lines[firstSectionCandidateIdx].match(/^1\.\s+(.+)$/);
+                    if (prevM) {
+                        topSectionCounter = 1;
+                        lines[firstSectionCandidateIdx] = `### 1. ${prevM[1].trim()}`;
+                    }
+                    firstSectionCandidateIdx = -1;
+                }
+                topSectionCounter += 1;
+                lines[i] = `### ${topSectionCounter}. ${bareOneMatch[1].trim()}`;
+                sawBreakOrSubcontentSinceHeader = false;
+                continue;
+            }
+        }
+
+        // Track if non-numbered body/bullet content appeared (so any later "1." is a broken Discord list)
+        if (!/^\d+\.\s+/.test(line)) {
+            sawBreakOrSubcontentSinceHeader = true;
         }
     }
     return lines.join('\n');
@@ -12149,7 +12191,7 @@ function extractVerifiedCitations(rawReply, candidateSources = []) {
             if (seenUrls.has(src.url)) continue;
             seenUrls.add(src.url);
             verified.push({ title: src.title || 'Torn Reference', url: src.url, similarity: src.similarity ?? src.score });
-            if (verified.length >= 4) break;
+            if (verified.length >= 5) break;
         }
     }
 
@@ -12713,9 +12755,10 @@ async function askTornAI(message, history = [], userAccountData = null, invokerN
     // Build real-time account context if provided
     let accountContext = "";
     if (userAccountData) {
+        const eTelemetry = userKeys.formatEnergyTelemetryState(userAccountData.energy);
         accountContext += `═══ VERIFIED REAL-TIME TORN ACCOUNT DATA FOR ${userAccountData.playerName || invokerName} ═══\n`;
         accountContext += `Player: ${userAccountData.playerName} [ID: ${userAccountData.playerId}] | Level: ${userAccountData.level || 1} | Rank: ${userAccountData.rank || 'Citizen'} | Age: ${userAccountData.age || 0} days\n`;
-        accountContext += `Bars: Energy ${userAccountData.energy.current}/${userAccountData.energy.maximum} (${userAccountData.energy.isFull ? 'FULL' : `${userAccountData.energy.maximum - userAccountData.energy.current} below max, full in ~${userAccountData.energy.fulltimeMinutes}m`}) | Nerve ${userAccountData.nerve.current}/${userAccountData.nerve.maximum} (${userAccountData.nerve.isFull ? 'FULL' : `full in ~${userAccountData.nerve.fulltimeMinutes}m`}) | Happy ${userAccountData.happy.current}/${userAccountData.happy.maximum} | Life ${userAccountData.life.current}/${userAccountData.life.maximum}\n`;
+        accountContext += `Bars: Energy ${eTelemetry.label} | Nerve ${userAccountData.nerve.current}/${userAccountData.nerve.maximum} (${userAccountData.nerve.isFull ? 'FULL' : `full in ~${userAccountData.nerve.fulltimeMinutes}m`}) | Happy ${userAccountData.happy.current}/${userAccountData.happy.maximum} | Life ${userAccountData.life.current}/${userAccountData.life.maximum}\n`;
         accountContext += `Cooldowns: Drug: ${userAccountData.cooldowns.drug > 0 ? `${userAccountData.cooldowns.drugMinutes}m left` : 'Ready'} | Booster: ${userAccountData.cooldowns.booster > 0 ? `${userAccountData.cooldowns.boosterMinutes}m left` : 'Ready'} | Med: ${userAccountData.cooldowns.medical > 0 ? `${userAccountData.cooldowns.medicalMinutes}m left` : 'Ready'}\n`;
         accountContext += `Location: ${userAccountData.travel.isTraveling ? `Flying to ${userAccountData.travel.destination}` : (userAccountData.travel.destination || 'Torn City')} | Status: ${userAccountData.status.state} (${userAccountData.status.description})\n`;
 
@@ -12968,9 +13011,10 @@ async function generateChatResponse(convoLines = [], hint = "", invokerName = ""
 
     // ── Verified Real-Time Live Torn Account Data Injection ──
     if (userAccountData) {
+        const eTelemetry = userKeys.formatEnergyTelemetryState(userAccountData.energy);
         convoPrompt += `═══ VERIFIED REAL-TIME TORN ACCOUNT DATA FOR ${invokerName} ═══\n`;
         convoPrompt += `Player: ${userAccountData.playerName} [ID: ${userAccountData.playerId}] | Level: ${userAccountData.level || 1} | Rank: ${userAccountData.rank || 'Citizen'} | Age: ${userAccountData.age || 0} days\n`;
-        convoPrompt += `Bars: Energy ${userAccountData.energy.current}/${userAccountData.energy.maximum} (${userAccountData.energy.isFull ? 'FULL' : `${userAccountData.energy.maximum - userAccountData.energy.current} below max, full in ~${userAccountData.energy.fulltimeMinutes}m`}) | Nerve ${userAccountData.nerve.current}/${userAccountData.nerve.maximum} (${userAccountData.nerve.isFull ? 'FULL' : `full in ~${userAccountData.nerve.fulltimeMinutes}m`}) | Happy ${userAccountData.happy.current}/${userAccountData.happy.maximum} | Life ${userAccountData.life.current}/${userAccountData.life.maximum}\n`;
+        convoPrompt += `Bars: Energy ${eTelemetry.label} | Nerve ${userAccountData.nerve.current}/${userAccountData.nerve.maximum} (${userAccountData.nerve.isFull ? 'FULL' : `full in ~${userAccountData.nerve.fulltimeMinutes}m`}) | Happy ${userAccountData.happy.current}/${userAccountData.happy.maximum} | Life ${userAccountData.life.current}/${userAccountData.life.maximum}\n`;
         convoPrompt += `Cooldowns: Drug: ${userAccountData.cooldowns.drug > 0 ? `${userAccountData.cooldowns.drugMinutes}m left` : 'Ready'} | Booster: ${userAccountData.cooldowns.booster > 0 ? `${userAccountData.cooldowns.boosterMinutes}m left` : 'Ready'} | Med: ${userAccountData.cooldowns.medical > 0 ? `${userAccountData.cooldowns.medicalMinutes}m left` : 'Ready'}\n`;
         convoPrompt += `Location: ${userAccountData.travel.isTraveling ? `Flying to ${userAccountData.travel.destination} (${userAccountData.travel.timeLeftMinutes}m left)` : (userAccountData.travel.destination || 'Torn City')} | Status: ${userAccountData.status.state} (${userAccountData.status.description})\n`;
 

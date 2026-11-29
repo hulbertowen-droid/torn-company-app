@@ -329,6 +329,132 @@ CRACKING RIG POWER VS COOLING ARCHITECTURE:
 - Enhancers (+5% Crime Experience & CS gain per item owned): e.g. Cut-Throat Razor (Pickpocketing), Office Chair (Cracking), Lockpicks (Burglary), Card Skimmer, Spray Can, Blank Tokens, etc.`
             }
         ]
+    },
+    {
+        slug: 'Travel',
+        title: 'Torn Wiki: Travel',
+        url: 'https://wiki.torn.com/wiki/Travel',
+        authorityWeight: 1.40,
+        sections: [
+            {
+                header: 'Landing 15-Second Attack Grace Period, Abroad Hospital Rules & Dynamic Capacity',
+                keywords: ['travel', 'traveling', 'fly', 'flying', 'land', 'landing', 'touch down', 'grace period', '15 seconds', '15-second', 'mug', 'protection', 'attack', 'hospital', 'abroad', 'logistics management', 'dynamic capacity'],
+                text: `TORN LANDING ATTACK / MUG GRACE PERIOD (EXACT 15-SECOND RULE):
+- Upon landing at any foreign destination OR returning and landing back in Torn City, travelers receive an exact **15-second attack grace period** (introduced in Patch #189) during which other players CANNOT attack or mug them.
+- You are NOT protected for 60 seconds, and you are NOT immediately vulnerable at 0 seconds upon touchdown — the official grace window is **15 seconds** (though initiating an attack yourself ends your grace protection early).
+
+ABROAD HOSPITALIZATION RULES & RETURNING HOME:
+- If hospitalized while abroad, you cannot board a normal return flight until your hospital timer finishes, EXCEPT players employed in a **5★+ Logistics Management** company (whose special allows traveling back to Torn while hospitalized).
+- While hospitalized abroad, you can wait out the timer, accept a revive, **use medical items carried inside your Travel Inventory** (e.g., First Aid Kits, Morphine), or have another player in the same foreign country send you medical items.
+
+DYNAMIC TRAVEL CAPACITY:
+- Travel carrying capacity updates dynamically mid-flight and abroad if your faction excursion perk, company special, or book expires or changes. Losing a perk immediately removes empty bonus slots, while any slots already holding items stay safe until you unload/sell them.`
+            },
+            {
+                header: 'Travel 2.0 Capacities, Suitcase Enhancers (+1/+2/+3) & Flight Modes',
+                keywords: ['travel 2.0', 'capacity', 'suitcase', 'small suitcase', 'medium suitcase', 'large suitcase', '+1', '+2', '+3', 'airstrip', 'pilot', 'wlt', 'bct', 'standard ticket', '23', '28', 'excursion', 'plushie', 'flower'],
+                text: `TRAVEL 2.0 ITEM CAPACITIES, SUITCASE ENHANCERS & FLIGHT TIERS:
+- Flight Mode Base Capacities & Travel Time Reductions:
+  • Standard Ticket: **10 base capacity** (raised from 5 in Travel 2.0), standard flight time, pays ticket fare.
+  • Private Island Airstrip (requires a hired Pilot): **15 base capacity** (+5 over Standard), **30% faster** flight times, free flights ($0 ticket).
+  • Wind Lines Travel (WLT, 9,000,000 shares passive stock block): **15 base capacity**, **50% faster** flight times, free flights. (Base 15 does NOT stack with Airstrip or BCT.)
+  • Business Class Ticket (BCT): **15 base capacity**, **70% faster** flight times (fastest travel tier), free round-trip.
+- Suitcase Enhancers (Travel 2.0 rebalanced values; non-stacking — only your largest suitcase applies):
+  • Small Suitcase: **+1 item** capacity.
+  • Medium Suitcase: **+2 items** capacity.
+  • Large Suitcase: **+3 items** capacity (down from +4 before Travel 2.0).
+- Faction Excursion Perk & Total Capacities:
+  • Faction Excursion adds up to **+10 items**. Max standard setups are **23 items** on Standard Ticket (10 + 3 Large Suitcase + 10 Faction) and **28 items** on Airstrip / WLT / BCT (15 + 3 Large Suitcase + 10 Faction).
+  • Extra job/book modifiers can push capacity higher (7★ Toy Shop +5 plushies, 7★ Flower Shop +5 flowers, 3★/10★ Cruise Line +2/+3, Smuggling For Beginners book +10). All base flight times were cut by 5.26% in Travel 2.0.`
+            },
+            {
+                header: 'Foreign Shops, Restock Mechanics, Buyback Rates (100% vs 75%) & Torn API Boundaries',
+                keywords: ['foreign shop', 'shop', 'restock', 'restocks', 'timer', 'stock', 'general store', 'arms dealer', 'black market', 'buyback', 'sell back', '75%', '100%', 'torn api', 'yata', 'prometheus', 'torn pda', 'crowdsourced'],
+                text: `FOREIGN SHOPS, RESTOCKS, BUYBACK RATES & TORN API BOUNDARIES:
+- Three Foreign Shop Types Abroad: Every foreign market stocks items across three shop types — **General Stores** (plushies, flowers, consumables), **Arms Dealers** (weapons/armor), and **Black Markets** (drugs, contraband).
+- Selling Items Back to Foreign Shops (Buyback Rates & 100/Trip Limit):
+  • **Black Market shops** buy back their stocked items at **100% (1:1)** of the current foreign shop price.
+  • **Standard foreign shops** (General Stores / Arms Dealers) buy back their stocked items at **75%** of the item's base shop price.
+  • Selling items back increases that shop's stock and is capped at **100 sales of a particular item per trip**.
+- Foreign Restock Timers & Official Torn API Boundary:
+  • Foreign shops hold finite global inventory that players deplete on arrival and that restocks periodically via server-side restock intervals.
+  • **OFFICIAL TORN API LIMITATION:** The official Torn API does **NOT** provide any endpoint for live foreign shop stock counts or exact foreign restock countdown timers. Live stock tables and restock predictions in **YATA**, **Prometheus**, **Torn PDA**, and FactionOS rely exclusively on **crowdsourced snapshots** submitted by players currently visiting those destinations.`
+            }
+        ]
+    },
+    {
+        slug: 'Travel/Patch_History',
+        title: 'Torn Wiki: Travel/Patch History',
+        url: 'https://wiki.torn.com/wiki/Travel/Patch_History',
+        authorityWeight: 1.40,
+        sections: [
+            {
+                header: 'Patch #438 Travel Inventory Item Usage & Patch #189 15-Second Grace Period',
+                keywords: ['patch 438', '#438', '438', 'patch 189', '#189', '189', 'travel inventory', 'mid-air', 'while flying', 'abroad', 'use item', 'medical', 'consumable', 'drugs', 'alcohol', 'first aid', 'morphine', 'travel 2.0', 'grace period'],
+                text: `KEY TRAVEL PATCH HISTORY MECHANICS (PATCH #438 & PATCH #189):
+- **Patch #438 (Traveling 2.0 / Travel Inventory Update):**
+  • Added the **Travel Inventory** panel allowing players to interact with items they brought **while in mid-air flying OR while abroad**!
+  • While flying or abroad, players can **use carried consumable items** (including medical items, drugs, boosters/candy, energy drinks, and alcohol), equip weapons or armor, send items to players in the same country, trash items, and sell items back to foreign shops.
+  • Increased Standard Ticket capacity from 5 to 10, adjusted suitcases to Small +1 / Medium +2 / Large +3, and reduced all travel times by 5.26%.
+  • Updated restrictions on attacking and taking gear abroad.
+- **Patch #189:**
+  • Introduced the **15-second attack grace period** upon landing at a destination after traveling (or arriving back in Torn) so travelers cannot be attacked for the first 15 seconds after touchdown.`
+            }
+        ]
+    },
+    {
+        slug: 'Business_Class_Ticket',
+        title: 'Torn Wiki: Business Class Ticket',
+        url: 'https://wiki.torn.com/wiki/Business_Class_Ticket',
+        authorityWeight: 1.40,
+        sections: [
+            {
+                header: 'Business Class Ticket (BCT) 70% Flight Speed Reduction & Shared 15 Base Capacity',
+                keywords: ['business class ticket', 'bct', '70%', 'flight time', 'duration', 'fastest', '15', 'base capacity', 'airstrip', 'wlt', 'stack'],
+                text: `BUSINESS CLASS TICKET (BCT) MECHANICS:
+- Using a **Business Class Ticket (BCT)** at the Travel Agency books a round-trip Business Class flight at no extra ticket cash fee.
+- **70% Flight Duration Reduction:** BCT cuts standard round-trip flight times by **70%** (the fastest travel speed in Torn, outperforming WLT's 50% cut and a Private Island Airstrip's 30% cut).
+- **Base Carrying Capacity = 15 (Shared Tier, Does NOT Stack with Airstrip/WLT):** BCT provides a **15 base item capacity**, which shares the exact same 15-item base tier as a Private Island Airstrip or Wind Lines Travel (WLT) stock block. Combined with a Large Suitcase (+3) and maxed Faction Excursion (+10), BCT yields **28 standard items** (15 + 3 + 10), not 30+ items.`
+            }
+        ]
+    },
+    {
+        slug: 'Item_Market',
+        title: 'Torn Wiki: Item Market',
+        url: 'https://wiki.torn.com/wiki/Item_Market',
+        authorityWeight: 1.40,
+        sections: [
+            {
+                header: 'Item Market 2.0 5% Sales Tax, 10% Anonymous Fee, Bazaar Removal & City Shop Reselling',
+                keywords: ['item market', 'item market 2.0', 'tax', '5%', 'sales tax', 'fee', 'fees', '10%', 'anonymous', 'anonymously', 'property broker', 'bazaar', 'city shop', 'npc shop', 'resell', 'sell', 'buyback', 'plushie', 'flower', 'museum'],
+                text: `ITEM MARKET 2.0 TAXES, FEES & RESELLING CHANNELS COMPARISON:
+- **Item Market 2.0 5% Sales Tax:** Every completed sale on **Item Market 2.0** incurs a mandatory **5% sales tax** deducted from the seller's payout (Net = Gross × 0.95).
+- **Optional 10% Anonymous Listing Fee:** Choosing to list an item **anonymously** adds an **extra 10% fee** (15% total deduction alongside the 5% tax). Players working in a Property Broker company can have the 10% anonymous listing fee waived, though the 5% base sales tax still applies.
+- **Bazaar Integration Removed:** Item Market 2.0 completely removed individual Bazaar listings/redirection from Item Market search pages.
+
+COMPARING RESELLING CHANNELS (ITEM MARKET VS BAZAAR VS CITY NPC SHOPS):
+- **Item Market 2.0:** Highest buyer visibility, **5% sales tax** (net 95% of sale price). Cash goes straight to cash on hand when sold.
+- **Personal Bazaar / Direct Ghost Trade:** **0% sales tax** (net 100%), best for moving high-volume plushies/flowers/drugs without losing 5%, though Bazaar sales drop cash on hand (buy-mug risk if left open unattended).
+- **Torn City NPC Shops (Bits 'n' Bobs, Pharmacy, Cyber Force, etc.):** Pay a fixed low **NPC sell value** (0% tax, instant cash, zero buyer mug risk), but for imported Plushies, Flowers, Xanax, and travel goods, City NPC shop buy prices are drastically lower than player market prices—so players NEVER resell profitable travel imports to Torn City NPC shops (they use Bazaar, Ghost Trades, Museum Points sets at 10 pts/set, or 5%-taxed Item Market). Note: Foreign shops abroad buy back their own goods at 100% (Black Market) or 75% (Standard).`
+            }
+        ]
+    },
+    {
+        slug: 'Bazaar',
+        title: 'Torn Wiki: Bazaar',
+        url: 'https://wiki.torn.com/wiki/Bazaar',
+        authorityWeight: 1.40,
+        sections: [
+            {
+                header: 'Zero-Fee Bazaar Selling, 250-Point Unlock & Buy-Mug Protection',
+                keywords: ['bazaar', 'bazaars', '0%', 'zero fee', 'no tax', 'no fee', '250 points', 'item market 2.0', 'buy mug', 'buymug', 'directory', 'weav3r'],
+                text: `TORN BAZAAR MECHANICS (ZERO-TAX SELLING VS ITEM MARKET 2.0):
+- Unlocking a personal **Bazaar** costs a one-time **250 Points** at the Points Building.
+- **0% Sales Tax & Listing Fee:** Selling through your Bazaar has **0% sales tax** and **0% listing fee**, bypassing Item Market 2.0's 5% sales tax completely.
+- **Discovery After Item Market 2.0:** Because Bazaar items no longer appear inside Item Market search results, shoppers find Bazaars through your profile link, Torn Trade forums/chat, or external Bazaar directories (such as Weav3r or TornExchange).
+- **Buy-Mug Risk Warning:** Proceeds from a Bazaar purchase go straight into your **Cash on Hand** while open. Heavy travelers and traders avoid buy-mugs by setting high bulk minimums, pricing just before flying out, self-hospitalizing while open, or using safe Direct Trades / Ghost Trades.`
+            }
+        ]
     }
 ];
 

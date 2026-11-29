@@ -696,6 +696,7 @@ function createFreeroamToolExecutor(deps) {
                         if (travelData.pointMarketPrice) out.pointMarketPrice = travelData.pointMarketPrice;
                         if (travelData.bctMarketPrice) out.bctMarketPrice = travelData.bctMarketPrice;
                         out.dataSource = travelData.dataSource || 'yata+prom';
+                        out.apiBoundaryNote = 'IMPORTANT: The official Torn API does NOT provide live foreign shop stock counts or exact foreign restock countdown timers. Stock figures here come from crowdsourced trackers (YATA / Prometheus / Torn PDA) and may change before landing.';
                         out.topTravelRuns = travelData.items
                             .filter(it => Number(it.stock || 0) > 0 && Number(it.profitPerHr || 0) > 0 && it.liquidityTier !== 'trap')
                             .sort((a, b) => Number(b.profitPerHr || 0) - Number(a.profitPerHr || 0))

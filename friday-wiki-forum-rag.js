@@ -32,6 +32,7 @@ const EVIDENCE_TTL_MS = 30 * 60 * 1000;
 const FORUM_CHUNK_TTL_MS = 7 * 24 * 3600 * 1000;
 const MIN_SIMILARITY_SCORE = 0.72;
 const MIN_CHUNK_SCORE = MIN_SIMILARITY_SCORE;
+const WIKI_PRIORITY_BOOST = 0.06;
 
 const evidenceCache = new Map();
 const queryVecCache = new Map();
@@ -120,7 +121,7 @@ const STOP_WORDS = new Set([
 const TORN_DOMAIN_SHORT_TOKENS = new Set([
     'an', 'pi', 'oc', 'cs', 'ce', 'ff', 'jp', 'od', 'cd', 'xp', 'hp', 'rw',
     'sym', 'tci', 'fhg', 'fhc', 'mcs', 'msc', 'prn', 'wsu', 'wlt', 'lsc', 'mun', 'hrg', 'tch', 'sys', 'tcp', 'evl', 'bag', 'cnc', 'msg',
-    'psu', 'cpu', 'gpu', 'dvd', 'fan', '99k', '60k', '50%', '65%', '1%', '2x', '3x', '10*', '10★',
+    'psu', 'cpu', 'gpu', 'dvd', 'fan', 'bct', 'yata', '99k', '60k', '50%', '65%', '1%', '2x', '3x', '10*', '10★',
     '2b', '3b', 'oil', 'rig', 'apr'
 ]);
 
@@ -131,7 +132,8 @@ const KEY_PHRASES = [
     'stock market', 'stocks 3.0', 'share increment', 'share increments', 'doubling', 'unclaimed dividend', 'unclaimed', 'passive',
     'cracking', 'cooling fan', 'cooling fans', 'power supply', 'psu', 'chassis', '50% heat', '65% heat', '1% per minute', 'heat decay', 'locked',
     'drug cooldown', 'booster cooldown', 'crimes 2.0', 'pickpocketing', 'office chair', 'cut-throat razor',
-    'west side university', 'education length', 'city bank', 'oil rig', 'fat cat', 'organized crime', 'checkpoint pass rate', 'crime experience', 'staff upkeep'
+    'west side university', 'education length', 'city bank', 'oil rig', 'fat cat', 'organized crime', 'checkpoint pass rate', 'crime experience', 'staff upkeep',
+    'travel inventory', 'grace period', '15 second', '15-second', 'business class ticket', 'item market', 'anonymous listing', 'sales tax', '5% tax', '5% fee', 'black market', 'foreign shop', 'restock', 'large suitcase', 'mug protection'
 ];
 
 // Core Torn Forum guides worth auto-indexing when a Torn key is present
@@ -245,7 +247,7 @@ function needsWikiOrForumLookup(text) {
     }
 
     const hasQuestionCue = /\?|^(?:what|how|why|when|where|which|who|can|does|do|is|are|should|would|tell\s+me|explain|compare)\b/i.test(clean);
-    const hasTornTopic = /\b(?:torn|wiki|forum|gym|train|happy|jump|xanax|edvd|e-dvd|fhc|booster|drug|overdose|od|rehab|addiction|nerve|crime|crimes|oc|organized\s+crime|cpr|burglary|shoplifting|pickpocketing|skimming|bootlegging|graffiti|hustling|disposal|cracking|chassis|psu|cooling|heat|forgery|scamming|arson|search\s+for\s+cash|merit|honor|medal|education|course|stock|stocks|sym|tci|fhg|wsu|wlt|mcs|prn|increment|unclaimed|dividend|block|bank|apr|company|adult\s+novelties|fitness\s+center|director|special|job\s+point|property|private\s+island|vault|bazaar|item\s+market|mug|hosp|hospital|revive|blood\s+bag|morphine|stat\s+enhancer|skateboard|parachute|boxing\s+gloves|dumbbells|book|travel|airstrip|plushie|flower|museum|point|ranked\s+war|rw|cache|fair\s+fight|ff|retal|chain|respect|abroad|overseas|stealth|dexterity|defense|strength|speed|baldr|armor|weapon|bonus|ammo|racing|poker|casino|russian\s+roulette|bounty|jail|bust|bail|faction|steadfast|voracity|toleration|excursion)\b/i.test(low);
+    const hasTornTopic = /\b(?:torn|wiki|forum|gym|train|happy|jump|xanax|edvd|e-dvd|fhc|booster|drug|overdose|od|rehab|addiction|nerve|crime|crimes|oc|organized\s+crime|cpr|burglary|shoplifting|pickpocketing|skimming|bootlegging|graffiti|hustling|disposal|cracking|chassis|psu|cooling|heat|forgery|scamming|arson|search\s+for\s+cash|merit|honor|medal|education|course|stock|stocks|sym|tci|fhg|wsu|wlt|mcs|prn|increment|unclaimed|dividend|block|bank|apr|company|adult\s+novelties|fitness\s+center|director|special|job\s+point|property|private\s+island|vault|bazaar|item\s+market|mug|hosp|hospital|revive|blood\s+bag|morphine|stat\s+enhancer|skateboard|parachute|boxing\s+gloves|dumbbells|book|travel|airstrip|plushie|flower|museum|point|ranked\s+war|rw|cache|fair\s+fight|ff|retal|chain|respect|abroad|overseas|stealth|dexterity|defense|strength|speed|baldr|armor|weapon|bonus|ammo|racing|poker|casino|russian\s+roulette|bounty|jail|bust|bail|faction|steadfast|voracity|toleration|excursion|fly|flying|flight|flights|restock|restocks|suitcase|bct|ticket|tickets|yata|prometheus|grace\s+period|landing|touch\s+down|travel\s+inventory|black\s+market|anonymous|tax|fee|fees|city\s+shop)\b/i.test(low);
 
     return Boolean(hasTornTopic || (hasQuestionCue && clean.split(/\s+/).length >= 4));
 }
@@ -946,40 +948,137 @@ function scoreTfIdfCosineFallback(query, candidates) {
     }).sort((a, b) => b.similarity - a.similarity);
 }
 
+function splitMultiPartSubQueries(question) {
+    const clean = String(question || '').trim();
+    const out = clean ? [clean] : [];
+    if (clean.length <= 105) return out;
+
+    const parts = clean
+        .split(/(?:\n+|(?<=\?)\s+|(?:^|\s)(?:\d+[).]|[-•])\s+)/)
+        .map(s => s.trim())
+        .filter(s => s.length >= 18 && s.length < clean.length - 10);
+
+    const seen = new Set([clean.toLowerCase()]);
+    for (const p of parts) {
+        const key = p.toLowerCase();
+        if (!seen.has(key)) {
+            seen.add(key);
+            out.push(p);
+            if (out.length >= 5) break;
+        }
+    }
+    return out;
+}
+
+async function embedQueryVectorsBatch(queries = [], geminiKeys = []) {
+    const list = (Array.isArray(queries) ? queries : [queries]).map(q => String(q || '').trim()).filter(Boolean);
+    if (list.length === 0 || !Array.isArray(geminiKeys) || geminiKeys.length === 0) return [];
+
+    const now = Date.now();
+    const resultVecs = new Array(list.length).fill(null);
+    const missingIdx = [];
+
+    for (let i = 0; i < list.length; i++) {
+        const qKey = list[i].toLowerCase().slice(0, 260);
+        const cached = queryVecCache.get(qKey);
+        if (cached && (now - cached.ts) < EVIDENCE_TTL_MS) {
+            resultVecs[i] = cached.vec;
+        } else {
+            missingIdx.push(i);
+        }
+    }
+
+    if (missingIdx.length === 0) return resultVecs.filter(Boolean);
+
+    for (const key of geminiKeys) {
+        try {
+            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents?key=${key}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    requests: missingIdx.map(idx => ({
+                        model: 'models/gemini-embedding-001',
+                        taskType: 'RETRIEVAL_QUERY',
+                        content: { parts: [{ text: list[idx] }] }
+                    }))
+                }),
+                signal: AbortSignal.timeout(5500)
+            });
+            const j = await res.json();
+            if (Array.isArray(j?.embeddings) && j.embeddings.length === missingIdx.length) {
+                for (let k = 0; k < missingIdx.length; k++) {
+                    const vals = j.embeddings[k]?.values;
+                    if (Array.isArray(vals) && vals.length > 0) {
+                        const norm = l2Normalize(vals);
+                        const origIdx = missingIdx[k];
+                        resultVecs[origIdx] = norm;
+                        const qKey = list[origIdx].toLowerCase().slice(0, 260);
+                        if (queryVecCache.size > 300) queryVecCache.delete(queryVecCache.keys().next().value);
+                        queryVecCache.set(qKey, { ts: Date.now(), vec: norm });
+                    }
+                }
+                return resultVecs.filter(Boolean);
+            }
+        } catch (_) {}
+    }
+
+    const single = await embedQueryVector(list[0], geminiKeys);
+    return single ? [single] : resultVecs.filter(Boolean);
+}
+
 async function scoreChunksBySimilarity(question, rawCandidates, geminiKeys = []) {
     const allowLegacy = /\b(?:stocks?\s*2\.0|crimes?\s*1\.0|old\s+crimes)\b/i.test(question || '');
     const candidates = rawCandidates.filter(c => allowLegacy || !isLegacyOrDeprecatedSource(c.title, c.url, c.text));
     if (candidates.length === 0) return { scoredAll: [], passed: [], method: 'none' };
 
+    const subQueries = splitMultiPartSubQueries(question);
     let scoredAll = [];
     let method = 'tfidf-fallback';
 
     if (Array.isArray(geminiKeys) && geminiKeys.length > 0) {
-        const [qVec, chunksOk] = await Promise.all([
-            embedQueryVector(question, geminiKeys),
+        const [qVecs, chunksOk] = await Promise.all([
+            embedQueryVectorsBatch(subQueries, geminiKeys),
             ensureChunkEmbeddingVectors(candidates, geminiKeys)
         ]);
-        if (qVec && chunksOk) {
-            method = 'gemini-embedding-001';
+        if (qVecs.length > 0 && chunksOk) {
+            method = subQueries.length > 1 ? `gemini-embedding-001(${subQueries.length}q)` : 'gemini-embedding-001';
             scoredAll = candidates.map(c => {
                 const cVec = chunkVecCache.get(c._hash || hashChunkContent(c));
-                const sim = cVec ? Math.max(0, Math.min(1, cosineDot(qVec, cVec))) : 0;
-                const rounded = Number(sim.toFixed(4));
-                return { ...c, similarity: rounded, score: rounded };
-            }).sort((a, b) => b.similarity - a.similarity);
+                let rawSim = 0;
+                if (cVec) {
+                    for (const qv of qVecs) {
+                        const d = cosineDot(qv, cVec);
+                        if (d > rawSim) rawSim = d;
+                    }
+                }
+                rawSim = Number(Math.max(0, Math.min(1, rawSim)).toFixed(4));
+                const isOfficialWiki = /^https?:\/\/wiki\.torn\.com\/wiki\//i.test(c.url || '') && c.tier === 'Tier 1: Official Torn Wiki';
+                const rankScore = rawSim >= MIN_SIMILARITY_SCORE
+                    ? Number(Math.min(1.0, rawSim + (isOfficialWiki ? WIKI_PRIORITY_BOOST : 0)).toFixed(4))
+                    : rawSim;
+                return { ...c, similarity: rawSim, score: rankScore, wikiBoosted: Boolean(isOfficialWiki && rawSim >= MIN_SIMILARITY_SCORE) };
+            }).sort((a, b) => b.score - a.score || b.similarity - a.similarity);
         }
     }
 
     if (scoredAll.length === 0) {
-        scoredAll = scoreTfIdfCosineFallback(question, candidates);
+        const tfScored = scoreTfIdfCosineFallback(question, candidates);
+        scoredAll = tfScored.map(c => {
+            const isOfficialWiki = /^https?:\/\/wiki\.torn\.com\/wiki\//i.test(c.url || '') && c.tier === 'Tier 1: Official Torn Wiki';
+            const rankScore = c.similarity >= MIN_SIMILARITY_SCORE
+                ? Number(Math.min(1.0, c.similarity + (isOfficialWiki ? WIKI_PRIORITY_BOOST : 0)).toFixed(4))
+                : c.similarity;
+            return { ...c, score: rankScore, wikiBoosted: Boolean(isOfficialWiki && c.similarity >= MIN_SIMILARITY_SCORE) };
+        }).sort((a, b) => b.score - a.score || b.similarity - a.similarity);
     }
 
-    const passed = scoredAll.filter(c => c.similarity >= MIN_SIMILARITY_SCORE).slice(0, 6);
+    const maxKeep = subQueries.length > 1 ? 8 : 6;
+    const passed = scoredAll.filter(c => c.similarity >= MIN_SIMILARITY_SCORE).slice(0, maxKeep);
     const top5Summary = scoredAll
         .slice(0, 5)
-        .map(c => `${c.title} :: ${c.sectionHeader || 'Section'}=${c.similarity.toFixed(4)}`)
+        .map(c => `${c.title} :: ${c.sectionHeader || 'Section'}=${c.similarity.toFixed(4)}(rank:${c.score.toFixed(4)})`)
         .join(' | ');
-    console.log(`[RAG Similarity] Method=${method} | Cutoff=${MIN_SIMILARITY_SCORE} | Passed=${passed.length}/${scoredAll.length} | Query="${String(question || '').slice(0, 90)}" | RawTop5=[${top5Summary}]`);
+    console.log(`[RAG Similarity] Method=${method} | Cutoff=${MIN_SIMILARITY_SCORE} | WikiBoost=+${WIKI_PRIORITY_BOOST} | Passed=${passed.length}/${scoredAll.length} | Query="${String(question || '').slice(0, 90)}" | RawTop5=[${top5Summary}]`);
 
     return { scoredAll, passed, method };
 }
@@ -1193,13 +1292,13 @@ async function gatherTornWikiAndForumEvidence(question, tornApiKey = '', geminiK
     const { passed: rankedChunks } = await scoreChunksBySimilarity(question, candidatePool, geminiKeys);
 
     // 5. Assign numeric [1], [2], ... chunk IDs for strict citation tracking
-    const finalChunks = rankedChunks.slice(0, 6).map((ch, idx) => ({
+    const finalChunks = rankedChunks.slice(0, 8).map((ch, idx) => ({
         id: String(idx + 1),
         title: ch.title,
         url: ch.url,
         tier: ch.tier,
         similarity: ch.similarity,
-        score: ch.similarity,
+        score: ch.score ?? ch.similarity,
         sectionHeader: ch.sectionHeader,
         text: ch.text
     }));
@@ -1209,15 +1308,15 @@ async function gatherTornWikiAndForumEvidence(question, tornApiKey = '', geminiK
         title: ch.title,
         url: ch.url,
         similarity: ch.similarity,
-        score: ch.similarity
+        score: ch.score ?? ch.similarity
     }));
 
     let contextBlock = '';
     if (finalChunks.length > 0) {
-        contextBlock = `═══ VERIFIED TORN WIKI & FORUM CHUNKS (COSINE SIMILARITY >= ${MIN_SIMILARITY_SCORE}) ═══\n`;
-        contextBlock += `Cite ONLY the chunk numbers [1], [2], etc. that you actually use to answer, and list them on a final line as [[CITED: 1, 2]] (or [[CITED: NONE]] if none were used).\n\n`;
+        contextBlock = `═══ VERIFIED TORN WIKI & FORUM CHUNKS (COSINE SIMILARITY >= ${MIN_SIMILARITY_SCORE} | WIKI PRIORITIZED) ═══\n`;
+        contextBlock += `Prefer Official Torn Wiki chunks [wiki.torn.com] as the primary authority for hard game rules/formulas, and cite ONLY the chunk numbers [1], [2], etc. that you actually use on a final line as [[CITED: 1, 2]] (or [[CITED: NONE]] if none were used).\n\n`;
         for (const ch of finalChunks) {
-            contextBlock += `[${ch.id}] (${ch.tier} | Cosine Similarity: ${ch.similarity.toFixed(3)}) ${ch.title} — ${ch.url}\n${ch.text}\n\n`;
+            contextBlock += `[${ch.id}] (${ch.tier} | Similarity: ${ch.similarity.toFixed(3)}) ${ch.title} — ${ch.url}\n${ch.text}\n\n`;
         }
         contextBlock += `══════════════════════════════════════════════════════════════════════════════\n\n`;
     }
@@ -1242,6 +1341,7 @@ async function gatherTornWikiAndForumEvidence(question, tornApiKey = '', geminiK
 module.exports = {
     MIN_SIMILARITY_SCORE,
     MIN_CHUNK_SCORE,
+    WIKI_PRIORITY_BOOST,
     needsWikiOrForumLookup,
     isPurePersonalAccountQuery,
     ensureTornEncyclopediaSynced,
