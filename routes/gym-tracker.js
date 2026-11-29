@@ -1401,6 +1401,17 @@ function buildMemberRecord(pId, bRec, info, callerId, isLeadership, customStart 
     };
 }
 
+function fmtOrdinal(n) {
+    const v = Math.abs(Math.floor(n));
+    const mod100 = v % 100;
+    if (mod100 >= 11 && mod100 <= 13) return `${v}th`;
+    const mod10 = v % 10;
+    if (mod10 === 1) return `${v}st`;
+    if (mod10 === 2) return `${v}nd`;
+    if (mod10 === 3) return `${v}rd`;
+    return `${v}th`;
+}
+
 function attachTbsPercentiles(builtPairs) {
     // Rank ALL confirmed members with known total stats server-side, expose ONLY percentile rank (never raw TBS)
     const ranked = builtPairs
@@ -1413,7 +1424,7 @@ function attachTbsPercentiles(builtPairs) {
         const pct = n === 1 ? 100 : Math.max(1, Math.min(99, Math.round(((idx + 1) / n) * 100)));
         const topPct = Math.max(1, 100 - pct);
         p.publicRecord.tbsPercentile = pct;
-        p.publicRecord.tbsPercentileLabel = pct >= 50 ? `Top ${topPct}% (${pct}th pct)` : `${pct}th pct`;
+        p.publicRecord.tbsPercentileLabel = pct >= 50 ? `Top ${topPct}% (${fmtOrdinal(pct)} pct)` : `${fmtOrdinal(pct)} pct`;
     });
 }
 
