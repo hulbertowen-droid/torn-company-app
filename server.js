@@ -12959,7 +12959,7 @@ async function askTornAI(message, history = [], userAccountData = null, invokerN
             }))
             : Promise.resolve({ contextBlock: '', sources: [], candidateChunks: [], emptyContext: false, usedWikiOrForum: false }),
         yataTriggered
-            ? yataForeignStock.buildYataPromptContext(message, { apiKey: primaryKey || userTornKey, travelCapacityInfo }).catch((err) => ({
+            ? yataForeignStock.buildYataPromptContext(message, { apiKey: primaryKey || userTornKey, travelCapacityInfo: travelCapInfo }).catch((err) => ({
                 triggered: true,
                 ok: false,
                 error: err.message,
