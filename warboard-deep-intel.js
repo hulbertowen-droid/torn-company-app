@@ -512,7 +512,7 @@ async function fetchFactionDeep(facId, fallbackKey = '') {
                 maxScore: Math.round(maxScore),
                 avgDurationHours,
                 fastestWinHours: fastestWinH,
-                longestWarHours,
+                longestWarHours: longestWarH,
                 avgPtsPerHr,
                 avgAttacksPerWar: repWarCount > 0 ? Math.round(sumAttacks / repWarCount) : null,
                 avgHitsPerHr: repWarCount > 0 ? Number((sumHitsPerHr / repWarCount).toFixed(1)) : null,
@@ -530,7 +530,8 @@ async function fetchFactionDeep(facId, fallbackKey = '') {
         cache.factions[id] = entry;
         scheduleSave();
         return entry;
-    } catch (_) {
+    } catch (err) {
+        console.error('[DeepIntel] fetchFactionDeep error:', err?.message || err);
         return existing || null;
     }
 }
