@@ -63,6 +63,7 @@ const weeklyDigestModule = require('./weekly-digest');
 const sessionManager = require('./session-manager');
 const tornApiManager = require('./torn-api-manager');
 const warboardBroadcaster = require('./warboard-broadcaster');
+const warboardRoomEngine = require('./warboard-room-engine');
 const retalEngine = require('./retal_engine');
 const promotionManager = require('./promotion-manager');
 promotionManager.initPromotionManager(null);
@@ -577,6 +578,9 @@ async function loadConfigFromMongo() {
             }
             if (saved.userAlertPrefs) {
                 userAlerts.importPrefsFromMongo(saved.userAlertPrefs);
+            }
+            if (saved.warboardRoomState) {
+                warboardRoomEngine.importState(saved.warboardRoomState);
             }
             if (saved.battleStatsHistory) {
                 battleStatsHistory = { ...(battleStatsHistory || {}), ...(saved.battleStatsHistory || {}) };
@@ -1572,6 +1576,7 @@ function saveToMongo() {
                 warFlightArchive,
                 warAuditArchive,
                 lastWarboardPayload: lastGoodWarboardPayload,
+                warboardRoomState: warboardRoomEngine.exportState(),
                 userApiKeys: userKeys.exportEncryptedForMongo(),
                 userAlertPrefs: userAlerts.exportPrefsForMongo(),
                 verifiedDiscordUsers: (typeof verifiedDiscordToTorn !== 'undefined' ? verifiedDiscordToTorn : {}),
@@ -2279,6 +2284,7 @@ function processWarAttack(atk, myFactionId, enemyFactionId, warStart, warEnd = 0
     if (warEnd && warEnd > 0 && atkTime > warEnd) return;
     
     fState.processedAttackIds.add(atkKey);
+    try { warboardRoomEngine.ingestAttack(myFactionId, atk, myFactionId, enemyFactionId, warStart, warEnd); } catch (_) {}
 
     if (atk.attacker_id && atk.attacker_name) playerNameCache[atk.attacker_id.toString()] = atk.attacker_name;
     if (atk.defender_id && atk.defender_name) playerNameCache[atk.defender_id.toString()] = atk.defender_name;
@@ -11039,6 +11045,7 @@ app.get('/api/warboard', async (req, res) => {
             // Cache is fresh enough — serve immediately
             const cacheAge = cachedPayload._builtAt ? (Date.now() - cachedPayload._builtAt) : 0;
             if (cacheAge < 120_000) { // < 2 minutes old
+                warboardRoomEngine.enrichPayload(myFacIdFast, cachedPayload);
                 return sendWarboardResponse(req, res, cachedPayload);
             }
         }
@@ -11423,6 +11430,7 @@ app.get('/api/warboard', async (req, res) => {
                 .slice(0, 50),
             warInfo: activeWar ? {
                 active: true,
+                warId: activeWar.id || null,
                 start: activeWar.war?.start || 0,
                 end: activeWar.war?.end || 0,
                 target: activeWar.war?.target || 0,
@@ -11482,6 +11490,8 @@ app.get('/api/warboard', async (req, res) => {
         };
 
         if (friendlyMembers.length > 0) {
+            warboardRoomEngine.enrichPayload(myFacId, payload);
+            warboardRoomEngine.recordWarboardTick(myFacId, payload, myData?.attacks || null);
             lastGoodWarboardByFaction[myFacId] = payload;
             const hostFacId = String(discordConfig.factionId || dynamicFactionId || "52355");
             if (String(myFacId) === hostFacId) {
@@ -34230,7 +34240,8 @@ async function refreshWarboardBackground() {
     if (!apiKey) return;
 
     try {
-        let myData = await cachedTornFetch(`https://api.torn.com/faction/${facId}?selections=basic,rankedwars,chain&key=${apiKey}`, `my_faction_bg_${facId}`, 4000);
+        warboardRoomEngine.recordTornCall('bg_my_faction');
+        let myData = await cachedTornFetch(`https://api.torn.com/faction/${facId}?selections=basic,rankedwars,chain,attacks&key=${apiKey}`, `my_faction_bg_${facId}`, 4000);
         if (!myData || myData.error || !myData.members) return;
 
         let enemyId = autoDetectEnemyFaction(myData);
@@ -34245,7 +34256,9 @@ async function refreshWarboardBackground() {
         }
         let enemyDataResult = { members: {} };
         if (enemyId) {
+            warboardRoomEngine.recordTornCall('bg_enemy_faction');
             enemyDataResult = await cachedTornFetch(`https://api.torn.com/faction/${enemyId}?selections=basic,chain&key=${getNextApiKey() || apiKey || TORN_API_KEY}`, `enemy_faction_bg_${enemyId}`, 4000);
+            await warboardRoomEngine.fetchEnemyV2MembersCached(enemyId, getNextApiKey() || apiKey || TORN_API_KEY);
         }
 
         const nowSec = Math.floor(Date.now() / 1000);
@@ -34449,8 +34462,12 @@ async function refreshWarboardBackground() {
             detectedEnemyId: enemyId,
             premiumActive: isPremium,
             syncStatus: fState.syncStatus,
+            recentAttacks: Object.values(myData?.attacks || {})
+                .sort((a, b) => (b.timestamp_ended || 0) - (a.timestamp_ended || 0))
+                .slice(0, 50),
             warInfo: activeWar ? {
                 active: true,
+                warId: activeWar.id || null,
                 start: activeWar.war?.start || 0,
                 end: activeWar.war?.end || 0,
                 target: activeWar.war?.target || 0,
@@ -34509,6 +34526,8 @@ async function refreshWarboardBackground() {
             }
         };
         payload._builtAt = Date.now();
+        warboardRoomEngine.enrichPayload(facId, payload);
+        warboardRoomEngine.recordWarboardTick(facId, payload, myData?.attacks || null);
 
         lastGoodWarboardPayload = payload;
         lastGoodWarboardByFaction[facId] = payload;
@@ -34524,6 +34543,24 @@ async function refreshWarboardBackground() {
 
 setInterval(refreshWarboardBackground, 45000);
 setTimeout(refreshWarboardBackground, 5000);
+
+// ── Warboard Room Analytics, Playbook, Orders, Notes & Archive Routes ──
+const warboardRoomRouter = warboardRoomEngine.createRouter({
+    resolveFactionId,
+    getFactionWarState,
+    getApiKeyForReq: (req, fid) => req.userTornKey || req.headers['x-api-key'] || getFactionDiscordConfig(fid)?.apiKey || discordConfig.apiKey || TORN_API_KEY || getNextApiKey(),
+    warboardBroadcaster,
+    sendChannelMessage,
+    getDiscordConfig: () => discordConfig,
+    getWarAuditArchive: () => warAuditArchive,
+    saveWarAuditArchive: (warId, entry) => {
+        if (typeof warAuditArchive !== 'undefined' && warAuditArchive) warAuditArchive[warId] = entry;
+    },
+    getLastWarboardPayload: (fid) => lastGoodWarboardByFaction[String(fid)] || lastGoodWarboardPayload,
+    saveToMongo
+});
+app.use('/api/warboard', warboardRoomRouter);
+app.post('/api/save-war', warboardRoomRouter._handleSaveWar);
 
 // ── Catch-All JSON Responders for /api/* (Guarantees valid JSON, never HTML) ──
 app.use('/api', (req, res) => {

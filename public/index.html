@@ -27,6 +27,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/global.css?v=4.4.0">
+    <link rel="stylesheet" href="/warboard.css?v=5.0.0">
     
     <script>
     (function(){
@@ -57,6 +58,11 @@
     <script src="/friday-intro.js?v=1.0.0"></script>
     <script src="/friday-helper.js?v=4.5.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
+    <script src="/warboard-app.js?v=5.0.0"></script>
+    <script src="/warboard-modules.js?v=5.0.0"></script>
+    <script src="/warboard-strategy.js?v=5.0.0"></script>
+    <script src="/warboard-intel.js?v=5.0.0"></script>
+    <script src="/warboard-extras.js?v=5.0.0"></script>
 
     <style>
     /* ══════════════════════════════════════════════════════════════════════════
@@ -750,478 +756,700 @@
                 </div>
             </div>
 
-            <!-- PAGE HEADER -->
-            <div class="page-header" style="margin-bottom: 14px;">
-                <div class="page-title">
-                    <div class="live-dot"></div>
-                    Live Warboard
+            <!-- ══════════════════════════════════════════════════════════════════════════
+               STICKY COMMAND STRIP + DISMISSIBLE BANNERS + 6 SUB-TAB BAR
+               ══════════════════════════════════════════════════════════════════════════ -->
+            <div class="wb-sticky-shell" id="wb-sticky-shell">
+                <div class="wb-cmd-strip">
+                    <div class="wb-cmd-matchup">
+                        <div style="display:flex;align-items:center;gap:6px;font-weight:900;font-size:0.86rem;">
+                            <div class="live-dot"></div>
+                            <span class="wb-hide-mobile">Warboard</span>
+                        </div>
+                        <div class="wb-cmd-score-pill wb-tnum">
+                            <span class="wb-cmd-score-us" id="strip-score-us">0</span>
+                            <span style="color:var(--text-tertiary);">vs</span>
+                            <span class="wb-cmd-score-them" id="strip-score-them">0</span>
+                        </div>
+                        <span class="wb-cmd-lead-chip tied wb-tnum" id="strip-lead-pill">STANDBY</span>
+                    </div>
+
+                    <div class="wb-cmd-telemetry">
+                        <span class="wb-cmd-chip wb-tnum" title="War Elapsed Time">⏱️ <strong id="strip-elapsed">00h 00m</strong></span>
+                        <span class="wb-cmd-chip wb-tnum wb-hide-mobile" title="Current 1%/hr Target Lead Decay">📉 <strong id="strip-decay">-0/hr</strong></span>
+                        <span class="wb-cmd-chip wb-tnum wb-hide-mobile" title="Estimated Time to Victory">🏁 <strong id="strip-etv">—</strong></span>
+                        <span class="wb-cmd-chip chain-us wb-tnum" id="strip-chain-us-chip" title="Friendly Chain Hits & Cooldown">🔗 <strong id="strip-chain-us">0 • --:--</strong></span>
+                        <span class="wb-cmd-chip chain-them wb-tnum wb-hide-mobile" id="strip-chain-them-chip" title="Enemy Chain Hits & Cooldown">⚔️ <strong id="strip-chain-them">0 • --:--</strong></span>
+                        <span class="wb-cmd-chip wb-tnum wb-hide-mobile" title="Torn City Time (UTC)">🕒 <strong id="strip-tct-clock">--:--:-- TCT</strong></span>
+                        <span class="wb-cmd-chip wb-hide-mobile" id="strip-ws-pill"><span style="color:var(--wb-caution);">●</span> <strong>POLL</strong></span>
+                        <span id="last-updated" style="font-size:0.7rem;color:var(--text-tertiary);white-space:nowrap;">—</span>
+                    </div>
+
+                    <div class="wb-cmd-actions">
+                        <button type="button" class="wb-icon-btn" onclick="fetchWarboard(true)" title="Force Refresh Now">↻</button>
+                        <button type="button" class="wb-icon-btn" id="btn-sim-mode" onclick="toggleWarSimulation()" title="Preview Active Ranked War HUD">⚔️ Sim</button>
+                        <button type="button" class="wb-icon-btn wb-hide-mobile" onclick="openSaveWarModal()" title="Archive Current or Completed War">💾</button>
+                        <button type="button" class="wb-icon-btn" id="btn-strip-audio" onclick="toggleAudioAlerts()" title="Toggle Chain & War Alerts">🔔</button>
+                        <button type="button" class="wb-icon-btn" onclick="wbToggleRightRail()" title="Toggle Orders & Feed Drawer">📋</button>
+                    </div>
                 </div>
-                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                    <button id="btn-sim-mode" onclick="toggleWarSimulation()" class="btn-filter" style="padding:6px 12px;font-size:0.78rem;" title="Preview Active Ranked War HUD">⚔️ Sim War View</button>
-                    <span id="last-updated" style="font-size:0.76rem;color:var(--text-tertiary);"></span>
-                    <button onclick="openSaveWarModal()" class="btn-filter" style="padding:6px 12px;font-size:0.78rem;">💾 Archive War</button>
+
+                <!-- Simulation Mode Banner -->
+                <div class="wb-dismiss-banner sim" id="wb-sim-banner" style="display:none;">
+                    <span>🧪 <strong>SIMULATION MODE ACTIVE</strong> — Displaying synthetic 100v100 32-hour war scenario for command &amp; trajectory preview.</span>
+                    <button type="button" class="wb-btn primary" onclick="toggleWarSimulation()">Exit Simulation</button>
                 </div>
+
+                <!-- Approaching Bonus Alert Banner (Dismissible per milestone) -->
+                <div class="wb-dismiss-banner bonus" id="bonus-milestone-banner" style="display:none;">
+                    <span>🔥 <strong>BONUS HIT ALERT:</strong> Friendly chain is <span id="bonus-hits-left">5</span> hits away from bonus milestone <span id="bonus-milestone-val" style="background:rgba(245,158,11,0.28);padding:2px 7px;border-radius:4px;">#250</span>!</span>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                        <button type="button" class="wb-btn caution" onclick="wbSwitchTab('strategy')">Bonus Planner</button>
+                        <button type="button" class="wb-banner-close" onclick="wbDismissBonusBanner()" title="Dismiss for this milestone">×</button>
+                    </div>
+                </div>
+
+                <!-- 6 Hash-Routed Sub-Tabs -->
+                <nav class="wb-subtabs" role="tablist" aria-label="Warboard Sub-Tabs">
+                    <button type="button" class="wb-tab-btn active" role="tab" data-wb-tab="overview" onclick="wbSwitchTab('overview')">📊 Overview <span class="wb-tab-kbd">1</span></button>
+                    <button type="button" class="wb-tab-btn" role="tab" data-wb-tab="trajectory" onclick="wbSwitchTab('trajectory')">📈 Trajectory <span class="wb-tab-kbd">2</span></button>
+                    <button type="button" class="wb-tab-btn" role="tab" data-wb-tab="targets" onclick="wbSwitchTab('targets')">🎯 Targets <span class="wb-tab-badge wb-tnum" id="tab-badge-okay">0</span> <span class="wb-tab-kbd">3</span></button>
+                    <button type="button" class="wb-tab-btn" role="tab" data-wb-tab="strategy" onclick="wbSwitchTab('strategy')">🧠 Strategy Lab <span class="wb-tab-kbd">4</span></button>
+                    <button type="button" class="wb-tab-btn" role="tab" data-wb-tab="intel" onclick="wbSwitchTab('intel')">🛰️ Intel <span class="wb-tab-kbd">5</span></button>
+                    <button type="button" class="wb-tab-btn" role="tab" data-wb-tab="our-side" onclick="wbSwitchTab('our-side')">🛡️ Our Side <span class="wb-tab-kbd">6</span></button>
+                </nav>
             </div>
 
             <!-- ══════════════════════════════════════════════════════════════════════════
-               1. FULL TORN RANKED WAR TUG-OF-WAR COMMAND HEADER
+               12-COLUMN WAR ROOM WORKSPACE + STICKY RIGHT RAIL
                ══════════════════════════════════════════════════════════════════════════ -->
-            <div class="war-command-header" id="war-command-header">
-                <div class="war-header-top">
-                    <!-- Friendly Faction Side -->
-                    <div class="faction-side friendly">
-                        <div class="faction-flag friendly" id="fac-flag-us">🕷️</div>
-                        <div class="faction-meta">
-                            <div class="fac-name">
-                                <a id="fac-name-us" href="#" target="_blank">Spider-Verse</a>
-                                <span class="badge" id="fac-rank-us" style="background:rgba(16,185,129,0.15);color:var(--war-green);font-size:0.68rem;padding:2px 6px;">RANKED</span>
+            <div class="wb-workspace" id="wb-workspace">
+                <main class="wb-main-col">
+
+                    <!-- ══ TAB 1: OVERVIEW ═════════════════════════════════════════════ -->
+                    <section class="wb-tabpanel active" id="wb-panel-overview" data-wb-panel="overview">
+                        <!-- Peacetime Standby Recap Banner (populated automatically when war is inactive/upcoming) -->
+                        <div id="wb-peacetime-standby" style="display:none;"></div>
+
+                        <!-- War Command Header & Dual Chain Trackers -->
+                        <div class="wb-card accent-friendly" data-card-id="overview-cmd">
+                            <div class="wb-card-header">
+                                <div class="wb-card-head-left">
+                                    <span class="wb-card-icon">⚔️</span>
+                                    <div class="wb-card-title-wrap">
+                                        <div class="wb-card-title">Ranked War Tug-of-War &amp; Dual Chains</div>
+                                        <div class="wb-card-sub">Live score differential, 1%/hr target decay, and active chains</div>
+                                    </div>
+                                </div>
+                                <div class="wb-card-head-right">
+                                    <span class="wb-updated-stamp">—</span>
+                                    <button type="button" class="wb-card-ctrl" data-wb-collapse onclick="wbToggleCardCollapse(this)" title="Collapse / Expand">▾</button>
+                                </div>
                             </div>
-                            <div class="fac-sub" id="fac-id-us">ID: — • — Members</div>
-                        </div>
-                        <div class="faction-score-box">
-                            <div class="fac-score-num friendly" id="cmd-score-us">0</div>
-                        </div>
-                    </div>
+                            <div class="wb-card-body flush">
+                                <div class="war-command-header" id="war-command-header" style="margin-bottom:0;border:none;border-radius:0;">
+                                    <div class="war-header-top">
+                                        <div class="faction-side friendly">
+                                            <div class="faction-flag friendly" id="fac-flag-us">🕷️</div>
+                                            <div class="faction-meta">
+                                                <div class="fac-name">
+                                                    <a id="fac-name-us" href="#" target="_blank">Spider-Verse</a>
+                                                    <span class="badge" id="fac-rank-us" style="background:rgba(16,185,129,0.15);color:var(--war-green);font-size:0.68rem;padding:2px 6px;">RANKED</span>
+                                                </div>
+                                                <div class="fac-sub" id="fac-id-us">ID: — • — Members</div>
+                                            </div>
+                                            <div class="faction-score-box">
+                                                <div class="fac-score-num friendly" id="cmd-score-us">0</div>
+                                            </div>
+                                        </div>
 
-                    <!-- Tug of War Progress Bar -->
-                    <div class="tug-center">
-                        <div class="tug-lead-pill tied" id="cmd-lead-tag">⚔️ STANDBY</div>
-                        <div class="tug-bar-track">
-                            <div class="tug-bar-fill-us" id="cmd-bar-us" style="width: 50%;"></div>
-                            <div class="tug-bar-center-tick" title="0 Lead Center Tick"></div>
-                            <div class="tug-bar-fill-them" id="cmd-bar-them" style="width: 50%;"></div>
-                        </div>
-                        <div class="tug-meta-row">
-                            <span>Enemy Lead: <strong id="cmd-pct-them" style="color:var(--war-red);">0%</strong></span>
-                            <span id="cmd-lead-center" style="font-weight:700;white-space:nowrap;">Lead: <strong id="cmd-lead-display" style="color:var(--war-green);">+0</strong> / <span id="cmd-target-val">15,000 pts</span> (<span id="cmd-target-lead-pct">0%</span> of Target)</span>
-                            <span>Our Lead: <strong id="cmd-pct-us" style="color:var(--war-green);">0%</strong></span>
-                        </div>
-                    </div>
+                                        <div class="tug-center">
+                                            <div class="tug-lead-pill tied" id="cmd-lead-tag">⚔️ STANDBY</div>
+                                            <div class="tug-bar-track">
+                                                <div class="tug-bar-fill-us" id="cmd-bar-us" style="width: 50%;"></div>
+                                                <div class="tug-bar-center-tick" title="0 Lead Center Tick"></div>
+                                                <div class="tug-bar-fill-them" id="cmd-bar-them" style="width: 50%;"></div>
+                                            </div>
+                                            <div class="tug-meta-row">
+                                                <span>Enemy Lead: <strong id="cmd-pct-them" style="color:var(--war-red);">0%</strong></span>
+                                                <span id="cmd-lead-center" style="font-weight:700;white-space:nowrap;">Lead: <strong id="cmd-lead-display" style="color:var(--war-green);">+0</strong> / <span id="cmd-target-val">15,000 pts</span> (<span id="cmd-target-lead-pct">0%</span> of Target)</span>
+                                                <span>Our Lead: <strong id="cmd-pct-us" style="color:var(--war-green);">0%</strong></span>
+                                            </div>
+                                        </div>
 
-                    <!-- Enemy Faction Side -->
-                    <div class="faction-side enemy">
-                        <div class="faction-score-box">
-                            <div class="fac-score-num enemy" id="cmd-score-them">0</div>
-                        </div>
-                        <div class="faction-meta">
-                            <div class="fac-name">
-                                <span class="badge" id="fac-rank-them" style="background:rgba(239,68,68,0.15);color:var(--war-red);font-size:0.68rem;padding:2px 6px;">RANKED</span>
-                                <a id="fac-name-them" href="#" target="_blank">Scanning Matchup...</a>
-                            </div>
-                            <div class="fac-sub" id="fac-id-them">Loading Targets...</div>
-                        </div>
-                        <div class="faction-flag enemy" id="fac-flag-them">⚔️</div>
-                    </div>
-                </div>
+                                        <div class="faction-side enemy">
+                                            <div class="faction-score-box">
+                                                <div class="fac-score-num enemy" id="cmd-score-them">0</div>
+                                            </div>
+                                            <div class="faction-meta">
+                                                <div class="fac-name">
+                                                    <span class="badge" id="fac-rank-them" style="background:rgba(239,68,68,0.15);color:var(--war-red);font-size:0.68rem;padding:2px 6px;">RANKED</span>
+                                                    <a id="fac-name-them" href="#" target="_blank">Scanning Matchup...</a>
+                                                </div>
+                                                <div class="fac-sub" id="fac-id-them">Loading Targets...</div>
+                                            </div>
+                                            <div class="faction-flag enemy" id="fac-flag-them">⚔️</div>
+                                        </div>
+                                    </div>
 
-                <!-- War Elapsed & 1%/hr Decay Telemetry -->
-                <div class="war-telemetry-strip" id="war-telemetry-strip">
-                    <div class="telemetry-item">
-                        <span class="telemetry-label">⏱️ War Time:</span>
-                        <span class="telemetry-val" id="tel-elapsed" style="color:var(--war-cyan);">00h 00m 00s</span>
-                    </div>
-                    <div class="telemetry-item">
-                        <span class="telemetry-label">📉 1%/hr Decay:</span>
-                        <span class="telemetry-val" id="tel-decay" style="color:var(--war-amber);">-0 pts/hr</span>
-                    </div>
-                    <div class="telemetry-item">
-                        <span class="telemetry-label">⏳ Next Target Drop:</span>
-                        <span class="telemetry-val" id="tel-next-drop" style="color:var(--text-primary);">--:--</span>
-                    </div>
-                    <div class="telemetry-item">
-                        <span class="telemetry-label">🏁 Est. Time to Victory (ETV):</span>
-                        <span class="telemetry-val" id="tel-etv" style="color:var(--text-tertiary);">— (Standby)</span>
-                    </div>
-                    <div class="telemetry-item">
-                        <span class="telemetry-label">🛡️ War Status:</span>
-                        <span class="telemetry-val" id="tel-status" style="color:var(--war-green);">Peacetime Standby</span>
-                    </div>
-                </div>
+                                    <div class="war-telemetry-strip" id="war-telemetry-strip">
+                                        <div class="telemetry-item">
+                                            <span class="telemetry-label">⏱️ War Time:</span>
+                                            <span class="telemetry-val" id="tel-elapsed" style="color:var(--war-cyan);">00h 00m 00s</span>
+                                        </div>
+                                        <div class="telemetry-item">
+                                            <span class="telemetry-label">📉 1%/hr Decay:</span>
+                                            <span class="telemetry-val" id="tel-decay" style="color:var(--war-amber);">-0 pts/hr</span>
+                                        </div>
+                                        <div class="telemetry-item">
+                                            <span class="telemetry-label">⏳ Next Target Drop:</span>
+                                            <span class="telemetry-val" id="tel-next-drop" style="color:var(--text-primary);">--:--</span>
+                                        </div>
+                                        <div class="telemetry-item">
+                                            <span class="telemetry-label">🏁 Est. Time to Victory (ETV):</span>
+                                            <span class="telemetry-val" id="tel-etv" style="color:var(--text-tertiary);">— (Standby)</span>
+                                        </div>
+                                        <div class="telemetry-item">
+                                            <span class="telemetry-label">🛡️ War Status:</span>
+                                            <span class="telemetry-val" id="tel-status" style="color:var(--war-green);">Peacetime Standby</span>
+                                        </div>
+                                    </div>
 
-                <!-- Dual Live Chain Trackers -->
-                <div class="dual-chain-grid">
-                    <!-- Friendly Chain Tracker -->
-                    <div class="chain-box friendly" id="friendly-chain-box">
-                        <div style="display:flex;align-items:center;gap:10px;">
-                            <span style="font-size:1.3rem;">🔗</span>
-                            <div>
-                                <div style="font-size:0.75rem;color:var(--text-tertiary);text-transform:uppercase;font-weight:800;">Friendly Chain</div>
-                                <div style="font-size:1.15rem;font-weight:900;color:var(--war-green);font-family:var(--font-mono);">
-                                    <span id="chain-hits-us">0</span> / <span id="chain-goal-us">0</span>
-                                    <span class="ff-pill" id="chain-mult-us" style="font-size:0.68rem;margin-left:6px;">1.00x Mult</span>
+                                    <div class="dual-chain-grid">
+                                        <div class="chain-box friendly" id="friendly-chain-box">
+                                            <div style="display:flex;align-items:center;gap:10px;">
+                                                <span style="font-size:1.3rem;">🔗</span>
+                                                <div>
+                                                    <div style="font-size:0.75rem;color:var(--text-tertiary);text-transform:uppercase;font-weight:800;">Friendly Chain</div>
+                                                    <div style="font-size:1.15rem;font-weight:900;color:var(--war-green);font-family:var(--font-mono);">
+                                                        <span id="chain-hits-us">0</span> / <span id="chain-goal-us">0</span>
+                                                        <span class="ff-pill" id="chain-mult-us" style="font-size:0.68rem;margin-left:6px;">1.00x Mult</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div style="text-align:right;">
+                                                <div style="font-size:0.75rem;color:var(--text-tertiary);font-weight:700;">Cooldown Timer</div>
+                                                <div style="font-size:1.4rem;font-weight:900;font-family:var(--font-mono);" id="chain-timer-us">00:00</div>
+                                            </div>
+                                            <div style="display:flex;align-items:center;gap:8px;width:100%;margin-top:4px;border-top:1px solid rgba(255,255,255,0.06);padding-top:6px;">
+                                                <button id="btn-chain-watch" onclick="toggleChainWatch()" class="btn-filter" style="padding:3px 8px;font-size:0.72rem;">👁️ Watch Chain</button>
+                                                <span id="chain-watcher-label" style="font-size:0.72rem;color:var(--text-tertiary);">Watcher: None</span>
+                                                <button id="btn-chain-audio" onclick="toggleAudioAlerts()" class="btn-filter" style="padding:3px 8px;font-size:0.72rem;margin-left:auto;">🔔 Alerts ON</button>
+                                            </div>
+                                        </div>
+
+                                        <div class="chain-box enemy" id="enemy-chain-box">
+                                            <div style="display:flex;align-items:center;gap:10px;">
+                                                <span style="font-size:1.3rem;">⚔️</span>
+                                                <div>
+                                                    <div style="font-size:0.75rem;color:var(--text-tertiary);text-transform:uppercase;font-weight:800;">Enemy Chain</div>
+                                                    <div style="font-size:1.15rem;font-weight:900;color:var(--war-red);font-family:var(--font-mono);">
+                                                        <span id="chain-hits-them">0</span> / <span id="chain-goal-them">0</span>
+                                                        <span class="ff-pill" id="chain-mult-them" style="font-size:0.68rem;margin-left:6px;">1.00x Mult</span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div style="text-align:right;">
+                                                <div style="font-size:0.75rem;color:var(--text-tertiary);font-weight:700;">Cooldown Timer</div>
+                                                <div style="font-size:1.4rem;font-weight:900;font-family:var(--font-mono);color:var(--war-red);" id="chain-timer-them">--:--</div>
+                                            </div>
+                                            <div style="font-size:0.72rem;color:var(--text-tertiary);width:100%;margin-top:4px;border-top:1px solid rgba(255,255,255,0.06);padding-top:6px;display:flex;justify-content:space-between;">
+                                                <span>Enemy Chain Breaker Intel</span>
+                                                <span id="enemy-chain-threat" style="color:var(--text-tertiary);">No Active Threat</span>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                        <div style="text-align:right;">
-                            <div style="font-size:0.75rem;color:var(--text-tertiary);font-weight:700;">Cooldown Timer</div>
-                            <div style="font-size:1.4rem;font-weight:900;font-family:var(--font-mono);" id="chain-timer-us">00:00</div>
-                        </div>
-                        <div style="display:flex;align-items:center;gap:8px;width:100%;margin-top:4px;border-top:1px solid rgba(255,255,255,0.06);padding-top:6px;">
-                            <button id="btn-chain-watch" onclick="toggleChainWatch()" class="btn-filter" style="padding:3px 8px;font-size:0.72rem;">👁️ Watch Chain</button>
-                            <span id="chain-watcher-label" style="font-size:0.72rem;color:var(--text-tertiary);">Watcher: None</span>
-                            <button id="btn-chain-audio" onclick="toggleAudioAlerts()" class="btn-filter" style="padding:3px 8px;font-size:0.72rem;margin-left:auto;">🔔 Alerts ON</button>
-                        </div>
-                    </div>
 
-                    <!-- Enemy Chain Tracker -->
-                    <div class="chain-box enemy" id="enemy-chain-box">
-                        <div style="display:flex;align-items:center;gap:10px;">
-                            <span style="font-size:1.3rem;">⚔️</span>
-                            <div>
-                                <div style="font-size:0.75rem;color:var(--text-tertiary);text-transform:uppercase;font-weight:800;">Enemy Chain</div>
-                                <div style="font-size:1.15rem;font-weight:900;color:var(--war-red);font-family:var(--font-mono);">
-                                    <span id="chain-hits-them">0</span> / <span id="chain-goal-them">0</span>
-                                    <span class="ff-pill" id="chain-mult-them" style="font-size:0.68rem;margin-left:6px;">1.00x Mult</span>
+                        <!-- 6 Clickable KPI Cards -->
+                        <div class="kpi-row" style="margin-bottom:0;">
+                            <div class="kpi-card wb-kpi-clickable" onclick="wbJumpToTargetsFilter('friendly-online')" title="Click to inspect online friendly members">
+                                <div class="kpi-icon">🟢</div>
+                                <div class="kpi-content">
+                                    <div class="kpi-label">Friendly Online</div>
+                                    <div class="kpi-value wb-tnum" id="kpi-friendly-online">—</div>
+                                    <div class="kpi-sub" id="kpi-friendly-total">of — members</div>
+                                </div>
+                            </div>
+                            <div class="kpi-card wb-kpi-clickable" onclick="wbJumpToTargetsFilter('online')" title="Click to filter Targets to Online">
+                                <div class="kpi-icon">🎯</div>
+                                <div class="kpi-content">
+                                    <div class="kpi-label">Enemy Online</div>
+                                    <div class="kpi-value wb-tnum" id="kpi-enemy-online" style="color:var(--war-red);">—</div>
+                                    <div class="kpi-sub" id="kpi-enemy-total">of — targets</div>
+                                </div>
+                            </div>
+                            <div class="kpi-card wb-kpi-clickable" onclick="wbJumpToTargetsFilter('hosp3m')" title="Click to filter Targets popping soon">
+                                <div class="kpi-icon">🏥</div>
+                                <div class="kpi-content">
+                                    <div class="kpi-label">Enemy In Hosp</div>
+                                    <div class="kpi-value wb-tnum" id="kpi-enemy-hosp" style="color:var(--war-amber);">—</div>
+                                    <div class="kpi-sub" id="kpi-hosp-pop-sub">0 popping &lt; 3m</div>
+                                </div>
+                            </div>
+                            <div class="kpi-card wb-kpi-clickable" onclick="wbJumpToTargetsFilter('travel')" title="Click to filter Targets traveling/abroad">
+                                <div class="kpi-icon">✈️</div>
+                                <div class="kpi-content">
+                                    <div class="kpi-label">Enemy Traveling</div>
+                                    <div class="kpi-value wb-tnum" id="kpi-enemy-flying" style="color:var(--war-blue);">—</div>
+                                    <div class="kpi-sub" id="kpi-abroad-sub">0 abroad</div>
+                                </div>
+                            </div>
+                            <div class="kpi-card wb-kpi-clickable" onclick="wbJumpToTargetsFilter('unclaimed')" title="Click to filter Targets to Unclaimed">
+                                <div class="kpi-icon">🏷️</div>
+                                <div class="kpi-content">
+                                    <div class="kpi-label">Active Claims</div>
+                                    <div class="kpi-value wb-tnum" id="kpi-claimed" style="color:var(--war-purple);">—</div>
+                                    <div class="kpi-sub">90s auto-expiring</div>
+                                </div>
+                            </div>
+                            <div class="kpi-card wb-kpi-clickable" onclick="wbSwitchTab('our-side')" title="Click to assign Retaliations">
+                                <div class="kpi-icon">⚡</div>
+                                <div class="kpi-content">
+                                    <div class="kpi-label">Retaliations (1.5x)</div>
+                                    <div class="kpi-value wb-tnum" id="kpi-retal-count" style="color:var(--war-green);">0</div>
+                                    <div class="kpi-sub">Active 5m windows</div>
                                 </div>
                             </div>
                         </div>
-                        <div style="text-align:right;">
-                            <div style="font-size:0.75rem;color:var(--text-tertiary);font-weight:700;">Cooldown Timer</div>
-                            <div style="font-size:1.4rem;font-weight:900;font-family:var(--font-mono);color:var(--war-red);" id="chain-timer-them">--:--</div>
-                        </div>
-                        <div style="font-size:0.72rem;color:var(--text-tertiary);width:100%;margin-top:4px;border-top:1px solid rgba(255,255,255,0.06);padding-top:6px;display:flex;justify-content:space-between;">
-                            <span>Enemy Chain Breaker Intel</span>
-                            <span id="enemy-chain-threat" style="color:var(--text-tertiary);">No Active Threat</span>
-                        </div>
-                    </div>
 
-                    <!-- Approaching Bonus Alert Banner -->
-                    <div class="bonus-milestone-banner" id="bonus-milestone-banner" style="display:none;">
-                        <span>🔥 <strong>BONUS HIT ALERT:</strong> Faction chain is approaching bonus milestone (<span id="bonus-hits-left">5</span> hits away)! Assign designated bonus hitter!</span>
-                        <span id="bonus-milestone-val" style="background:rgba(245,158,11,0.3);padding:2px 8px;border-radius:4px;">#250</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ══════════════════════════════════════════════════════════════════════════
-               2. KPI TACTICAL SUMMARY ROW
-               ══════════════════════════════════════════════════════════════════════════ -->
-            <div class="kpi-row" style="margin-bottom: 16px;">
-                <div class="kpi-card">
-                    <div class="kpi-icon">🟢</div>
-                    <div class="kpi-content">
-                        <div class="kpi-label">Friendly Online</div>
-                        <div class="kpi-value" id="kpi-friendly-online">—</div>
-                        <div class="kpi-sub" id="kpi-friendly-total">of — members</div>
-                    </div>
-                </div>
-                <div class="kpi-card">
-                    <div class="kpi-icon">🎯</div>
-                    <div class="kpi-content">
-                        <div class="kpi-label">Enemy Online</div>
-                        <div class="kpi-value" id="kpi-enemy-online" style="color:var(--war-red);">—</div>
-                        <div class="kpi-sub" id="kpi-enemy-total">of — targets</div>
-                    </div>
-                </div>
-                <div class="kpi-card">
-                    <div class="kpi-icon">🏥</div>
-                    <div class="kpi-content">
-                        <div class="kpi-label">Enemy In Hosp</div>
-                        <div class="kpi-value" id="kpi-enemy-hosp" style="color:var(--war-amber);">—</div>
-                        <div class="kpi-sub" id="kpi-hosp-pop-sub">0 popping &lt; 3m</div>
-                    </div>
-                </div>
-                <div class="kpi-card">
-                    <div class="kpi-icon">✈️</div>
-                    <div class="kpi-content">
-                        <div class="kpi-label">Enemy Traveling</div>
-                        <div class="kpi-value" id="kpi-enemy-flying" style="color:var(--war-blue);">—</div>
-                        <div class="kpi-sub" id="kpi-abroad-sub">0 abroad</div>
-                    </div>
-                </div>
-                <div class="kpi-card">
-                    <div class="kpi-icon">🎯</div>
-                    <div class="kpi-content">
-                        <div class="kpi-label">Active Claims</div>
-                        <div class="kpi-value" id="kpi-claimed" style="color:var(--war-purple);">—</div>
-                        <div class="kpi-sub">90s auto-expiring</div>
-                    </div>
-                </div>
-                <div class="kpi-card">
-                    <div class="kpi-icon">⚡</div>
-                    <div class="kpi-content">
-                        <div class="kpi-label">Retaliations (1.5x)</div>
-                        <div class="kpi-value" id="kpi-retal-count" style="color:var(--war-green);">0</div>
-                        <div class="kpi-sub">Active 5m windows</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ══════════════════════════════════════════════════════════════════════════
-               3. 3-COLUMN TACTICAL COMMAND STRIP
-               ══════════════════════════════════════════════════════════════════════════ -->
-            <div class="tactical-grid">
-                <!-- Column 1: Hospital Pop Queue -->
-                <div class="tactical-card hosp">
-                    <div class="tactical-header">
-                        <div class="tactical-title" style="color:var(--war-red);">
-                            <span>🏥 Popping Soon (&lt; 3m)</span>
-                        </div>
-                        <span class="badge" id="badge-pop-count" style="background:rgba(239,68,68,0.15);color:var(--war-red);font-size:0.7rem;">0</span>
-                    </div>
-                    <div class="tactical-body" id="tactical-pop-list">
-                        <div class="empty-state" style="padding:14px;font-size:0.78rem;">No enemy targets popping out of hospital within 3 minutes.</div>
-                    </div>
-                </div>
-
-                <!-- Column 2: Landing Soon / Caught Abroad -->
-                <div class="tactical-card travel">
-                    <div class="tactical-header">
-                        <div class="tactical-title" style="color:var(--war-blue);">
-                            <span>✈️ Landing / Caught Abroad</span>
-                        </div>
-                        <span class="badge" id="badge-travel-count" style="background:rgba(59,130,246,0.15);color:var(--war-blue);font-size:0.7rem;">0</span>
-                    </div>
-                    <div class="tactical-body" id="tactical-travel-list">
-                        <div class="empty-state" style="padding:14px;font-size:0.78rem;">No enemy targets currently in transit or abroad.</div>
-                    </div>
-                </div>
-
-                <!-- Column 3: Active Retaliation Window (1.5x Bonus) -->
-                <div class="tactical-card retal">
-                    <div class="tactical-header">
-                        <div class="tactical-title" style="color:var(--war-amber);">
-                            <span>⚡ Retaliation Windows (1.5x)</span>
-                        </div>
-                        <span class="badge" id="badge-retal-count" style="background:rgba(245,158,11,0.15);color:var(--war-amber);font-size:0.7rem;">0</span>
-                    </div>
-                    <div class="tactical-body" id="tactical-retal-list">
-                        <div class="empty-state" style="padding:14px;font-size:0.78rem;">No active 5-minute retaliation opportunities.</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- ══════════════════════════════════════════════════════════════════════════
-               4. LIVE WAR ATTACK FEED TICKER
-               ══════════════════════════════════════════════════════════════════════════ -->
-            <div class="war-attack-feed-card">
-                <div class="attack-feed-header">
-                    <div style="display:flex;align-items:center;gap:8px;font-size:0.8rem;font-weight:800;text-transform:uppercase;">
-                        <span class="live-dot"></span>
-                        <span>Live War Attack Feed</span>
-                        <span class="badge" id="attack-feed-count" style="font-size:0.68rem;background:rgba(255,255,255,0.08);">0 logged</span>
-                    </div>
-                    <div class="filter-group">
-                        <button class="btn-filter active" id="fflt-all" onclick="setFeedFilter('all')">ALL</button>
-                        <button class="btn-filter" id="fflt-friendly" onclick="setFeedFilter('friendly')">🟢 FRIENDLY HITS</button>
-                        <button class="btn-filter" id="fflt-enemy" onclick="setFeedFilter('enemy')">🔴 ENEMY HITS</button>
-                        <button class="btn-filter" id="fflt-bonus" onclick="setFeedFilter('bonus')">🔥 BONUS HITS</button>
-                        <button class="btn-filter" id="fflt-retal" onclick="setFeedFilter('retal')">⚡ RETALS</button>
-                    </div>
-                </div>
-                <div class="attack-feed-list" id="war-attack-feed-list">
-                    <div style="color:var(--text-tertiary);font-style:italic;text-align:center;padding:12px;">Connecting to Torn faction combat stream...</div>
-                </div>
-            </div>
-
-            <!-- ══════════════════════════════════════════════════════════════════════════
-               5. MAIN TACTICAL TABLES (SIDE-BY-SIDE: OPPONENT SCOUTER & FRIENDLY ROSTER)
-               ══════════════════════════════════════════════════════════════════════════ -->
-            <div class="dash-grid-wide">
-                <!-- 🔴 OPPONENT SCOUTER (PRIMARY TACTICAL TABLE) -->
-                <div class="card" style="margin-bottom: 0;">
-                    <div class="card-header" style="flex-direction:column;align-items:stretch;gap:8px;padding:12px 16px;">
-                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-                            <div class="card-title" id="enemy-card-title" style="color:var(--war-red);font-size:0.95rem;display:flex;align-items:center;gap:8px;">
-                                <span>🔴 Opponent Scouter</span>
-                                <span id="enemy-count" style="background:rgba(239,68,68,0.15);color:var(--war-red);padding:2px 8px;border-radius:12px;font-size:0.72rem;font-weight:700;">0</span>
+                        <!-- Top 5 Strike-Now Targets -->
+                        <div class="wb-card accent-good" data-card-id="overview-strike-now">
+                            <div class="wb-card-header">
+                                <div class="wb-card-head-left">
+                                    <span class="wb-card-icon">🎯</span>
+                                    <div class="wb-card-title-wrap">
+                                        <div class="wb-card-title">Top 5 Strike-Now Targets</div>
+                                        <div class="wb-card-sub">Highest immediate Hit Score targets (Okay now or exiting hospital &le; 60s)</div>
+                                    </div>
+                                </div>
+                                <div class="wb-card-head-right">
+                                    <button type="button" class="wb-btn primary" onclick="wbSwitchTab('targets')">View All Targets →</button>
+                                    <span class="wb-updated-stamp">—</span>
+                                    <button type="button" class="wb-card-ctrl" data-wb-collapse onclick="wbToggleCardCollapse(this)">▾</button>
+                                </div>
                             </div>
-                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                                <input type="text" id="enemy-search-input" class="scouter-search" placeholder="Search target name or ID..." oninput="handleEnemySearch(this.value)">
-                                <select id="enemy-sort-select" onchange="handleEnemySort(this.value)" style="background:#0d1117;border:1px solid var(--border-default);color:white;border-radius:var(--radius-sm);padding:5px 8px;font-size:0.76rem;">
-                                    <option value="hosp_asc">⏱️ Hosp Timer (Shortest)</option>
-                                    <option value="ff_desc">🎯 Fair Fight (Highest)</option>
-                                    <option value="stats_asc">📊 Est. Stats (Low → High)</option>
-                                    <option value="stats_desc">📊 Est. Stats (High → Low)</option>
-                                    <option value="score_desc">⚔️ War Score (Highest)</option>
-                                    <option value="level_desc">⭐ Level (Highest)</option>
-                                    <option value="online_first">🟢 Online Status</option>
-                                </select>
+                            <div class="wb-card-body">
+                                <div id="wb-strike-now-list" style="display:flex;flex-direction:column;gap:8px;">
+                                    <div class="wb-empty-state">Waiting for live target telemetry...</div>
+                                </div>
                             </div>
                         </div>
 
-                        <!-- Filter Chips -->
-                        <div class="filter-group" style="flex-wrap:wrap;gap:4px;">
-                            <button id="eflt-all" class="btn-filter active" onclick="setEnemyFilter('all')">ALL</button>
-                            <button id="eflt-online" class="btn-filter" onclick="setEnemyFilter('online')">🟢 ONLINE</button>
-                            <button id="eflt-idle" class="btn-filter" onclick="setEnemyFilter('idle')">🟡 IDLE</button>
-                            <button id="eflt-offline" class="btn-filter" onclick="setEnemyFilter('offline')">⚫ OFFLINE</button>
-                            <button id="eflt-okay" class="btn-filter" onclick="setEnemyFilter('okay')">✅ OKAY NOW</button>
-                            <button id="eflt-hosp3m" class="btn-filter" onclick="setEnemyFilter('hosp3m')">🏥 OUT &lt; 3M</button>
-                            <button id="eflt-travel" class="btn-filter" onclick="setEnemyFilter('travel')">✈️ FLYING / ABROAD</button>
-                            <button id="eflt-optimalff" class="btn-filter" onclick="setEnemyFilter('optimalff')">🎯 OPTIMAL FF (2.5x+)</button>
-                            <button id="eflt-unclaimed" class="btn-filter" onclick="setEnemyFilter('unclaimed')">🔓 UNCLAIMED</button>
-                            <button id="eflt-revive" class="btn-filter" onclick="setEnemyFilter('revive')">➕ REVIVABLE</button>
-                        </div>
-                    </div>
-
-                    <!-- Dense Scouter Table Header -->
-                    <div class="table-dense-header">
-                        <div>Target (Name / Lvl / Status)</div>
-                        <div>War Stats</div>
-                        <div>Live Timer</div>
-                        <div>Est. Stats &amp; FF</div>
-                        <div style="text-align:right;">Combat Actions</div>
-                    </div>
-
-                    <div class="card-body scrollable" style="max-height:640px;padding:0;">
-                        <div id="enemy-list"><div class="empty-state">Connecting to Torn API &amp; Scouter...</div></div>
-                    </div>
-                </div>
-
-                <!-- 🔵 FRIENDLY TEAM (DEFENSE & TURTLE COORDINATION) -->
-                <div class="card" style="margin-bottom: 0;">
-                    <div class="card-header" style="flex-direction:column;align-items:stretch;gap:8px;padding:12px 16px;">
-                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-                            <div class="card-title" style="color:var(--war-blue);font-size:0.95rem;display:flex;align-items:center;gap:8px;">
-                                <span>🔵 Friendly Team</span>
-                                <span id="friendly-count" style="background:rgba(59,130,246,0.15);color:var(--war-blue);padding:2px 8px;border-radius:12px;font-size:0.72rem;font-weight:700;">0</span>
+                        <!-- 3-Column Time-Critical Queues (Desktop 3-col / Mobile tabbed) -->
+                        <div class="wb-card accent-caution" data-card-id="overview-time-queues">
+                            <div class="wb-card-header">
+                                <div class="wb-card-head-left">
+                                    <span class="wb-card-icon">⚡</span>
+                                    <div class="wb-card-title-wrap">
+                                        <div class="wb-card-title">Time-Critical Strike Queues</div>
+                                        <div class="wb-card-sub">Hospital pops &lt; 3m, abroad/landing windows, and active 1.5x retaliations</div>
+                                    </div>
+                                </div>
+                                <div class="wb-card-head-right">
+                                    <span class="wb-updated-stamp">—</span>
+                                    <button type="button" class="wb-card-ctrl" data-wb-collapse onclick="wbToggleCardCollapse(this)">▾</button>
+                                </div>
                             </div>
-                            <input type="text" id="friendly-search-input" class="scouter-search" placeholder="Search friendly member..." oninput="handleFriendlySearch(this.value)" style="max-width:180px;">
+                            <div class="wb-card-body">
+                                <div class="wb-tc-mobile-tabs">
+                                    <button type="button" class="wb-tab-btn active" data-tc-btn="hosp" onclick="wbSetTimeCriticalTab('hosp')">🏥 Hosp Pops</button>
+                                    <button type="button" class="wb-tab-btn" data-tc-btn="travel" onclick="wbSetTimeCriticalTab('travel')">✈️ Travel</button>
+                                    <button type="button" class="wb-tab-btn" data-tc-btn="retal" onclick="wbSetTimeCriticalTab('retal')">⚡ Retal 1.5x</button>
+                                </div>
+                                <div class="tactical-grid" style="margin-bottom:0;">
+                                    <div class="tactical-card hosp wb-tc-panel tc-active" data-tc-panel="hosp">
+                                        <div class="tactical-header">
+                                            <div class="tactical-title" style="color:var(--war-red);"><span>🏥 Popping Soon (&lt; 3m)</span></div>
+                                            <span class="badge" id="badge-pop-count" style="background:rgba(239,68,68,0.15);color:var(--war-red);font-size:0.7rem;">0</span>
+                                        </div>
+                                        <div class="tactical-body" id="tactical-pop-list">
+                                            <div class="empty-state" style="padding:14px;font-size:0.78rem;">No enemy targets popping out of hospital within 3 minutes.</div>
+                                        </div>
+                                    </div>
+
+                                    <div class="tactical-card travel wb-tc-panel" data-tc-panel="travel">
+                                        <div class="tactical-header">
+                                            <div class="tactical-title" style="color:var(--war-blue);"><span>✈️ Landing / Caught Abroad</span></div>
+                                            <span class="badge" id="badge-travel-count" style="background:rgba(59,130,246,0.15);color:var(--war-blue);font-size:0.7rem;">0</span>
+                                        </div>
+                                        <div class="tactical-body" id="tactical-travel-list">
+                                            <div class="empty-state" style="padding:14px;font-size:0.78rem;">No enemy targets currently in transit or abroad.</div>
+                                        </div>
+                                    </div>
+
+                                    <div class="tactical-card retal wb-tc-panel" data-tc-panel="retal">
+                                        <div class="tactical-header">
+                                            <div class="tactical-title" style="color:var(--war-amber);"><span>⚡ Retaliation Windows (1.5x)</span></div>
+                                            <span class="badge" id="badge-retal-count" style="background:rgba(245,158,11,0.15);color:var(--war-amber);font-size:0.7rem;">0</span>
+                                        </div>
+                                        <div class="tactical-body" id="tactical-retal-list">
+                                            <div class="empty-state" style="padding:14px;font-size:0.78rem;">No active 5-minute retaliation opportunities.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
-                        <!-- Filter Chips -->
-                        <div class="filter-group" style="flex-wrap:wrap;gap:4px;">
-                            <button id="fflt-m-all" class="btn-filter active" onclick="setFriendlyFilter('all')">ALL</button>
-                            <button id="fflt-m-online" class="btn-filter" onclick="setFriendlyFilter('online')">🟢 ONLINE</button>
-                            <button id="fflt-m-hosp" class="btn-filter" onclick="setFriendlyFilter('hosp')">🏥 IN HOSPITAL</button>
-                            <button id="fflt-m-travel" class="btn-filter" onclick="setFriendlyFilter('travel')">✈️ TRAVELING</button>
-                            <button id="fflt-m-exposed" class="btn-filter" onclick="setFriendlyFilter('exposed')">⚠️ EXPOSED</button>
+                        <!-- Live War Attack Feed -->
+                        <div class="wb-card accent-neutral" data-card-id="overview-feed">
+                            <div class="wb-card-header">
+                                <div class="wb-card-head-left">
+                                    <span class="live-dot"></span>
+                                    <div class="wb-card-title-wrap">
+                                        <div class="wb-card-title">Live War Attack Feed <span class="badge" id="attack-feed-count" style="font-size:0.68rem;background:rgba(255,255,255,0.08);">0 logged</span></div>
+                                        <div class="wb-card-sub">Filterable stream of war hits, bonus hits, incoming hits, and retal openings</div>
+                                    </div>
+                                </div>
+                                <div class="wb-card-head-right">
+                                    <span class="wb-updated-stamp">—</span>
+                                    <button type="button" class="wb-card-ctrl" data-wb-collapse onclick="wbToggleCardCollapse(this)">▾</button>
+                                </div>
+                            </div>
+                            <div class="wb-card-body flush">
+                                <div class="war-attack-feed-card" style="margin-bottom:0;border:none;border-radius:0;">
+                                    <div class="attack-feed-header">
+                                        <div class="filter-group">
+                                            <button class="btn-filter active" id="fflt-all" onclick="setFeedFilter('all')">ALL</button>
+                                            <button class="btn-filter" id="fflt-friendly" onclick="setFeedFilter('friendly')">🟢 FRIENDLY HITS</button>
+                                            <button class="btn-filter" id="fflt-enemy" onclick="setFeedFilter('enemy')">🔴 ENEMY HITS</button>
+                                            <button class="btn-filter" id="fflt-bonus" onclick="setFeedFilter('bonus')">🔥 BONUS HITS</button>
+                                            <button class="btn-filter" id="fflt-retal" onclick="setFeedFilter('retal')">⚡ RETALS</button>
+                                        </div>
+                                    </div>
+                                    <div class="attack-feed-list" id="war-attack-feed-list">
+                                        <div style="color:var(--text-tertiary);font-style:italic;text-align:center;padding:12px;">Connecting to Torn faction combat stream...</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Custom Sniper Watchlist -->
+                        <details id="watchlist-drawer" class="wb-card accent-friendly">
+                            <summary style="list-style:none; cursor:pointer; padding:12px 16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-weight:800; font-size:0.88rem; color:var(--text-primary); background:var(--bg-elevated);">
+                                <span style="display:flex; align-items:center; gap:8px;">
+                                    <span>🎯 Custom Sniper Watchlist</span>
+                                    <span id="watchlist-count-badge" style="font-size:0.74em; padding:2px 8px; border-radius:999px; background:rgba(56,189,248,0.14); color:#38bdf8; border:1px solid rgba(56,189,248,0.3);">0 pinned</span>
+                                </span>
+                                <span style="font-size:0.75em; color:var(--text-tertiary); font-weight:600;">Pin non-war targets or rivals for Discord landing, hosp-out &amp; online pings ▾</span>
+                            </summary>
+                            <div class="wb-card-body" style="border-top:1px solid var(--border-subtle);">
+                                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+                                    <input type="text" id="watch-target-input" placeholder="Torn ID or profile URL (e.g. 3776908)" class="scouter-search" style="flex:1; min-width:190px; padding:7px 10px;">
+                                    <input type="text" id="watch-note-input" placeholder="Note (e.g. Mug target, RW rival)" class="scouter-search" style="flex:1.2; min-width:190px; padding:7px 10px;">
+                                    <button type="button" class="btn-filter active" style="padding:7px 14px; font-weight:800;" onclick="addWatchlistTarget()">📌 Pin Target</button>
+                                    <button type="button" class="btn-filter" style="padding:7px 12px;" onclick="loadWatchlist()">↻ Refresh</button>
+                                </div>
+                                <div style="overflow-x:auto; border:1px solid var(--border-subtle); border-radius:8px;">
+                                    <table style="width:100%; border-collapse:collapse; font-size:0.84rem;">
+                                        <thead>
+                                            <tr style="background:rgba(255,255,255,0.03); text-align:left; font-size:0.74rem; text-transform:uppercase; color:var(--text-tertiary);">
+                                                <th style="padding:8px 10px;">Target</th>
+                                                <th style="padding:8px 10px;">Note</th>
+                                                <th style="padding:8px 10px;">Status</th>
+                                                <th style="padding:8px 10px;">Online</th>
+                                                <th style="padding:8px 10px;">Stats</th>
+                                                <th style="padding:8px 10px; text-align:right;">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="watchlist-tbody">
+                                            <tr><td colspan="6" style="text-align:center; padding:16px; color:var(--text-tertiary);">No custom targets pinned yet.</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </details>
+                    </section>
+
+                    <!-- ══ TAB 2: TRAJECTORY (Phase 2) ═════════════════════════════════ -->
+                    <section class="wb-tabpanel" id="wb-panel-trajectory" data-wb-panel="trajectory">
+                        <div id="wb-trajectory-root">
+                            <div class="wb-card accent-friendly">
+                                <div class="wb-card-header">
+                                    <div class="wb-card-head-left">
+                                        <span class="wb-card-icon">📈</span>
+                                        <div class="wb-card-title-wrap">
+                                            <div class="wb-card-title">War Trajectory &amp; Momentum Engine</div>
+                                            <div class="wb-card-sub">Score timeline, decay-adjusted win clock, what-if simulator, swings &amp; war archives</div>
+                                        </div>
+                                    </div>
+                                    <div class="wb-card-head-right"><span class="wb-updated-stamp">—</span></div>
+                                </div>
+                                <div class="wb-card-body"><div class="wb-empty-state">Initializing Trajectory Analytics...</div></div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ══ TAB 3: TARGETS (Phase 3 Hit Score + Upgraded Scouter) ═══════ -->
+                    <section class="wb-tabpanel" id="wb-panel-targets" data-wb-panel="targets">
+                        <div class="wb-card accent-enemy" data-card-id="targets-scouter">
+                            <div class="wb-card-header" style="flex-direction:column;align-items:stretch;gap:8px;">
+                                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                                    <div class="wb-card-title" id="enemy-card-title" style="color:var(--war-red);font-size:0.95rem;">
+                                        <span>🔴 Opponent Scouter</span>
+                                        <span id="enemy-count" style="background:rgba(239,68,68,0.15);color:var(--war-red);padding:2px 8px;border-radius:12px;font-size:0.72rem;font-weight:700;">0</span>
+                                    </div>
+                                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                        <input type="text" id="enemy-search-input" class="scouter-search" placeholder="Search target name or ID..." oninput="handleEnemySearch(this.value)">
+                                        <select id="enemy-sort-select" onchange="handleEnemySort(this.value)" class="wb-select">
+                                            <option value="hit_score">⚡ Hit Score (Best First)</option>
+                                            <option value="hosp_asc">⏱️ Hosp Timer (Shortest)</option>
+                                            <option value="ff_desc">🎯 Fair Fight (Highest)</option>
+                                            <option value="stats_asc">📊 Est. Stats (Low → High)</option>
+                                            <option value="stats_desc">📊 Est. Stats (High → Low)</option>
+                                            <option value="score_desc">⚔️ War Score (Highest)</option>
+                                            <option value="level_desc">⭐ Level (Highest)</option>
+                                            <option value="online_first">🟢 Online Status</option>
+                                        </select>
+                                        <button type="button" id="wb-btn-density" class="wb-btn" onclick="wbToggleScouterDensity()">☰ Compact</button>
+                                        <span class="wb-updated-stamp">—</span>
+                                        <button type="button" class="wb-card-ctrl" data-wb-collapse onclick="wbToggleCardCollapse(this)">▾</button>
+                                        <button type="button" class="wb-card-ctrl" onclick="wbToggleCardExpand(this)" title="Expand Card">⤢</button>
+                                    </div>
+                                </div>
+
+                                <div class="filter-group" style="flex-wrap:wrap;gap:4px;">
+                                    <button id="eflt-all" class="btn-filter active" onclick="setEnemyFilter('all')">ALL</button>
+                                    <button id="eflt-online" class="btn-filter" onclick="setEnemyFilter('online')">🟢 ONLINE</button>
+                                    <button id="eflt-idle" class="btn-filter" onclick="setEnemyFilter('idle')">🟡 IDLE</button>
+                                    <button id="eflt-offline" class="btn-filter" onclick="setEnemyFilter('offline')">⚫ OFFLINE</button>
+                                    <button id="eflt-okay" class="btn-filter" onclick="setEnemyFilter('okay')">✅ OKAY NOW</button>
+                                    <button id="eflt-hosp3m" class="btn-filter" onclick="setEnemyFilter('hosp3m')">🏥 OUT &lt; 3M</button>
+                                    <button id="eflt-travel" class="btn-filter" onclick="setEnemyFilter('travel')">✈️ FLYING / ABROAD</button>
+                                    <button id="eflt-optimalff" class="btn-filter" onclick="setEnemyFilter('optimalff')">🎯 OPTIMAL FF (2.5x+)</button>
+                                    <button id="eflt-unclaimed" class="btn-filter" onclick="setEnemyFilter('unclaimed')">🔓 UNCLAIMED</button>
+                                    <button id="eflt-revive" class="btn-filter" onclick="setEnemyFilter('revive')">➕ REVIVABLE</button>
+                                </div>
+                            </div>
+
+                            <div class="table-dense-header wb-sticky-th">
+                                <div>Target (Name / Lvl / Hit Score)</div>
+                                <div>War Stats</div>
+                                <div>Live Timer</div>
+                                <div>Est. Stats &amp; FF</div>
+                                <div style="text-align:right;">Combat Actions</div>
+                            </div>
+
+                            <div class="wb-card-body flush scrollable" style="max-height:680px;">
+                                <div id="enemy-list"><div class="empty-state">Connecting to Torn API &amp; Scouter...</div></div>
+                                <div id="wb-enemy-pagination" style="padding:10px;text-align:center;"></div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ══ TAB 4: STRATEGY LAB (Phase 3 & Phase 5) ═════════════════════ -->
+                    <section class="wb-tabpanel" id="wb-panel-strategy" data-wb-panel="strategy">
+                        <div id="wb-strategy-lab-root">
+                            <div class="wb-card accent-caution">
+                                <div class="wb-card-header">
+                                    <div class="wb-card-head-left">
+                                        <span class="wb-card-icon">🧠</span>
+                                        <div class="wb-card-title-wrap">
+                                            <div class="wb-card-title">Strategy Lab &amp; Strike Planners</div>
+                                            <div class="wb-card-sub">Assignment planner, Hit Score tuner, My Best Targets, Hosp swimlane, Power-Hour &amp; Calculators</div>
+                                        </div>
+                                    </div>
+                                    <div class="wb-card-head-right"><span class="wb-updated-stamp">—</span></div>
+                                </div>
+                                <div class="wb-card-body"><div class="wb-empty-state">Initializing Strategy Lab...</div></div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ══ TAB 5: INTEL (Phase 4 + Relocated Enemy 24H Heatmap) ════════ -->
+                    <section class="wb-tabpanel" id="wb-panel-intel" data-wb-panel="intel">
+                        <div id="wb-intel-root"></div>
+
+                        <!-- 24H Enemy Activity Heatmap (Relocated from old bottom drawer) -->
+                        <div class="wb-card accent-enemy" data-card-id="intel-heatmap">
+                            <div class="wb-card-header">
+                                <div class="wb-card-head-left">
+                                    <span class="wb-card-icon">💤</span>
+                                    <div class="wb-card-title-wrap">
+                                        <div class="wb-card-title">Enemy Activity Heatmap (24H TCT)</div>
+                                        <div class="wb-card-sub">Combined member presence &amp; activity timing across the 24-hour Torn day</div>
+                                    </div>
+                                </div>
+                                <div class="wb-card-head-right">
+                                    <span id="heatmap-status" class="wb-badge neutral">Connecting...</span>
+                                    <span class="wb-updated-stamp">—</span>
+                                    <button type="button" class="wb-card-ctrl" data-wb-collapse onclick="wbToggleCardCollapse(this)">▾</button>
+                                    <button type="button" class="wb-card-ctrl" onclick="wbToggleCardExpand(this)" title="Expand Card">⤢</button>
+                                </div>
+                            </div>
+                            <div class="wb-card-body">
+                                <div class="chart-wrap" style="height:210px;position:relative;">
+                                    <div id="heatmap-skeleton" class="skeleton-box">
+                                        <div class="pulse-indicator" style="background:var(--war-blue);"></div>
+                                        <div class="skeleton-bar-line"></div>
+                                        <span style="font-size:0.74rem;color:var(--text-tertiary);">Resolving 24-hour enemy activity and sleep windows...</span>
+                                    </div>
+                                    <canvas id="activityChart" style="display:none;"></canvas>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ══ TAB 6: OUR SIDE (Phase 4 + Friendly Team + Combat Performance) -->
+                    <section class="wb-tabpanel" id="wb-panel-our-side" data-wb-panel="our-side">
+                        <div id="wb-our-side-root"></div>
+
+                        <!-- Friendly Team (Defense & Turtle Coordination) -->
+                        <div class="wb-card accent-friendly" data-card-id="our-side-roster">
+                            <div class="wb-card-header" style="flex-direction:column;align-items:stretch;gap:8px;">
+                                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                                    <div class="wb-card-title" style="color:var(--war-blue);font-size:0.95rem;">
+                                        <span>🔵 Friendly Team</span>
+                                        <span id="friendly-count" style="background:rgba(59,130,246,0.15);color:var(--war-blue);padding:2px 8px;border-radius:12px;font-size:0.72rem;font-weight:700;">0</span>
+                                    </div>
+                                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                        <input type="text" id="friendly-search-input" class="scouter-search" placeholder="Search friendly member..." oninput="handleFriendlySearch(this.value)" style="max-width:190px;">
+                                        <span class="wb-updated-stamp">—</span>
+                                        <button type="button" class="wb-card-ctrl" data-wb-collapse onclick="wbToggleCardCollapse(this)">▾</button>
+                                    </div>
+                                </div>
+                                <div class="filter-group" style="flex-wrap:wrap;gap:4px;">
+                                    <button id="fflt-m-all" class="btn-filter active" onclick="setFriendlyFilter('all')">ALL</button>
+                                    <button id="fflt-m-online" class="btn-filter" onclick="setFriendlyFilter('online')">🟢 ONLINE</button>
+                                    <button id="fflt-m-hosp" class="btn-filter" onclick="setFriendlyFilter('hosp')">🏥 IN HOSPITAL</button>
+                                    <button id="fflt-m-travel" class="btn-filter" onclick="setFriendlyFilter('travel')">✈️ TRAVELING</button>
+                                    <button id="fflt-m-exposed" class="btn-filter" onclick="setFriendlyFilter('exposed')">⚠️ EXPOSED</button>
+                                </div>
+                            </div>
+                            <div class="table-dense-header wb-sticky-th" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.85fr) minmax(0, 0.95fr) minmax(0, 0.8fr);">
+                                <div>Member</div>
+                                <div>War Combat</div>
+                                <div>Defense Status</div>
+                                <div style="text-align:right;">Actions</div>
+                            </div>
+                            <div class="wb-card-body flush scrollable" style="max-height:560px;">
+                                <div id="friendly-list"><div class="empty-state">Connecting to Torn API...</div></div>
+                            </div>
+                        </div>
+
+                        <!-- Faction Combat Performance (Relocated from old bottom drawer) -->
+                        <div class="wb-card accent-friendly" data-card-id="our-side-perf" id="analytics-drawer">
+                            <div class="wb-card-header">
+                                <div class="wb-card-head-left">
+                                    <span class="wb-card-icon">📊</span>
+                                    <div class="wb-card-title-wrap">
+                                        <div class="wb-card-title">Faction Combat Performance <span class="badge" id="chart-member-count" style="font-size:0.7rem;background:rgba(88,166,255,0.12);color:var(--war-blue);">0 Members Loaded</span></div>
+                                        <div class="wb-card-sub">War hits, assists, defends won, and hits taken per member</div>
+                                    </div>
+                                </div>
+                                <div class="wb-card-head-right">
+                                    <span class="wb-updated-stamp">—</span>
+                                    <button type="button" class="wb-card-ctrl" data-wb-collapse onclick="wbToggleCardCollapse(this)">▾</button>
+                                    <button type="button" class="wb-card-ctrl" onclick="wbToggleCardExpand(this)" title="Expand Card">⤢</button>
+                                </div>
+                            </div>
+                            <div class="wb-card-body">
+                                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+                                    <div class="filter-group">
+                                        <span style="font-size:0.7rem;color:var(--text-tertiary);font-weight:800;align-self:center;margin-right:2px;">SORT:</span>
+                                        <button id="csort-total" class="btn-filter active" onclick="setChartSort('total')">🔥 TOTAL HITS</button>
+                                        <button id="csort-war" class="btn-filter" onclick="setChartSort('war')">⚔️ WAR HITS</button>
+                                        <button id="csort-assists" class="btn-filter" onclick="setChartSort('assists')">🤝 ASSISTS</button>
+                                        <button id="csort-defends" class="btn-filter" onclick="setChartSort('defends')">🛡️ DEFENDS WON</button>
+                                        <button id="csort-hits" class="btn-filter" onclick="setChartSort('hits')">💥 HITS TAKEN</button>
+                                    </div>
+                                    <div class="filter-group">
+                                        <button id="cflt-all" class="btn-filter active" onclick="setChartFilter('all')">ALL</button>
+                                        <button id="cflt-active" class="btn-filter" onclick="setChartFilter('active')">ACTIVE ONLY</button>
+                                        <button id="cview-stacked" class="btn-filter active" onclick="setChartViewMode('stacked')">STACKED</button>
+                                        <button id="cview-grouped" class="btn-filter" onclick="setChartViewMode('grouped')">GROUPED</button>
+                                    </div>
+                                </div>
+
+                                <div id="chart-summary-bar" style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">
+                                    <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:6px;padding:5px 12px;font-size:0.74rem;">
+                                        <span style="color:var(--text-tertiary);font-weight:700;">⚔️ War Hits:</span>
+                                        <span id="csum-war" style="color:var(--war-red);font-weight:900;">0</span>
+                                    </div>
+                                    <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:6px;padding:5px 12px;font-size:0.74rem;">
+                                        <span style="color:var(--text-tertiary);font-weight:700;">🤝 Assists:</span>
+                                        <span id="csum-assists" style="color:var(--war-cyan);font-weight:900;">0</span>
+                                    </div>
+                                    <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:6px;padding:5px 12px;font-size:0.74rem;">
+                                        <span style="color:var(--text-tertiary);font-weight:700;">🛡️ Defends Won:</span>
+                                        <span id="csum-defends" style="color:var(--war-amber);font-weight:900;">0</span>
+                                    </div>
+                                    <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:6px;padding:5px 12px;font-size:0.74rem;">
+                                        <span style="color:var(--text-tertiary);font-weight:700;">💥 Hits Taken:</span>
+                                        <span id="csum-hitstaken" style="color:#fb923c;font-weight:900;">0</span>
+                                    </div>
+                                    <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:6px;padding:5px 12px;font-size:0.74rem;">
+                                        <span style="color:var(--text-tertiary);font-weight:700;">👑 MVP:</span>
+                                        <span id="csum-mvp" style="color:var(--war-green);font-weight:900;">—</span>
+                                    </div>
+                                </div>
+
+                                <div id="war-chart-scroll-wrap" style="overflow-x:auto;padding-bottom:6px;width:100%;border-radius:8px;">
+                                    <div id="war-chart-inner" style="position:relative;height:320px;min-width:100%;">
+                                        <canvas id="warChart"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                </main>
+
+                <!-- ══ STICKY RIGHT RAIL (>=1280px) / DRAWER (<1280px) ═══════════ -->
+                <aside class="wb-right-rail" id="wb-right-rail" aria-label="Orders and Live Alerts Rail">
+                    <div class="wb-rail-drawer-head">
+                        <strong style="font-size:0.88rem;">📋 War Room Orders &amp; Alerts</strong>
+                        <button type="button" class="wb-btn" onclick="wbToggleRightRail(false)">✕ Close</button>
+                    </div>
+                    <div id="wb-right-rail-orders">
+                        <div class="wb-card accent-caution">
+                            <div class="wb-card-header">
+                                <div class="wb-card-head-left">
+                                    <span class="wb-card-icon">📋</span>
+                                    <div class="wb-card-title-wrap">
+                                        <div class="wb-card-title">Orders Board</div>
+                                        <div class="wb-card-sub">Pinned war leader directives</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="wb-card-body"><div class="wb-empty-state">Loading orders board...</div></div>
                         </div>
                     </div>
-
-                    <!-- Friendly Table Header -->
-                    <div class="table-dense-header" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.85fr) minmax(0, 0.95fr) minmax(0, 0.8fr);">
-                        <div>Member</div>
-                        <div>War Combat</div>
-                        <div>Defense Status</div>
-                        <div style="text-align:right;">Actions</div>
+                    <div id="wb-right-rail-alerts">
+                        <div class="wb-card accent-friendly">
+                            <div class="wb-card-header">
+                                <div class="wb-card-head-left">
+                                    <span class="wb-card-icon">🔔</span>
+                                    <div class="wb-card-title-wrap">
+                                        <div class="wb-card-title">Alert Feed &amp; Settings</div>
+                                        <div class="wb-card-sub">Sound, vibration &amp; alert history</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="wb-card-body"><div class="wb-empty-state">Alert settings load in Phase 3...</div></div>
+                        </div>
                     </div>
-
-                    <div class="card-body scrollable" style="max-height:640px;padding:0;">
-                        <div id="friendly-list"><div class="empty-state">Connecting to Torn API...</div></div>
-                    </div>
-                </div>
+                </aside>
             </div>
 
-            <!-- ══════════════════════════════════════════════════════════════════════════
-               6. COLLAPSIBLE ANALYTICS & ACTIVITY DRAWER (MOVED BELOW TABLES)
-               ══════════════════════════════════════════════════════════════════════════ -->
-            <details class="card" style="margin-top: 18px;" id="analytics-drawer">
-                <summary style="padding:14px 20px;cursor:pointer;font-weight:800;display:flex;justify-content:space-between;align-items:center;user-select:none;">
-                    <div style="display:flex;align-items:center;gap:10px;">
-                        <span style="font-size:1.1rem;">📊</span>
-                        <span>Faction Combat Performance &amp; 24H Enemy Activity Heatmap</span>
-                        <span class="badge" id="chart-member-count" style="font-size:0.7rem;background:rgba(88,166,255,0.12);color:var(--war-blue);">0 Members Loaded</span>
-                    </div>
-                    <span style="font-size:0.8rem;color:var(--text-tertiary);border:1px solid var(--border-default);padding:3px 10px;border-radius:4px;">Toggle Analytics ▼</span>
-                </summary>
+            <!-- Mobile Rail Backdrop & Floating Drawer Button -->
+            <div class="wb-rail-backdrop" id="wb-rail-backdrop" onclick="wbToggleRightRail(false)"></div>
+            <button type="button" class="wb-rail-fab" onclick="wbToggleRightRail()">📋 Orders &amp; Alerts</button>
 
-                <div class="card-body" style="padding:16px 20px;border-top:1px solid var(--border-subtle);">
-                    <!-- Combat Performance Controls -->
-                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
-                        <div class="filter-group">
-                            <span style="font-size:0.7rem;color:var(--text-tertiary);font-weight:800;align-self:center;margin-right:2px;">SORT:</span>
-                            <button id="csort-total" class="btn-filter active" onclick="setChartSort('total')">🔥 TOTAL HITS</button>
-                            <button id="csort-war" class="btn-filter" onclick="setChartSort('war')">⚔️ WAR HITS</button>
-                            <button id="csort-assists" class="btn-filter" onclick="setChartSort('assists')">🤝 ASSISTS</button>
-                            <button id="csort-defends" class="btn-filter" onclick="setChartSort('defends')">🛡️ DEFENDS WON</button>
-                            <button id="csort-hits" class="btn-filter" onclick="setChartSort('hits')">💥 HITS TAKEN</button>
-                        </div>
-                        <div class="filter-group">
-                            <button id="cflt-all" class="btn-filter active" onclick="setChartFilter('all')">ALL</button>
-                            <button id="cflt-active" class="btn-filter" onclick="setChartFilter('active')">ACTIVE ONLY</button>
-                            <button id="cview-stacked" class="btn-filter active" onclick="setChartViewMode('stacked')">STACKED</button>
-                            <button id="cview-grouped" class="btn-filter" onclick="setChartViewMode('grouped')">GROUPED</button>
-                        </div>
+            <!-- ══ ENEMY DOSSIER SLIDE-OVER PANEL (Replaces center popup) ═════ -->
+            <div class="wb-dossier-backdrop" id="wb-dossier-backdrop" onclick="wbCloseDossierDrawer()"></div>
+            <aside class="wb-dossier-drawer" id="wb-dossier-drawer" aria-label="Enemy Target Dossier">
+                <div class="wb-dossier-head">
+                    <div style="min-width:0;">
+                        <h3 id="wb-dossier-title" style="margin:0;font-size:0.96rem;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🔍 Enemy Dossier</h3>
                     </div>
-
-                    <!-- Summary KPI Chips -->
-                    <div id="chart-summary-bar" style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">
-                        <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:6px;padding:5px 12px;font-size:0.74rem;">
-                            <span style="color:var(--text-tertiary);font-weight:700;">⚔️ War Hits:</span>
-                            <span id="csum-war" style="color:var(--war-red);font-weight:900;">0</span>
-                        </div>
-                        <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:6px;padding:5px 12px;font-size:0.74rem;">
-                            <span style="color:var(--text-tertiary);font-weight:700;">🤝 Assists:</span>
-                            <span id="csum-assists" style="color:var(--war-cyan);font-weight:900;">0</span>
-                        </div>
-                        <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:6px;padding:5px 12px;font-size:0.74rem;">
-                            <span style="color:var(--text-tertiary);font-weight:700;">🛡️ Defends Won:</span>
-                            <span id="csum-defends" style="color:var(--war-amber);font-weight:900;">0</span>
-                        </div>
-                        <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:6px;padding:5px 12px;font-size:0.74rem;">
-                            <span style="color:var(--text-tertiary);font-weight:700;">💥 Hits Taken:</span>
-                            <span id="csum-hitstaken" style="color:#fb923c;font-weight:900;">0</span>
-                        </div>
-                        <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:6px;padding:5px 12px;font-size:0.74rem;">
-                            <span style="color:var(--text-tertiary);font-weight:700;">👑 MVP:</span>
-                            <span id="csum-mvp" style="color:var(--war-green);font-weight:900;">—</span>
-                        </div>
-                    </div>
-
-                    <!-- Scrollable Chart Canvas -->
-                    <div id="war-chart-scroll-wrap" style="overflow-x:auto;padding-bottom:6px;width:100%;border-radius:8px;margin-bottom:20px;">
-                        <div id="war-chart-inner" style="position:relative;height:320px;min-width:100%;">
-                            <canvas id="warChart"></canvas>
-                        </div>
-                    </div>
-
-                    <!-- 24H Enemy Activity Heatmap with Clean Skeleton Loader -->
-                    <div style="border-top:1px solid var(--border-subtle);padding-top:16px;">
-                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-                            <div style="font-weight:800;font-size:0.9rem;display:flex;align-items:center;gap:6px;">
-                                <span>💤 Enemy Activity Heatmap (24H TCT)</span>
-                            </div>
-                            <span id="heatmap-status" style="font-size:0.72rem;color:var(--text-tertiary);background:var(--bg-elevated);padding:3px 8px;border-radius:6px;border:1px solid var(--border-subtle);">Connecting...</span>
-                        </div>
-                        <div class="chart-wrap" style="height:190px;position:relative;">
-                            <div id="heatmap-skeleton" class="skeleton-box">
-                                <div class="pulse-indicator" style="background:var(--war-blue);"></div>
-                                <div class="skeleton-bar-line"></div>
-                                <span style="font-size:0.74rem;color:var(--text-tertiary);">Resolving 24-hour enemy activity and sleep windows...</span>
-                            </div>
-                            <canvas id="activityChart" style="display:none;"></canvas>
-                        </div>
-                    </div>
+                    <button type="button" class="wb-btn" onclick="wbCloseDossierDrawer()">✕ Close</button>
                 </div>
-            </details>
-
-            <!-- 6B. CUSTOM TARGET WATCHLIST DRAWER (Package D) -->
-            <details id="watchlist-drawer" class="card" style="margin-top:16px; margin-bottom:16px; padding:0;">
-                <summary style="list-style:none; cursor:pointer; padding:14px 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-weight:800; font-size:0.92rem; color:var(--text-primary);">
-                    <span style="display:flex; align-items:center; gap:8px;">
-                        <span>🎯 Custom Sniper Watchlist</span>
-                        <span id="watchlist-count-badge" style="font-size:0.75em; padding:2px 8px; border-radius:999px; background:rgba(56,189,248,0.14); color:#38bdf8; border:1px solid rgba(56,189,248,0.3);">0 pinned</span>
-                    </span>
-                    <span style="font-size:0.78em; color:var(--text-tertiary); font-weight:600;">Pin non-war targets or rivals for Discord landing, hosp-out &amp; online pings ▾</span>
-                </summary>
-                <div style="padding:0 18px 16px 18px; border-top:1px solid var(--border-subtle);">
-                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:14px 0;">
-                        <input type="text" id="watch-target-input" placeholder="Torn ID or profile URL (e.g. 3776908)" class="scouter-search" style="flex:1; min-width:190px; padding:7px 10px;">
-                        <input type="text" id="watch-note-input" placeholder="Note (e.g. Mug target, RW rival)" class="scouter-search" style="flex:1.2; min-width:190px; padding:7px 10px;">
-                        <button type="button" class="btn-filter active" style="padding:7px 14px; font-weight:800;" onclick="addWatchlistTarget()">📌 Pin Target</button>
-                        <button type="button" class="btn-filter" style="padding:7px 12px;" onclick="loadWatchlist()">↻ Refresh</button>
-                    </div>
-                    <div style="overflow-x:auto; border:1px solid var(--border-subtle); border-radius:8px;">
-                        <table style="width:100%; border-collapse:collapse; font-size:0.84rem;">
-                            <thead>
-                                <tr style="background:rgba(255,255,255,0.03); text-align:left; font-size:0.74rem; text-transform:uppercase; color:var(--text-tertiary);">
-                                    <th style="padding:8px 10px;">Target</th>
-                                    <th style="padding:8px 10px;">Note</th>
-                                    <th style="padding:8px 10px;">Status</th>
-                                    <th style="padding:8px 10px;">Online</th>
-                                    <th style="padding:8px 10px;">Stats</th>
-                                    <th style="padding:8px 10px; text-align:right;">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody id="watchlist-tbody">
-                                <tr><td colspan="6" style="text-align:center; padding:16px; color:var(--text-tertiary);">No custom targets pinned yet.</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
+                <div class="wb-dossier-body" id="inspect-body">
+                    <div class="wb-empty-state">Click any enemy name to open their full combat dossier.</div>
                 </div>
-            </details>
+            </aside>
 
             <!-- ══════════════════════════════════════════════════════════════════════════
                7. MODALS: STAT OVERRIDE, TARGET INTEL, SETTINGS, ARCHIVE
@@ -1258,16 +1486,7 @@
                 </div>
             </div>
 
-            <!-- TARGET INTEL MODAL (DEDUPLICATED LOADOUT) -->
-            <div id="inspect-modal" class="modal-overlay" style="display:none;">
-                <div class="modal-content wide">
-                    <button class="close-btn" onclick="closeInspect()">×</button>
-                    <div class="modal-title" id="inspect-title" style="color:var(--accent-cobalt);">🔍 Target Intel</div>
-                    <div id="inspect-body">
-                        <div class="empty-state">Establishing secure uplink to Torn database...</div>
-                    </div>
-                </div>
-            </div>
+            <!-- (Old inspect-modal replaced by #wb-dossier-drawer slide-over panel) -->
 
             <!-- SETTINGS MODAL -->
             <div id="settings-modal" class="modal-overlay" style="display:none;">
@@ -1338,7 +1557,7 @@ let activeFriendlyFilter = 'all';
 let activeFeedFilter = 'all';
 let enemySearchTerm = '';
 let friendlySearchTerm = '';
-let enemySortCriteria = 'hosp_asc';
+let enemySortCriteria = 'hit_score';
 let isWarSimulationActive = false;
 let audioAlertsEnabled = localStorage.getItem('warboard_audio_alerts') !== 'false';
 let isChainWatcher = localStorage.getItem('warboard_is_watcher') === 'true';
@@ -1657,13 +1876,15 @@ async function cancelBackup(id) {
 function tickCountdowns() {
     const now = Math.floor(Date.now() / 1000);
 
-    // 1. TCT Clock
+    // 1. TCT Clock (Topbar + Sticky Strip)
+    const d = new Date();
+    const tctStr = [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()]
+        .map(v => String(v).padStart(2, '0')).join(':');
     const tctEl = document.getElementById('global-tct-clock');
-    if (tctEl) {
-        const d = new Date();
-        tctEl.textContent = [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()]
-            .map(v => String(v).padStart(2, '0')).join(':');
-    }
+    if (tctEl) tctEl.textContent = tctStr;
+    const stripTctEl = document.getElementById('strip-tct-clock');
+    if (stripTctEl) stripTctEl.textContent = `${tctStr} TCT`;
+    if (typeof window.wbUpdateUpdatedStamps === 'function') window.wbUpdateUpdatedStamps();
 
     // 2. Hospital Countdowns in Tables
     document.querySelectorAll('[data-until]').forEach(el => {
@@ -1724,30 +1945,42 @@ function tickCountdowns() {
 
     // 5. Friendly Chain Cooldown & Audio Alerts
     const chainBoxUs = document.getElementById('friendly-chain-box');
+    const stripChainUsChip = document.getElementById('strip-chain-us-chip');
+    const stripChainUsEl = document.getElementById('strip-chain-us');
+    const hitsUsText = document.getElementById('chain-hits-us')?.textContent || '0';
     const timerUsEl = document.getElementById('chain-timer-us');
     if (timerUsEl) {
         if (!window.currentChainTimeout || window.currentChainTimeout <= 0) {
             timerUsEl.textContent = '00:00';
             chainBoxUs?.classList.remove('panic', 'caution');
+            stripChainUsChip?.classList.remove('chain-panic', 'chain-caution');
+            if (stripChainUsEl) stripChainUsEl.textContent = `${hitsUsText} • 00:00`;
             timerUsEl.style.color = 'var(--text-tertiary)';
         } else {
             const rem = Math.max(0, window.currentChainTimeout - now);
             const m = Math.floor(rem / 60);
             const s = rem % 60;
-            timerUsEl.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            const cText = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            timerUsEl.textContent = cText;
+            if (stripChainUsEl) stripChainUsEl.textContent = `${hitsUsText} • ${cText}`;
 
             if (rem <= 60 && rem > 0) {
                 chainBoxUs?.classList.remove('caution');
                 chainBoxUs?.classList.add('panic');
+                stripChainUsChip?.classList.remove('chain-caution');
+                stripChainUsChip?.classList.add('chain-panic');
                 timerUsEl.style.color = 'var(--war-red)';
                 if (rem % 10 === 0 || rem <= 15) playSirenSound();
             } else if (rem <= 90 && rem > 0) {
                 chainBoxUs?.classList.remove('panic');
                 chainBoxUs?.classList.add('caution');
+                stripChainUsChip?.classList.remove('chain-panic');
+                stripChainUsChip?.classList.add('chain-caution');
                 timerUsEl.style.color = 'var(--war-amber)';
                 if (rem % 15 === 0) playBeepSound(880, 0.15);
             } else {
                 chainBoxUs?.classList.remove('panic', 'caution');
+                stripChainUsChip?.classList.remove('chain-panic', 'chain-caution');
                 timerUsEl.style.color = 'var(--text-primary)';
             }
         }
@@ -1771,21 +2004,45 @@ setInterval(tickCountdowns, 1000);
 // ─── War Simulation Mode (Preview Active War Header During Peacetime) ───────
 function toggleWarSimulation() {
     isWarSimulationActive = !isWarSimulationActive;
+    window.wbIsSimActive = isWarSimulationActive;
     const btn = document.getElementById('btn-sim-mode');
     if (btn) {
-        btn.innerText = isWarSimulationActive ? '🟢 Live Data' : '⚔️ Sim War View';
-        btn.className = isWarSimulationActive ? 'btn-filter active' : 'btn-filter';
+        btn.innerText = isWarSimulationActive ? '🟢 Live' : '⚔️ Sim';
+        btn.classList.toggle('active', isWarSimulationActive);
     }
-    showToast(isWarSimulationActive ? 'War Simulation Active: Previewing Torn Ranked War HUD' : 'Live Torn API Peacetime Mode Restored', 'blue');
-    if (currentWarboardData) renderWarboardPayload(currentWarboardData);
+    const banner = document.getElementById('wb-sim-banner');
+    if (banner) banner.style.display = isWarSimulationActive ? 'flex' : 'none';
+    showToast(isWarSimulationActive ? 'War Simulation Active: Previewing 100v100 32h War Scenario' : 'Live Torn API Peacetime Mode Restored', 'blue');
+
+    if (isWarSimulationActive) {
+        if (currentWarboardData && !currentWarboardData._isSim) {
+            window._wbRealWarboardBackup = currentWarboardData;
+        }
+        const simData = typeof window.wbBuildSimWarboardPayload === 'function' ? window.wbBuildSimWarboardPayload() : currentWarboardData;
+        if (simData) renderWarboardPayload(simData);
+    } else {
+        if (window._wbRealWarboardBackup) {
+            renderWarboardPayload(window._wbRealWarboardBackup);
+        } else {
+            fetchWarboard(true);
+        }
+    }
+    if (typeof window.wbOnSimulationToggled === 'function') window.wbOnSimulationToggled(isWarSimulationActive);
 }
 
 // ─── Main Warboard Payload Renderer ─────────────────────────────────────────
 function renderWarboardPayload(data) {
     if (!data) return;
+    if (isWarSimulationActive && !data._isSim) {
+        window._wbRealWarboardBackup = data;
+        return;
+    }
     currentWarboardData = data;
     currentFriendlyData = data.friendly || [];
     currentEnemyData = data.enemy || [];
+    window.currentWarboardData = currentWarboardData;
+    window.currentFriendlyData = currentFriendlyData;
+    window.currentEnemyData = currentEnemyData;
     const now = Math.floor(Date.now() / 1000);
 
     const isRealWarActive = !!(data.warInfo && data.warInfo.active);
@@ -1976,11 +2233,52 @@ function renderWarboardPayload(data) {
         timerThemEl.textContent = eT > 0 ? `${String(Math.floor(eT / 60)).padStart(2, '0')}:${String(eT % 60).padStart(2, '0')}` : '--:--';
     }
 
-    // Bonus hit warning banner
+    // Sync sticky Command Strip scores, lead, timers, decay & chains
+    const stripScoreUs = document.getElementById('strip-score-us');
+    const stripScoreThem = document.getElementById('strip-score-them');
+    const stripLeadPill = document.getElementById('strip-lead-pill');
+    if (stripScoreUs) stripScoreUs.textContent = ourScore.toLocaleString();
+    if (stripScoreThem) stripScoreThem.textContent = theirScore.toLocaleString();
+    if (stripLeadPill) {
+        if (lead > 0) {
+            stripLeadPill.className = 'wb-cmd-lead-chip leading wb-tnum';
+            stripLeadPill.textContent = `+${lead.toLocaleString()}`;
+        } else if (lead < 0) {
+            stripLeadPill.className = 'wb-cmd-lead-chip trailing wb-tnum';
+            stripLeadPill.textContent = `${lead.toLocaleString()}`;
+        } else {
+            stripLeadPill.className = 'wb-cmd-lead-chip tied wb-tnum';
+            stripLeadPill.textContent = isWarActive ? 'TIED 0' : 'STANDBY';
+        }
+    }
+
+    // Peacetime / Upcoming Recap Banner
+    const standbyEl = document.getElementById('wb-peacetime-standby');
+    if (standbyEl) {
+        if (!isRealWarActive && !isWarSimulationActive) {
+            const upcoming = war.upcomingWar;
+            const recent = war.recentWar;
+            const upHtml = upcoming
+                ? `<span>⏳ <strong>Upcoming War:</strong> vs <strong>${upcoming.enemyFaction?.name || 'Opponent'}</strong> • Target ${Number(upcoming.target || 0).toLocaleString()} • Starts ${upcoming.start ? new Date(upcoming.start * 1000).toUTCString().replace(':00 GMT', ' TCT') : 'Soon'}</span>`
+                : '<span>🛡️ <strong>Peacetime Standby</strong> — Watching faction status &amp; enemy roster</span>';
+            const recHtml = recent
+                ? `<span style="color:var(--text-secondary);">Last War: vs <strong>${recent.enemyFaction?.name || 'Opponent'}</strong> (${Number(recent.myScore || 0).toLocaleString()} - ${Number(recent.enemyScore || 0).toLocaleString()})</span>`
+                : '';
+            standbyEl.style.display = 'block';
+            standbyEl.innerHTML = `<div class="wb-card accent-neutral"><div class="wb-card-body" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px;font-size:0.8rem;">${upHtml}${recHtml}<button type="button" class="wb-btn primary" onclick="wbSwitchTab('trajectory')">History &amp; Trajectory →</button></div></div>`;
+        } else {
+            standbyEl.style.display = 'none';
+        }
+    }
+
+    // Bonus hit warning banner (respects per-milestone dismiss)
     const bonusBanner = document.getElementById('bonus-milestone-banner');
     const hitsLeft = nextGoalUs - friendlyChainCount;
     if (bonusBanner) {
-        if (hitsLeft <= 10 && hitsLeft > 0 && friendlyChainCount > 0) {
+        const goalKey = String(nextGoalUs || '');
+        const dismissedGoal = sessionStorage.getItem('wb_bonus_dismissed_goal');
+        bonusBanner.setAttribute('data-goal', goalKey);
+        if (hitsLeft <= 10 && hitsLeft > 0 && friendlyChainCount > 0 && dismissedGoal !== goalKey) {
             bonusBanner.style.display = 'flex';
             document.getElementById('bonus-hits-left').textContent = hitsLeft;
             document.getElementById('bonus-milestone-val').textContent = `#${nextGoalUs}`;
@@ -1989,15 +2287,32 @@ function renderWarboardPayload(data) {
         }
     }
 
+    const stripElapsed = document.getElementById('strip-elapsed');
+    if (stripElapsed && telElapsed) stripElapsed.textContent = `${String(elH).padStart(2,'0')}h ${String(elM).padStart(2,'0')}m`;
+    const stripDecay = document.getElementById('strip-decay');
+    if (stripDecay) stripDecay.textContent = decayInfo.decayActive ? `-${decayInfo.decayRate}/hr` : 'After 24h';
+    const stripEtv = document.getElementById('strip-etv');
+    if (stripEtv && telEtv) stripEtv.textContent = telEtv.textContent.replace(' (Standby)', '');
+    const stripChainThem = document.getElementById('strip-chain-them');
+    if (stripChainThem) {
+        const eT = Number(enemyFac.chainTimeout || 0);
+        const eStr = eT > 0 ? `${String(Math.floor(eT / 60)).padStart(2, '0')}:${String(eT % 60).padStart(2, '0')}` : '--:--';
+        stripChainThem.textContent = `${enemyChainCount} • ${eStr}`;
+    }
+
     // Set cooldown timeout for second-by-second ticker (0 = inactive, never fake 04:20)
     window.currentChainTimeout = (myFac.chainTimeout && myFac.chainTimeout > 0) ? (now + myFac.chainTimeout) : 0;
 
-    // 4. Update KPI Row
+    // 4. Update KPI Row & Tab Badge
     const fOnline = currentFriendlyData.filter(m => m.onlineStatus === 'Online').length;
     const eOnline = currentEnemyData.filter(m => m.onlineStatus === 'Online').length;
     const eHosp = currentEnemyData.filter(m => m.state === 'Hospital').length;
+    const eOkay = currentEnemyData.filter(m => m.state === 'Okay').length;
     const eFlying = currentEnemyData.filter(m => checkIsFlying(m)).length;
     const claimsCount = currentEnemyData.filter(m => !!m.claimedBy).length;
+
+    const tabBadgeOkay = document.getElementById('tab-badge-okay');
+    if (tabBadgeOkay) tabBadgeOkay.textContent = eOkay;
 
     document.getElementById('kpi-friendly-online').textContent = fOnline;
     document.getElementById('kpi-friendly-total').textContent = `of ${currentFriendlyData.length} members`;
@@ -2013,9 +2328,10 @@ function renderWarboardPayload(data) {
     // 6. Render Live Attack Feed
     renderAttackFeed(data.recentAttacks || []);
 
-    // 7. Render Main Combat Tables
+    // 7. Render Main Combat Tables & Strike Now Panel
     renderEnemyTable();
     renderFriendlyTable();
+    if (typeof window.wbRenderStrikeNow === 'function') window.wbRenderStrikeNow();
 
     // 8. Render Mini HUD & Charts
     renderMiniHud(data);
@@ -2023,9 +2339,13 @@ function renderWarboardPayload(data) {
     else renderChart(currentFriendlyData);
     renderHeatmap(currentEnemyData, data.premiumActive);
 
-    // 9. Update last refreshed timestamp
+    // 9. Update timestamps & notify War Room controller
+    window.wbState = window.wbState || {};
+    window.wbState.lastPayloadAt = Date.now();
+    if (typeof window.wbUpdateUpdatedStamps === 'function') window.wbUpdateUpdatedStamps();
+    if (typeof window.wbOnWarboardPayload === 'function') window.wbOnWarboardPayload(data);
     const updatedEl = document.getElementById("last-updated");
-    if (updatedEl) updatedEl.innerText = `Updated ${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'})}`;
+    if (updatedEl) updatedEl.innerText = `${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'})}`;
 }
 
 // ─── 3-Column Tactical Command Queues ───────────────────────────────────────
@@ -2043,7 +2363,15 @@ function renderTacticalQueues(enemies, friendly, attacks) {
 
     if (popList) {
         if (popping.length === 0) {
-            popList.innerHTML = '<div class="empty-state" style="padding:14px;font-size:0.78rem;">No enemy targets popping out within 3 minutes.</div>';
+            const upcomingHosp = enemies.filter(e => e.state === 'Hospital' && e.until && e.until > now).sort((a, b) => a.until - b.until)[0];
+            let nextHtml = 'No one exits hospital in the next 3 min.';
+            if (upcomingHosp) {
+                const rem = upcomingHosp.until - now;
+                const mm = Math.floor(rem / 60);
+                const ss = rem % 60;
+                nextHtml += ` Next exit: <strong class="wb-tnum">${mm}:${String(ss).padStart(2, '0')}</strong> (<button type="button" class="wb-enemy-link" onclick="inspectTarget('${upcomingHosp.id}', '${String(upcomingHosp.name || '').replace(/'/g, "\\'")}')">${upcomingHosp.name}</button>)`;
+            }
+            popList.innerHTML = `<div class="wb-empty-state" style="padding:14px;font-size:0.78rem;">${nextHtml}</div>`;
         } else {
             popList.innerHTML = popping.map(p => {
                 const rem = p.until - now;
@@ -2056,7 +2384,7 @@ function renderTacticalQueues(enemies, friendly, attacks) {
                     <div class="tactical-item-row ${isImminent ? 'imminent' : ''}">
                         <div>
                             <div style="font-weight:800;display:flex;align-items:center;gap:6px;">
-                                <a href="https://www.torn.com/profiles.php?XID=${p.id}" target="_blank" style="color:var(--text-primary);text-decoration:none;">${p.name}</a>
+                                <button type="button" class="wb-enemy-link" onclick="inspectTarget('${p.id}', '${String(p.name || '').replace(/'/g, "\\'")}')">${p.name}</button>
                                 <span class="badge" style="font-size:0.65rem;">Lv ${p.level}</span>
                                 ${ff ? `<span class="ff-pill ${ff >= 2.5 ? 'optimal' : ''}">${ff}x</span>` : ''}
                             </div>
@@ -2105,7 +2433,7 @@ function renderTacticalQueues(enemies, friendly, attacks) {
                     <div class="tactical-item-row">
                         <div>
                             <div style="font-weight:800;display:flex;align-items:center;gap:6px;">
-                                <a href="https://www.torn.com/profiles.php?XID=${p.id}" target="_blank" style="color:var(--text-primary);text-decoration:none;">${p.name}</a>
+                                <button type="button" class="wb-enemy-link" onclick="inspectTarget('${p.id}', '${String(p.name || '').replace(/'/g, "\\'")}')">${p.name}</button>
                                 <span class="badge" style="font-size:0.65rem;">Lv ${p.level}</span>
                             </div>
                             <div style="font-size:0.72rem;color:var(--war-blue);margin-top:2px;" ${p.landingTime ? `data-landing="${p.landingTime}"` : ''}>
@@ -2164,7 +2492,7 @@ function renderTacticalQueues(enemies, friendly, attacks) {
                     <div class="tactical-item-row" style="border-left:3px solid var(--war-amber);">
                         <div>
                             <div style="font-weight:800;display:flex;align-items:center;gap:6px;">
-                                <a href="https://www.torn.com/profiles.php?XID=${r.attackerId}" target="_blank" style="color:var(--text-primary);text-decoration:none;">${r.attackerName}</a>
+                                <button type="button" class="wb-enemy-link" onclick="inspectTarget('${r.attackerId}', '${String(r.attackerName || 'Attacker').replace(/'/g, "\\'")}')">${r.attackerName}</button>
                                 <span class="badge" style="background:rgba(245,158,11,0.2);color:var(--war-amber);font-size:0.65rem;">1.5x RETAL</span>
                             </div>
                             <div style="font-size:0.72rem;color:var(--text-tertiary);margin-top:2px;">
@@ -2213,13 +2541,21 @@ function renderAttackFeed(attacks) {
         const pts = atk.respect_gain ? `+${Number(atk.respect_gain).toFixed(2)} pts` : '';
         const ff = atk.modifiers?.fair_fight ? `FF ${Number(atk.modifiers.fair_fight).toFixed(2)}x` : '';
         const chainTag = atk.chain ? `#${atk.chain}` : '';
+        const attEsc = String(atk.attacker_name || 'Someone').replace(/'/g, "\\'");
+        const defEsc = String(atk.defender_name || 'Target').replace(/'/g, "\\'");
+        const attackerHtml = (!isFriendlyHitter && atk.attacker_id)
+            ? `<button type="button" class="wb-enemy-link" onclick="inspectTarget('${atk.attacker_id}', '${attEsc}')">${atk.attacker_name || 'Someone'}</button>`
+            : `<strong style="color:var(--text-primary);">${atk.attacker_name || 'Someone'}</strong>`;
+        const defenderHtml = (isFriendlyHitter && atk.defender_id)
+            ? `<button type="button" class="wb-enemy-link" onclick="inspectTarget('${atk.defender_id}', '${defEsc}')">${atk.defender_name || 'Target'}</button>`
+            : `<strong style="color:var(--text-primary);">${atk.defender_name || 'Target'}</strong>`;
         return `
             <div class="attack-feed-row">
                 <span style="color:var(--text-tertiary);font-size:0.72rem;">[${timeStr}]</span>
                 <span>${tagDot}</span>
-                <strong style="color:var(--text-primary);">${atk.attacker_name || 'Someone'}</strong>
+                ${attackerHtml}
                 <span style="color:var(--text-tertiary);">${(atk.result || 'attacked').toLowerCase()}</span>
-                <strong style="color:var(--text-primary);">${atk.defender_name || 'Target'}</strong>
+                ${defenderHtml}
                 <span style="color:${isFriendlyHitter ? 'var(--war-green)' : 'var(--war-red)'};font-weight:800;margin-left:auto;">${pts}</span>
                 ${ff ? `<span class="badge" style="font-size:0.65rem;">${ff}</span>` : ''}
                 ${chainTag ? `<span class="badge" style="background:rgba(245,158,11,0.2);color:var(--war-amber);font-size:0.65rem;">${chainTag}</span>` : ''}
@@ -2288,7 +2624,13 @@ function renderEnemyTable() {
     });
 
     // Multi-column sorting
+    const getQuickScore = (p) => {
+        if (typeof window.wbComputeHitScore === 'function') return window.wbComputeHitScore(p).score;
+        const ff = calculateFairFight(p.estStats) || 1.5;
+        return (p.state === 'Okay' ? 50 : (p.state === 'Hospital' && p.until && p.until - now <= 180 ? 32 : 12)) + ff * 12 + (!p.claimedBy ? 8 : -15) + (p.onlineStatus === 'Offline' ? 6 : 0);
+    };
     list.sort((a,b) => {
+        if (enemySortCriteria === 'hit_score') return getQuickScore(b) - getQuickScore(a);
         if (enemySortCriteria === 'hosp_asc') {
             const aH = a.state === 'Hospital' ? (a.until || 99999999) : (a.state === 'Okay' ? 0 : 88888888);
             const bH = b.state === 'Hospital' ? (b.until || 99999999) : (b.state === 'Okay' ? 0 : 88888888);
@@ -2310,16 +2652,31 @@ function renderEnemyTable() {
         return 0;
     });
 
+    container.classList.toggle('wb-compact', window.wbState?.density === 'compact');
     document.getElementById('enemy-count').textContent = list.length === currentEnemyData.length
         ? `${currentEnemyData.length}`
         : `${list.length} / ${currentEnemyData.length}`;
 
+    const pagEl = document.getElementById('wb-enemy-pagination');
     if (list.length === 0) {
         container.innerHTML = '<div class="empty-state" style="padding:24px;">No enemy targets match current search & filter criteria.</div>';
+        if (pagEl) pagEl.innerHTML = '';
         return;
     }
 
-    container.innerHTML = list.map(p => {
+    const pageLimit = Math.max(20, Number(window.wbState?.enemyPageLimit || 60));
+    const displayList = list.slice(0, pageLimit);
+    if (pagEl) {
+        pagEl.innerHTML = list.length > pageLimit
+            ? `<div style="display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.76rem;color:var(--text-tertiary);">
+                   <span>Showing ${displayList.length} of ${list.length} targets</span>
+                   <button type="button" class="wb-btn" onclick="window.wbState.enemyPageLimit=(window.wbState.enemyPageLimit||60)+60;renderEnemyTable();">Load +60</button>
+                   <button type="button" class="wb-btn primary" onclick="window.wbState.enemyPageLimit=999;renderEnemyTable();">Show All (${list.length})</button>
+               </div>`
+            : '';
+    }
+
+    container.innerHTML = displayList.map(p => {
         const ff = calculateFairFight(p.estStats);
         const dotColor = p.onlineStatus === 'Online' ? 'var(--war-green)' : p.onlineStatus === 'Idle' ? 'var(--war-amber)' : 'var(--text-tertiary)';
         const isOkay = p.state === 'Okay';
@@ -2375,6 +2732,10 @@ function renderEnemyTable() {
             claimHtml = `<button class="btn-filter" style="padding:4px 8px;font-size:0.72rem;" onclick="claimTarget('${p.id}')">Claim</button>`;
         }
 
+        const hsObj = typeof window.wbComputeHitScore === 'function' ? window.wbComputeHitScore(p) : null;
+        const hsVal = hsObj ? hsObj.score : Math.min(100, Math.max(10, Math.round(getQuickScore(p))));
+        const hsTier = hsObj ? hsObj.tier : (hsVal >= 72 ? 'high' : (hsVal >= 48 ? 'mid' : 'low'));
+        const hsTip = hsObj ? hsObj.tooltip : `Composite Hit Score ${hsVal}/100`;
         const rowClass = `table-dense-row ${isHospImminent ? 'hosp-imminent' : ''} ${isOkay ? 'okay-now' : ''}`;
 
         return `
@@ -2382,9 +2743,12 @@ function renderEnemyTable() {
                 <div>
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                         <span style="color:${dotColor};font-size:0.75rem;" title="${p.onlineStatus}">●</span>
-                        <a href="https://www.torn.com/profiles.php?XID=${p.id}" target="_blank" style="font-weight:800;color:var(--text-primary);text-decoration:none;">${p.name}</a>
+                        <button type="button" class="wb-enemy-link" onclick="inspectTarget('${p.id}', '${String(p.name || '').replace(/'/g, "\\'")}')">${p.name}</button>
+                        <a href="https://www.torn.com/profiles.php?XID=${p.id}" target="_blank" rel="noopener noreferrer" style="color:var(--text-tertiary);font-size:0.7rem;text-decoration:none;" title="Open Torn Profile">↗</a>
                         <span class="badge" style="font-size:0.65rem;">Lv ${p.level}</span>
-                        ${p.position ? `<span style="font-size:0.68rem;color:var(--text-tertiary);">[${p.position}]</span>` : ''}
+                        <span class="wb-hit-score ${hsTier}" title="${hsTip}">⚡ ${hsVal}</span>
+                        ${p.hasEarlyDischarge ? `<span class="wb-badge caution" title="Early Discharge Available">ED</span>` : ''}
+                        ${p.position ? `<span class="wb-compact-hide" style="font-size:0.68rem;color:var(--text-tertiary);">[${p.position}]</span>` : ''}
                     </div>
                     <div style="font-size:0.72rem;color:var(--text-tertiary);margin-top:2px;">
                         ${p.lastActionRelative} • ID: ${p.id}
@@ -2536,9 +2900,16 @@ function renderFriendlyTable() {
 
 // ─── Target Intel Modal (With Deduplicated Loadout Clues) ───────────────────
 async function inspectTarget(id, name) {
-    document.getElementById('inspect-title').innerText = `🔍 Target Intel: ${name} [${id}]`;
-    document.getElementById('inspect-body').innerHTML = `<div class="empty-state">Establishing secure uplink to Torn database...</div>`;
-    document.getElementById('inspect-modal').style.display = "flex";
+    if (typeof window.wbOpenDossierDrawer === 'function') {
+        window.wbOpenDossierDrawer(id, name);
+    } else {
+        const tEl = document.getElementById('inspect-title');
+        if (tEl) tEl.innerText = `🔍 Target Intel: ${name} [${id}]`;
+        const mEl = document.getElementById('inspect-modal');
+        if (mEl) mEl.style.display = "flex";
+    }
+    const bodyEl = document.getElementById('inspect-body');
+    if (bodyEl) bodyEl.innerHTML = `<div class="wb-empty-state">Establishing secure uplink to Torn database...</div>`;
     try {
         const res = await fetch(`/api/inspect?targetId=${id}`, { headers: { 'x-api-key': myKey, 'x-ts-key': tsKey } });
         const json = await res.json();
@@ -2638,14 +3009,24 @@ async function inspectTarget(id, name) {
                     <div style="font-size:0.82rem;line-height:1.7;">${loadoutHtml}</div>
                 </div>
             </div>
+            <div id="wb-dossier-extras"></div>
         `;
+        if (typeof window.wbRenderEnemyDossierExtras === 'function') {
+            window.wbRenderEnemyDossierExtras(id, p, json);
+        }
     } catch(e) {
-        document.getElementById('inspect-body').innerHTML = `<div style="color:var(--war-red);font-weight:700;text-align:center;padding:20px;">Failed to connect to Torn API.</div>`;
+        const bodyEl2 = document.getElementById('inspect-body');
+        if (bodyEl2) bodyEl2.innerHTML = `<div style="color:var(--war-red);font-weight:700;text-align:center;padding:20px;">Failed to connect to Torn API.</div>`;
     }
 }
 
 function closeInspect() {
-    document.getElementById("inspect-modal").style.display = "none";
+    if (typeof window.wbCloseDossierDrawer === 'function') {
+        window.wbCloseDossierDrawer();
+    } else {
+        const mEl = document.getElementById("inspect-modal");
+        if (mEl) mEl.style.display = "none";
+    }
 }
 
 // ─── Heatmap & Chart Renderers ──────────────────────────────────────────────
@@ -2933,8 +3314,11 @@ function renderMiniHud(data) {
 }
 
 // ─── API Polling & Real-Time Sync Loop ──────────────────────────────────────
-async function fetchWarboard() {
+async function fetchWarboard(force = false) {
     if (isFetchingWarboard || document.hidden) return;
+    if (!force && window.wbState?.wsConnected && (Date.now() - (window.wbState.lastPayloadAt || 0) < 28000)) {
+        return;
+    }
     isFetchingWarboard = true;
     try {
         myKey = typeof getApiKey === 'function' ? getApiKey() : (localStorage.getItem("warboard_apikey") || "");
@@ -2952,7 +3336,7 @@ async function fetchWarboard() {
         } else if (localStorage.getItem("warboard_myFactionId")) {
             reqHeaders['x-faction-id'] = localStorage.getItem("warboard_myFactionId");
         }
-        if (lastWarboardEtag) reqHeaders['If-None-Match'] = lastWarboardEtag;
+        if (lastWarboardEtag && !force) reqHeaders['If-None-Match'] = lastWarboardEtag;
 
         const res = await fetch(`/api/warboard`, { headers: reqHeaders, signal: AbortSignal.timeout(8000) });
         if (res.status === 304) {
@@ -3036,8 +3420,18 @@ function saveSettings() {
 
 function openSaveWarModal() {
     document.getElementById("sw-date").value = new Date().toISOString().split('T')[0];
-    if (currentWarboardData?.warInfo?.enemyFaction?.name) {
-        document.getElementById("sw-enemy-name").value = currentWarboardData.warInfo.enemyFaction.name;
+    const wi = currentWarboardData?.warInfo;
+    if (wi?.enemyFaction?.name) document.getElementById("sw-enemy-name").value = wi.enemyFaction.name;
+    const ourScore = Number(wi?.myFaction?.score || wi?.recentWar?.myScore || 0);
+    const theirScore = Number(wi?.enemyFaction?.score || wi?.recentWar?.enemyScore || 0);
+    if (ourScore || theirScore) {
+        document.getElementById("sw-our-score").value = ourScore;
+        document.getElementById("sw-their-score").value = theirScore;
+        document.getElementById("sw-result").value = ourScore >= theirScore ? 'Victory' : 'Defeat';
+    }
+    const mvpText = document.getElementById("csum-mvp")?.textContent || '';
+    if (mvpText && mvpText !== '—' && !document.getElementById("sw-mvp").value) {
+        document.getElementById("sw-mvp").value = mvpText;
     }
     document.getElementById("save-war-modal").style.display = "flex";
 }
@@ -3049,18 +3443,33 @@ function closeSaveWarModal() {
 async function saveWarToArchive() {
     const enemyName = document.getElementById("sw-enemy-name").value;
     const date = document.getElementById("sw-date").value;
-    const ourScore = document.getElementById("sw-our-score").value;
-    const theirScore = document.getElementById("sw-their-score").value;
+    const ourScore = Number(document.getElementById("sw-our-score").value || 0);
+    const theirScore = Number(document.getElementById("sw-their-score").value || 0);
     const result = document.getElementById("sw-result").value;
     const mvp = document.getElementById("sw-mvp").value;
 
-    await fetch('/api/save-war', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enemyName, date, ourScore, theirScore, result, mvp })
-    });
-    closeSaveWarModal();
-    showToast("War archived successfully!", "green");
+    try {
+        const res = await fetch('/api/save-war', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                enemyName,
+                enemyId: enemyFacId || currentWarboardData?.warInfo?.enemyFaction?.id || '',
+                warId: currentWarboardData?.warInfo?.warId || '',
+                date,
+                ourScore,
+                theirScore,
+                result,
+                mvp
+            })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        closeSaveWarModal();
+        showToast("War archived successfully!", "green");
+        if (typeof window.wbRefreshArchives === 'function') window.wbRefreshArchives();
+    } catch (err) {
+        showToast(`Failed to archive war: ${err.message}`, "red");
+    }
 }
 
 // ─── Package D: Custom Target Watchlist Controller ──────────────────────────

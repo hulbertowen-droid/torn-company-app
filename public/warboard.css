@@ -1,0 +1,740 @@
+/* ══════════════════════════════════════════════════════════════════════════════
+   FACTIONOS LIVE WARBOARD — WAR-ROOM DESIGN SYSTEM (.wb-* namespaced only)
+   Isolated strictly to Live Warboard (public/index.html). Never imported elsewhere.
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+:root {
+    --wb-friendly: #3b82f6;
+    --wb-friendly-dim: rgba(59, 130, 246, 0.14);
+    --wb-friendly-border: rgba(59, 130, 246, 0.35);
+
+    --wb-enemy: #ef4444;
+    --wb-enemy-dim: rgba(239, 68, 68, 0.14);
+    --wb-enemy-border: rgba(239, 68, 68, 0.35);
+
+    --wb-caution: #f59e0b;
+    --wb-caution-dim: rgba(245, 158, 11, 0.14);
+    --wb-caution-border: rgba(245, 158, 11, 0.35);
+
+    --wb-good: #10b981;
+    --wb-good-dim: rgba(16, 185, 129, 0.14);
+    --wb-good-border: rgba(16, 185, 129, 0.35);
+
+    --wb-neutral: #64748b;
+    --wb-neutral-dim: rgba(100, 116, 139, 0.14);
+    --wb-neutral-border: rgba(100, 116, 139, 0.3);
+}
+
+.wb-tnum {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+}
+
+/* ─── Sticky Command Strip (Always Visible) ──────────────────────────────── */
+.wb-sticky-shell {
+    position: sticky;
+    top: 0;
+    z-index: 45;
+    background: rgba(7, 9, 14, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border-default);
+    margin: -16px -24px 16px -24px;
+    padding: 8px 24px 0 24px;
+}
+
+body.light-mode .wb-sticky-shell {
+    background: rgba(241, 245, 249, 0.94);
+}
+
+.wb-cmd-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 54px;
+    padding: 4px 0 8px 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.wb-cmd-strip::-webkit-scrollbar { display: none; }
+
+.wb-cmd-matchup {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.wb-cmd-score-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    padding: 5px 10px;
+    font-size: 0.84rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+.wb-cmd-score-us { color: var(--wb-friendly); }
+.wb-cmd-score-them { color: var(--wb-enemy); }
+.wb-cmd-lead-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+.wb-cmd-lead-chip.leading { background: var(--wb-good-dim); color: var(--wb-good); border-color: var(--wb-good-border); }
+.wb-cmd-lead-chip.trailing { background: var(--wb-enemy-dim); color: var(--wb-enemy); border-color: var(--wb-enemy-border); }
+.wb-cmd-lead-chip.tied { background: var(--wb-neutral-dim); color: var(--text-secondary); border-color: var(--wb-neutral-border); }
+
+.wb-cmd-telemetry {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.wb-cmd-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 4px 8px;
+    font-size: 0.74rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.wb-cmd-chip strong { color: var(--text-primary); font-weight: 800; }
+.wb-cmd-chip.chain-us { border-color: var(--wb-friendly-border); background: var(--wb-friendly-dim); }
+.wb-cmd-chip.chain-them { border-color: var(--wb-enemy-border); background: var(--wb-enemy-dim); }
+.wb-cmd-chip.chain-panic { border-color: var(--wb-enemy); background: rgba(239, 68, 68, 0.22); animation: chainPanicFlash 0.9s infinite alternate; }
+.wb-cmd-chip.chain-caution { border-color: var(--wb-caution); background: var(--wb-caution-dim); }
+
+.wb-cmd-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.wb-icon-btn {
+    min-height: 36px;
+    min-width: 36px;
+    padding: 4px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-default);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+.wb-icon-btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.wb-icon-btn.active { background: var(--wb-friendly-dim); border-color: var(--wb-friendly); color: var(--wb-friendly); }
+
+.wb-dismiss-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 14px;
+    margin-bottom: 6px;
+    border-radius: var(--radius-sm);
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+.wb-dismiss-banner.bonus {
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.16), rgba(239, 68, 68, 0.16));
+    border: 1px solid var(--wb-caution-border);
+    color: var(--wb-caution);
+}
+.wb-dismiss-banner.sim {
+    background: linear-gradient(90deg, rgba(59, 130, 246, 0.18), rgba(16, 185, 129, 0.12));
+    border: 1px solid var(--wb-friendly-border);
+    color: #93c5fd;
+}
+body.light-mode .wb-dismiss-banner.sim { color: #1d4ed8; }
+
+.wb-banner-close {
+    background: transparent;
+    border: none;
+    color: inherit;
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+.wb-banner-close:hover { background: rgba(255, 255, 255, 0.1); }
+
+/* ─── Sub-Tab Pill Bar ──────────────────────────────────────────────────── */
+.wb-subtabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 0 8px 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+.wb-subtabs::-webkit-scrollbar { display: none; }
+
+.wb-tab-btn {
+    appearance: none;
+    border: 1px solid var(--border-subtle);
+    background: transparent;
+    color: var(--text-secondary);
+    border-radius: var(--radius-full);
+    padding: 6px 13px;
+    min-height: 36px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all var(--transition-fast);
+}
+.wb-tab-btn:hover { color: var(--text-primary); background: var(--bg-elevated); border-color: var(--border-default); }
+.wb-tab-btn.active {
+    background: var(--wb-friendly-dim);
+    color: var(--wb-friendly);
+    border-color: var(--wb-friendly-border);
+    box-shadow: 0 2px 10px rgba(59, 130, 246, 0.18);
+}
+.wb-tab-kbd {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-tertiary);
+}
+.wb-tab-btn.active .wb-tab-kbd { background: rgba(59, 130, 246, 0.22); color: var(--wb-friendly); }
+.wb-tab-badge {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 800;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--wb-enemy-dim);
+    color: var(--wb-enemy);
+}
+
+/* ─── 12-Column War-Room Workspace & Right Rail ─────────────────────────── */
+.wb-workspace {
+    max-width: 1760px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+}
+
+.wb-main-col {
+    grid-column: span 8;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.wb-right-rail {
+    grid-column: span 4;
+    min-width: 0;
+    position: sticky;
+    top: 124px;
+    max-height: calc(100vh - 142px);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-right: 2px;
+}
+
+@media (min-width: 1560px) {
+    .wb-main-col { grid-column: span 9; }
+    .wb-right-rail { grid-column: span 3; }
+}
+
+.wb-rail-fab {
+    display: none;
+}
+.wb-rail-drawer-head {
+    display: none;
+}
+
+@media (max-width: 1279px) {
+    .wb-main-col { grid-column: 1 / -1; }
+    .wb-right-rail {
+        position: fixed;
+        right: 0;
+        top: 0;
+        bottom: 0;
+        width: min(420px, 94vw);
+        max-height: 100vh;
+        z-index: 95;
+        background: var(--bg-canvas);
+        border-left: 1px solid var(--border-strong);
+        padding: 14px;
+        padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+        transform: translateX(104%);
+        transition: transform var(--transition-normal);
+        box-shadow: -8px 0 32px rgba(0, 0, 0, 0.55);
+    }
+    .wb-right-rail.drawer-open {
+        transform: translateX(0);
+    }
+    .wb-rail-drawer-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--border-default);
+    }
+    .wb-rail-fab {
+        display: inline-flex;
+        position: fixed;
+        right: 16px;
+        bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+        z-index: 80;
+        min-height: 44px;
+        padding: 0 14px;
+        border-radius: 999px;
+        background: var(--bg-elevated);
+        border: 1px solid var(--wb-friendly-border);
+        color: var(--text-primary);
+        font-weight: 800;
+        font-size: 0.78rem;
+        align-items: center;
+        gap: 8px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+        cursor: pointer;
+    }
+}
+
+.wb-rail-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 90;
+}
+.wb-rail-backdrop.open { display: block; }
+
+.wb-tabpanel { display: none; flex-direction: column; gap: 16px; min-width: 0; }
+.wb-tabpanel.active { display: flex; }
+
+/* ─── Unified Warboard Card Component ───────────────────────────────────── */
+.wb-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    min-width: 0;
+    transition: border-color var(--transition-fast);
+}
+.wb-card.accent-friendly { border-top: 2px solid var(--wb-friendly); }
+.wb-card.accent-enemy { border-top: 2px solid var(--wb-enemy); }
+.wb-card.accent-caution { border-top: 2px solid var(--wb-caution); }
+.wb-card.accent-good { border-top: 2px solid var(--wb-good); }
+.wb-card.accent-neutral { border-top: 2px solid var(--wb-neutral); }
+
+.wb-card-header {
+    padding: 11px 15px;
+    background: var(--bg-elevated);
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.wb-card.is-collapsed .wb-card-header { border-bottom: none; }
+.wb-card.is-collapsed .wb-card-body { display: none !important; }
+
+.wb-card-head-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    flex: 1;
+}
+.wb-card-icon { font-size: 1.05rem; flex-shrink: 0; }
+.wb-card-title-wrap { min-width: 0; }
+.wb-card-title {
+    font-size: 0.88rem;
+    font-weight: 800;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.wb-card-sub {
+    font-size: 0.72rem;
+    color: var(--text-tertiary);
+    margin-top: 1px;
+}
+
+.wb-card-head-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+.wb-updated-stamp {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.68rem;
+    color: var(--text-tertiary);
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.04);
+}
+.wb-card-ctrl {
+    min-width: 28px;
+    min-height: 28px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.74rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.wb-card-ctrl:hover { color: var(--text-primary); border-color: var(--border-default); }
+
+.wb-card-body { padding: 14px 16px; min-width: 0; }
+.wb-card-body.flush { padding: 0; }
+
+.wb-card.is-expanded {
+    position: fixed;
+    inset: 16px;
+    z-index: 120;
+    max-width: none;
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
+}
+.wb-card.is-expanded .wb-card-body { overflow-y: auto; flex: 1; max-height: none !important; }
+
+/* ─── Grids & Utilities ─────────────────────────────────────────────────── */
+.wb-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.wb-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.wb-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1024px) {
+    .wb-grid-3, .wb-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+    .wb-grid-2, .wb-grid-3, .wb-grid-4 { grid-template-columns: 1fr; }
+}
+
+.wb-kpi-clickable {
+    cursor: pointer;
+    transition: transform var(--transition-fast), border-color var(--transition-fast), background var(--transition-fast);
+}
+.wb-kpi-clickable:hover {
+    transform: translateY(-2px);
+    border-color: var(--wb-friendly-border);
+    background: var(--bg-hover);
+}
+
+.wb-tc-mobile-tabs { display: none; gap: 6px; margin-bottom: 10px; }
+@media (max-width: 767px) {
+    .wb-tc-mobile-tabs { display: flex; }
+    .wb-tc-panel { display: none !important; }
+    .wb-tc-panel.tc-active { display: flex !important; }
+}
+
+/* ─── Compact Density & Sticky Tables ───────────────────────────────────── */
+.wb-sticky-th {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+}
+.wb-compact .table-dense-row { padding: 4px 10px !important; font-size: 0.73rem !important; }
+.wb-compact .wb-compact-hide { display: none; }
+
+.wb-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+.wb-badge.friendly { background: var(--wb-friendly-dim); color: var(--wb-friendly); border-color: var(--wb-friendly-border); }
+.wb-badge.enemy { background: var(--wb-enemy-dim); color: var(--wb-enemy); border-color: var(--wb-enemy-border); }
+.wb-badge.caution { background: var(--wb-caution-dim); color: var(--wb-caution); border-color: var(--wb-caution-border); }
+.wb-badge.good { background: var(--wb-good-dim); color: var(--wb-good); border-color: var(--wb-good-border); }
+.wb-badge.neutral { background: var(--wb-neutral-dim); color: var(--text-secondary); border-color: var(--wb-neutral-border); }
+
+.wb-empty-state {
+    padding: 18px 14px;
+    text-align: center;
+    font-size: 0.8rem;
+    color: var(--text-tertiary);
+    background: rgba(255, 255, 255, 0.015);
+    border: 1px dashed var(--border-subtle);
+    border-radius: var(--radius-sm);
+}
+
+.wb-error-state {
+    padding: 14px;
+    font-size: 0.8rem;
+    color: var(--wb-enemy);
+    background: var(--wb-enemy-dim);
+    border: 1px solid var(--wb-enemy-border);
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.wb-input, .wb-select, .wb-textarea {
+    background: var(--bg-canvas);
+    border: 1px solid var(--border-default);
+    color: var(--text-primary);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    font-size: 0.78rem;
+    outline: none;
+}
+.wb-input:focus, .wb-select:focus, .wb-textarea:focus { border-color: var(--wb-friendly); }
+
+.wb-btn {
+    min-height: 32px;
+    padding: 5px 11px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-default);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.wb-btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.wb-btn.primary { background: var(--wb-friendly-dim); border-color: var(--wb-friendly-border); color: var(--wb-friendly); }
+.wb-btn.good { background: var(--wb-good-dim); border-color: var(--wb-good-border); color: var(--wb-good); }
+.wb-btn.enemy { background: var(--wb-enemy-dim); border-color: var(--wb-enemy-border); color: var(--wb-enemy); }
+.wb-btn.caution { background: var(--wb-caution-dim); border-color: var(--wb-caution-border); color: var(--wb-caution); }
+
+/* ─── Hit Score Badge & Tooltip ─────────────────────────────────────────── */
+.wb-hit-score {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 900;
+    font-size: 0.72rem;
+    padding: 2px 7px;
+    border-radius: 5px;
+    cursor: help;
+}
+.wb-hit-score.high { background: var(--wb-good-dim); color: var(--wb-good); border: 1px solid var(--wb-good-border); }
+.wb-hit-score.mid { background: var(--wb-caution-dim); color: var(--wb-caution); border: 1px solid var(--wb-caution-border); }
+.wb-hit-score.low { background: var(--wb-neutral-dim); color: var(--text-tertiary); border: 1px solid var(--wb-neutral-border); }
+
+/* ─── Hospital Exit Swimlane Timeline ─────────────────────────────────────── */
+.wb-swimlane {
+    position: relative;
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 12px;
+}
+.wb-swimlane-axis {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--text-tertiary);
+    margin-bottom: 6px;
+}
+.wb-swimlane-track {
+    position: relative;
+    height: 44px;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    overflow: hidden;
+}
+.wb-wave-band {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: rgba(239, 68, 68, 0.22);
+    border-left: 1px dashed var(--wb-enemy);
+    border-right: 1px dashed var(--wb-enemy);
+}
+.wb-exit-dot {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid #0d1117;
+    cursor: pointer;
+}
+.wb-exit-dot.unclaimed { background: var(--wb-enemy); }
+.wb-exit-dot.claimed { background: var(--wb-friendly); }
+.wb-exit-dot.flying { background: var(--wb-caution); }
+
+/* ─── Orders Board & Feed Rows ──────────────────────────────────────────── */
+.wb-order-item {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    font-size: 0.77rem;
+}
+.wb-order-item.pinned {
+    border-left: 3px solid var(--wb-caution);
+    background: rgba(245, 158, 11, 0.06);
+}
+
+/* ─── Enemy Dossier Slide-Over Side Panel ───────────────────────────────── */
+.wb-dossier-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    z-index: 195;
+}
+.wb-dossier-backdrop.open { display: block; }
+
+.wb-dossier-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(560px, 96vw);
+    background: var(--bg-canvas);
+    border-left: 1px solid var(--border-strong);
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    transform: translateX(104%);
+    transition: transform var(--transition-normal);
+    box-shadow: -12px 0 40px rgba(0, 0, 0, 0.65);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.wb-dossier-drawer.open { transform: translateX(0); }
+.wb-dossier-head {
+    padding: 14px 18px;
+    background: var(--bg-elevated);
+    border-bottom: 1px solid var(--border-default);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.wb-dossier-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* ─── Enemy Name Clickable Dossier Trigger ──────────────────────────────── */
+.wb-enemy-link {
+    font-weight: 800;
+    color: var(--text-primary);
+    cursor: pointer;
+    background: none;
+    border: none;
+    padding: 0;
+    text-align: left;
+    font-size: inherit;
+    font-family: inherit;
+}
+.wb-enemy-link:hover { color: var(--wb-friendly); text-decoration: underline; }
+
+/* ─── Mini HUD Compatibility ────────────────────────────────────────────── */
+body.hud-mode .wb-sticky-shell,
+body.hud-mode .wb-workspace,
+body.hud-mode .wb-rail-fab {
+    display: none !important;
+}
+
+/* ─── Mobile (360px - 640px) Strict No-Overflow & 44px Tap Targets ──────── */
+@media (max-width: 640px) {
+    .wb-sticky-shell {
+        margin: -12px -12px 12px -12px;
+        padding: 6px 12px 0 12px;
+    }
+    .wb-cmd-strip { min-height: 46px; gap: 6px; padding: 3px 0 6px 0; }
+    .wb-cmd-chip.wb-hide-mobile { display: none; }
+    .wb-tab-btn { min-height: 44px; padding: 8px 12px; font-size: 0.78rem; }
+    .wb-tab-kbd { display: none; }
+    .wb-icon-btn, .wb-btn, .btn-filter, .btn-attack-direct { min-height: 40px; }
+    .kpi-row {
+        display: flex !important;
+        overflow-x: auto;
+        gap: 10px;
+        padding-bottom: 4px;
+        scroll-snap-type: x proximity;
+    }
+    .kpi-row > .kpi-card {
+        min-width: 150px;
+        flex: 0 0 auto;
+        scroll-snap-align: start;
+    }
+    .wb-table-hide-mobile { display: none !important; }
+    .table-dense-row {
+        grid-template-columns: 1fr !important;
+        padding: 10px 12px !important;
+        gap: 6px !important;
+        background: rgba(255, 255, 255, 0.015);
+        margin-bottom: 6px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+    }
+}
+
+/* ─── Reduced Motion Support ────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+    .wb-tab-btn, .wb-card, .wb-kpi-clickable, .wb-right-rail, .wb-dossier-drawer,
+    .chain-box.panic, .bonus-milestone-banner, .tactical-item-row.imminent, .skeleton-bar-line {
+        animation: none !important;
+        transition: none !important;
+    }
+}
