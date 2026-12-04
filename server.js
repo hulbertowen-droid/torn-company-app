@@ -34232,8 +34232,8 @@ app.get('/api/admin/api-metrics', (req, res) => {
 });
 
 // ── Autonomous Background Warboard Broadcaster Loop ─────────────────────────
-async function refreshWarboardBackground() {
-    if (Date.now() - SERVER_START_TIME < STARTUP_GRACE_MS) return;
+async function refreshWarboardBackground(forceBoot = false) {
+    if (!forceBoot && Date.now() - SERVER_START_TIME < STARTUP_GRACE_MS) return;
     if (global.isTurboMining) return;
     const facId = String(discordConfig.factionId || dynamicFactionId || '52355');
     const apiKey = discordConfig.apiKey || TORN_API_KEY || getNextApiKey();
@@ -34241,7 +34241,7 @@ async function refreshWarboardBackground() {
 
     try {
         warboardRoomEngine.recordTornCall('bg_my_faction');
-        let myData = await cachedTornFetch(`https://api.torn.com/faction/${facId}?selections=basic,rankedwars,chain,attacks&key=${apiKey}`, `my_faction_bg_${facId}`, 4000);
+        let myData = await cachedTornFetch(`https://api.torn.com/faction/${facId}?selections=basic,rankedwars,chain&key=${apiKey}`, `my_faction_bg_${facId}`, 4000);
         if (!myData || myData.error || !myData.members) return;
 
         let enemyId = autoDetectEnemyFaction(myData);
@@ -34258,6 +34258,9 @@ async function refreshWarboardBackground() {
         if (enemyId) {
             warboardRoomEngine.recordTornCall('bg_enemy_faction');
             enemyDataResult = await cachedTornFetch(`https://api.torn.com/faction/${enemyId}?selections=basic,chain&key=${getNextApiKey() || apiKey || TORN_API_KEY}`, `enemy_faction_bg_${enemyId}`, 4000);
+            if (enemyDataResult && enemyDataResult.error && !enemyDataResult.members) {
+                enemyDataResult = await cachedTornFetch(`https://api.torn.com/faction/${enemyId}?selections=basic&key=${getNextApiKey() || apiKey || TORN_API_KEY}`, `enemy_faction_bg_basic_${enemyId}`, 4000);
+            }
             await warboardRoomEngine.fetchEnemyV2MembersCached(enemyId, getNextApiKey() || apiKey || TORN_API_KEY);
         }
 
@@ -34462,9 +34465,9 @@ async function refreshWarboardBackground() {
             detectedEnemyId: enemyId,
             premiumActive: isPremium,
             syncStatus: fState.syncStatus,
-            recentAttacks: Object.values(myData?.attacks || {})
-                .sort((a, b) => (b.timestamp_ended || 0) - (a.timestamp_ended || 0))
-                .slice(0, 50),
+            recentAttacks: myData?.attacks
+                ? Object.values(myData.attacks).sort((a, b) => (b.timestamp_ended || 0) - (a.timestamp_ended || 0)).slice(0, 50)
+                : (lastGoodWarboardPayload?.recentAttacks || []),
             warInfo: activeWar ? {
                 active: true,
                 warId: activeWar.id || null,
@@ -34542,7 +34545,7 @@ async function refreshWarboardBackground() {
 }
 
 setInterval(refreshWarboardBackground, 45000);
-setTimeout(refreshWarboardBackground, 5000);
+setTimeout(() => refreshWarboardBackground(true), 5000);
 
 // ── Warboard Room Analytics, Playbook, Orders, Notes & Archive Routes ──
 const warboardRoomRouter = warboardRoomEngine.createRouter({

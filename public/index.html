@@ -3344,6 +3344,11 @@ async function fetchWarboard(force = false) {
             if (updatedEl) updatedEl.innerText = `Updated ${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'})}`;
             return;
         }
+        if (res.status === 401) {
+            const updatedEl = document.getElementById("last-updated");
+            if (updatedEl) updatedEl.innerText = "Sign in or ⚔️ Sim";
+            return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const etagHeader = res.headers.get('ETag');
         if (etagHeader) lastWarboardEtag = etagHeader;
