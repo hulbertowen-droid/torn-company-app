@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
+const deepIntel = require('./warboard-deep-intel');
 
 const DATA_DIR = path.join(__dirname, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'warboard_room_state.json');
@@ -79,11 +80,24 @@ function scheduleSave() {
     saveTimer = setTimeout(() => {
         try {
             if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-            fs.writeFileSync(STATE_FILE, JSON.stringify(store));
+            fs.promises.writeFile(STATE_FILE, JSON.stringify(store)).catch(err => {
+                console.error('[WarboardRoom] Disk save error:', err.message);
+            });
         } catch (err) {
             console.error('[WarboardRoom] Disk save error:', err.message);
         }
     }, 3000);
+}
+
+function getPresenceNormalized(facId) {
+    const bucket = ensureFactionBucket(facId);
+    const norm = (pObj) => (pObj?.hours || []).map((h, hour) => ({
+        hour,
+        samples: h.samples || 0,
+        avgOnlinePct: h.sumTotal > 0 ? Math.round((h.sumOnline / h.sumTotal) * 100) : 0,
+        avgActivePct: h.sumTotal > 0 ? Math.round(((h.sumOnline + h.sumIdle) / h.sumTotal) * 100) : 0
+    }));
+    return { ours: norm(bucket.presence.ours), theirs: norm(bucket.presence.theirs) };
 }
 
 function loadFromDisk() {
@@ -303,6 +317,28 @@ function enrichPayload(facId, payload) {
             e.tacticalNote = noteObj.note || '';
             e.tacticalTags = Array.isArray(noteObj.tags) ? noteObj.tags : [];
         }
+        const dp = deepIntel.getCachedPlayerDeep(eid);
+        if (dp) {
+            e.networth = dp.networth;
+            e.xantaken = dp.xantaken;
+            e.xanPerDay = dp.xanPerDay;
+            e.refills = dp.refills;
+            e.cansUsed = dp.cansUsed;
+            e.seUsed = dp.seUsed;
+            e.elo = dp.elo;
+            e.rankedWarHits = dp.rankedWarHits;
+            e.attacksWon = dp.attacksWon;
+            e.defendsWon = dp.defendsWon;
+            e.lifeMax = dp.lifeMax;
+            e.hasPI = dp.hasPI;
+            e.property = dp.property;
+            e.companyName = dp.companyName;
+            e.companyTypeName = dp.companyTypeName;
+            e.companyPerk = dp.companyPerk;
+            e.hrsPerDay = dp.hrsPerDay;
+            e.activeStreak = dp.activeStreak;
+            e.age = dp.age;
+        }
     }
     return payload;
 }
@@ -354,6 +390,14 @@ function recordWarboardTick(facId, payload, rawAttacksObj = null) {
     const wi = payload.warInfo || {};
     const friendly = payload.friendly || [];
     const enemy = payload.enemy || [];
+
+    // 0. Kick progressive background deep-intel scanner automatically (respects 6h per-player TTL)
+    try {
+        deepIntel.enqueuePlayersForScan(
+            enemy.map(e => e.id),
+            friendly.map(f => f.id)
+        );
+    } catch (_) {}
 
     // 1. Update 14-day Rolling Presence Sampler (at most once every 40s)
     if (nowSec - (bucket.presence.lastSampleTs || 0) >= 40) {
@@ -465,7 +509,8 @@ function ingestAttack(facId, atk, myFactionId, enemyFactionId, warStart = 0, war
     if (warEnd && warEnd > 0 && ts > warEnd) return;
 
     const code = String(atk.code || atk.id || `${atk.attacker_id || 0}_${atk.defender_id || 0}_${ts}`);
-    if (bucket.attacks.some(a => a.code === code)) return;
+    const codeSet = getCodeSet(facId, bucket);
+    if (codeSet.has(code)) return;
 
     const aFac = String(atk.attacker_faction || '0');
     const dFac = String(atk.defender_faction || '0');
@@ -496,11 +541,40 @@ function ingestAttack(facId, atk, myFactionId, enemyFactionId, warStart = 0, war
         isRetal,
         result: atk.result || 'Attacked'
     });
+    codeSet.add(code);
+    attacksDirty.add(String(facId));
+    scheduleAttackCompaction();
+}
 
-    bucket.attacks.sort((a, b) => b.ts - a.ts);
-    if (bucket.attacks.length > MAX_ATTACKS_PER_FACTION) {
-        bucket.attacks.length = MAX_ATTACKS_PER_FACTION;
+// Deferred, batched sort + trim (avoids O(n^2 log n) event-loop stalls during backfills)
+const attackCodeSets = new Map();
+const attacksDirty = new Set();
+let compactTimer = null;
+function getCodeSet(facId, bucket) {
+    const k = String(facId);
+    let s = attackCodeSets.get(k);
+    if (!s) {
+        s = new Set(bucket.attacks.map(a => a.code));
+        attackCodeSets.set(k, s);
     }
+    return s;
+}
+function scheduleAttackCompaction() {
+    if (compactTimer) return;
+    compactTimer = setTimeout(() => {
+        compactTimer = null;
+        for (const fid of attacksDirty) {
+            const b = store.factions[fid];
+            if (!b) continue;
+            b.attacks.sort((x, y) => y.ts - x.ts);
+            if (b.attacks.length > MAX_ATTACKS_PER_FACTION) {
+                b.attacks.length = MAX_ATTACKS_PER_FACTION;
+                attackCodeSets.set(fid, new Set(b.attacks.map(a => a.code)));
+            }
+        }
+        attacksDirty.clear();
+        scheduleSave();
+    }, 1500);
 }
 
 // ─── Swing Event Detection ───────────────────────────────────────────────────
@@ -972,6 +1046,7 @@ function createRouter(deps) {
 }
 
 module.exports = {
+    getPresenceNormalized,
     recordWarboardTick,
     ingestAttack,
     enrichPayload,

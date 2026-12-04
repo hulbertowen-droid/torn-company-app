@@ -73,12 +73,37 @@
         const warAtks = (room.attacks || []).filter(a => String(a.attackerId) === id || String(a.defenderId) === id).slice(0, 14);
         const curNameEsc = esc(enemy.name || profileData?.name || `Target ${id}`).replace(/'/g, "\\'");
 
+        // Pull deep intelligence automatically if cached on server or deep-matchup
+        const deepRec = (window.wbDeepMatchup?.enemyFaction?.members || []).find(x => String(x.id) === id) || enemy;
+        const ps = profileData?.personalstats || {};
+        const fmtMoney = (v) => {
+            const n = Number(v || 0);
+            if (!n) return '—';
+            if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+            if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
+            return `$${Math.round(n).toLocaleString()}`;
+        };
+        const ageDays = Number(profileData?.age || deepRec.age || 0);
+        const xanTotal = Number(ps.xantaken ?? deepRec.xantaken ?? 0);
+        const xanPerDay = ageDays > 0 ? (xanTotal / ageDays).toFixed(2) : (deepRec.xanPerDay || 0);
+        const networthVal = Number(ps.networth ?? deepRec.networth ?? 0);
+        const refillsVal = Number(ps.refills ?? deepRec.refills ?? 0);
+        const cansVal = Number(ps.energydrinkused ?? deepRec.cansUsed ?? 0);
+        const seVal = Number(ps.statenhancersused ?? deepRec.seUsed ?? 0);
+        const eloVal = Number(ps.elo ?? deepRec.elo ?? 0);
+        const rwHitsVal = Number(ps.rankedwarhits ?? deepRec.rankedWarHits ?? 0);
+        const atkWonVal = Number(ps.attackswon ?? deepRec.attacksWon ?? 0);
+        const defWonVal = Number(ps.defendswon ?? deepRec.defendsWon ?? 0);
+        const propStr = profileData?.property || deepRec.property || '—';
+        const compStr = deepRec.companyTypeName
+            ? `${deepRec.companyTypeName}${deepRec.companyPerk ? ` (${deepRec.companyPerk})` : ''}`
+            : (profileData?.job?.position || '—');
+
         box.innerHTML = `
-            <!-- Quick Action Strip -->
+            <!-- Quick Action Strip (100% Automatic Actions) -->
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
                 <a href="https://www.torn.com/loader.php?sid=attack&user2ID=${id}" target="_blank" rel="noopener noreferrer" class="btn-attack-direct">⚔️ Attack Now</a>
                 <button type="button" class="wb-btn primary" onclick="claimTarget('${id}')">🎯 ${enemy.claimedBy ? `Claimed @${esc(enemy.claimedBy)}` : 'Claim Target'}</button>
-                <button type="button" class="wb-btn" onclick="openStatOverrideModal('${id}', '${curNameEsc}', ${targetStats || 0})">✏️ Override Stats</button>
                 <button type="button" class="wb-btn" onclick="window.wbPinTargetToWatchlist('${id}', '${curNameEsc}')">📌 Pin Watchlist</button>
             </div>
 
@@ -89,6 +114,21 @@
                 ${(v2.hasEarlyDischarge || enemy.hasEarlyDischarge) ? '<span class="wb-badge enemy">⚡ Early Discharge Ready</span>' : ''}
                 ${(v2.isInOc || enemy.isInOc) ? '<span class="wb-badge neutral">🎭 In OC 2.0</span>' : ''}
                 ${(v2.isOnWall || enemy.isOnWall) ? '<span class="wb-badge enemy">🧱 On Territory Wall</span>' : ''}
+            </div>
+
+            <!-- Deep Torn PersonalStats & Account Intelligence (Zero-Input) -->
+            <div style="background:var(--bg-elevated);padding:10px 12px;border-radius:8px;border:1px solid var(--border-subtle);margin-bottom:12px;">
+                <div style="font-size:0.75rem;font-weight:800;text-transform:uppercase;color:var(--wb-good);margin-bottom:6px;">🔬 Full Torn Dossier Telemetry</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;font-size:0.75rem;">
+                    <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-tertiary);">Networth</span><strong class="wb-tnum" style="color:var(--wb-good);">${fmtMoney(networthVal)}</strong></div>
+                    <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-tertiary);">Property</span><strong>${esc(propStr)}</strong></div>
+                    <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-tertiary);">Xanax (Rate)</span><strong class="wb-tnum">${xanTotal.toLocaleString()} (${xanPerDay}/d)</strong></div>
+                    <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-tertiary);">Refills / Cans</span><strong class="wb-tnum">${refillsVal.toLocaleString()} / ${cansVal.toLocaleString()}</strong></div>
+                    <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-tertiary);">ELO / RW Hits</span><strong class="wb-tnum">${eloVal || '—'} / ${rwHitsVal.toLocaleString()}</strong></div>
+                    <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-tertiary);">Atk / Def Won</span><strong class="wb-tnum">${atkWonVal.toLocaleString()} / ${defWonVal.toLocaleString()}</strong></div>
+                    <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-tertiary);">SEs / Streak</span><strong class="wb-tnum">${seVal} / ${Number(ps.activestreak ?? deepRec.activeStreak ?? 0)}d</strong></div>
+                    <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-tertiary);">Job / Perk</span><strong>${esc(compStr)}</strong></div>
+                </div>
             </div>
 
             <!-- 24H Activity Sparkline -->
@@ -103,21 +143,6 @@
                         const col = val > 0 ? 'var(--wb-friendly)' : 'rgba(100,116,139,0.22)';
                         return `<div style="flex:1;height:${pct}%;background:${col};border-radius:2px 2px 0 0;" title="${String(h).padStart(2, '0')}:00 TCT • Activity ${val || 0}"></div>`;
                     }).join('')}
-                </div>
-            </div>
-
-            <!-- Tactical Notes & Tags -->
-            <div style="background:var(--bg-elevated);padding:10px 12px;border-radius:8px;border:1px solid var(--border-subtle);margin-bottom:12px;">
-                <div style="font-size:0.75rem;font-weight:800;text-transform:uppercase;color:var(--wb-caution);margin-bottom:6px;">📝 Faction Tactical Note &amp; Tags</div>
-                <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;">
-                    ${DOSSIER_TAGS.map(tag => {
-                        const on = (noteObj.tags || []).includes(tag);
-                        return `<button type="button" class="btn-filter ${on ? 'active' : ''}" data-wb-dtag="${esc(tag)}" onclick="this.classList.toggle('active')">${esc(tag)}</button>`;
-                    }).join('')}
-                </div>
-                <div style="display:flex;gap:6px;">
-                    <input type="text" id="wb-dossier-note-input" class="wb-input" style="flex:1;" value="${esc(noteObj.note || '')}" placeholder="e.g. Stacks dex, med-baits when online...">
-                    <button type="button" class="wb-btn good" onclick="window.wbSaveTargetNote('${id}')">Save</button>
                 </div>
             </div>
 
@@ -424,7 +449,6 @@
                                 <div class="wb-order-item" style="display:flex;align-items:center;gap:8px;">
                                     <button type="button" class="wb-enemy-link" onclick="inspectTarget('${e.id}', '${esc(e.name).replace(/'/g, "\\'")}')">${esc(e.name)}</button>
                                     <span class="badge" style="font-size:0.65rem;">Lv ${e.level}</span>
-                                    <button type="button" class="wb-btn" onclick="openStatOverrideModal('${e.id}', '${esc(e.name).replace(/'/g, "\\'")}', 0)">✏️ Spy</button>
                                 </div>
                             `).join('')}
                         </div>`

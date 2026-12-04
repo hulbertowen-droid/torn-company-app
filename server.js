@@ -64,6 +64,7 @@ const sessionManager = require('./session-manager');
 const tornApiManager = require('./torn-api-manager');
 const warboardBroadcaster = require('./warboard-broadcaster');
 const warboardRoomEngine = require('./warboard-room-engine');
+const warboardDeepIntel = require('./warboard-deep-intel');
 const retalEngine = require('./retal_engine');
 const promotionManager = require('./promotion-manager');
 promotionManager.initPromotionManager(null);
@@ -34564,6 +34565,31 @@ const warboardRoomRouter = warboardRoomEngine.createRouter({
 });
 app.use('/api/warboard', warboardRoomRouter);
 app.post('/api/save-war', warboardRoomRouter._handleSaveWar);
+
+// ── Zero-Input Deep Faction Matchup Intelligence (Trajectory Tab) ──
+warboardDeepIntel.configure({
+    getApiKey: () => getNextApiKey() || discordConfig.apiKey || TORN_API_KEY,
+    recordTornCall: (tag) => warboardRoomEngine.recordTornCall(tag)
+});
+app.get('/api/warboard/deep-matchup', async (req, res) => {
+    try {
+        const fid = String(resolveFactionId(req) || discordConfig.factionId || '52355');
+        const payload = lastGoodWarboardByFaction[fid] || lastGoodWarboardPayload;
+        if (!payload || !Array.isArray(payload.friendly)) {
+            return res.json({ success: false, error: 'Warboard roster is still warming up. Retry in ~30s.' });
+        }
+        const apiKey = getNextApiKey() || discordConfig.apiKey || TORN_API_KEY;
+        const out = await warboardDeepIntel.getDeepMatchupPayload({
+            facId: fid,
+            payload,
+            apiKey,
+            presence: warboardRoomEngine.getPresenceNormalized(fid)
+        });
+        res.json(out);
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
 
 // ── Catch-All JSON Responders for /api/* (Guarantees valid JSON, never HTML) ──
 app.use('/api', (req, res) => {

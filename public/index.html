@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/global.css?v=4.4.0">
-    <link rel="stylesheet" href="/warboard.css?v=5.0.0">
+    <link rel="stylesheet" href="/warboard.css?v=5.1.0">
     
     <script>
     (function(){
@@ -58,11 +58,11 @@
     <script src="/friday-intro.js?v=1.0.0"></script>
     <script src="/friday-helper.js?v=4.5.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
-    <script src="/warboard-app.js?v=5.0.0"></script>
-    <script src="/warboard-modules.js?v=5.0.0"></script>
-    <script src="/warboard-strategy.js?v=5.0.0"></script>
-    <script src="/warboard-intel.js?v=5.0.0"></script>
-    <script src="/warboard-extras.js?v=5.0.0"></script>
+    <script src="/warboard-app.js?v=5.1.0"></script>
+    <script src="/warboard-modules.js?v=5.1.0"></script>
+    <script src="/warboard-strategy.js?v=5.1.0"></script>
+    <script src="/warboard-intel.js?v=5.1.0"></script>
+    <script src="/warboard-extras.js?v=5.1.0"></script>
 
     <style>
     /* ══════════════════════════════════════════════════════════════════════════
@@ -787,10 +787,9 @@
 
                     <div class="wb-cmd-actions">
                         <button type="button" class="wb-icon-btn" onclick="fetchWarboard(true)" title="Force Refresh Now">↻</button>
-                        <button type="button" class="wb-icon-btn" id="btn-sim-mode" onclick="toggleWarSimulation()" title="Preview Active Ranked War HUD">⚔️ Sim</button>
-                        <button type="button" class="wb-icon-btn wb-hide-mobile" onclick="openSaveWarModal()" title="Archive Current or Completed War">💾</button>
+                        <button type="button" class="wb-icon-btn" id="btn-sim-mode" onclick="toggleWarSimulation()" title="Preview Active Ranked War Scenario">⚔️ Sim</button>
                         <button type="button" class="wb-icon-btn" id="btn-strip-audio" onclick="toggleAudioAlerts()" title="Toggle Chain & War Alerts">🔔</button>
-                        <button type="button" class="wb-icon-btn" onclick="wbToggleRightRail()" title="Toggle Orders & Feed Drawer">📋</button>
+                        <button type="button" class="wb-icon-btn" onclick="wbToggleRightRail()" title="Toggle Sitrep & Alerts Drawer">📋</button>
                     </div>
                 </div>
 
@@ -2777,7 +2776,6 @@ function renderEnemyTable() {
                     <a href="https://www.torn.com/loader.php?sid=attack&user2ID=${p.id}" target="_blank" rel="noopener noreferrer" class="btn-attack-direct" style="padding:4px 8px;font-size:0.7rem;">⚔️ Attack</a>
                     ${claimHtml}
                     <button class="btn-filter" style="padding:3px 6px;font-size:0.68rem;" onclick="inspectTarget('${p.id}', '${p.name.replace(/'/g, "\\'")}')" title="Target Intel">🔍</button>
-                    <button class="btn-filter" style="padding:3px 6px;font-size:0.68rem;" onclick="openStatOverrideModal('${p.id}', '${p.name.replace(/'/g, "\\'")}', ${typeof p.estStats === 'number' ? p.estStats : 0})" title="Override Stats">✏️</button>
                     <button class="btn-filter" style="padding:3px 6px;font-size:0.68rem;" onclick="requestBackup('${p.id}', '${p.name.replace(/'/g, "\\'")}')" title="Request SOS Backup">🆘</button>
                 </div>
             </div>
@@ -2890,7 +2888,6 @@ function renderFriendlyTable() {
 
                 <div style="display:flex;align-items:center;justify-content:flex-end;gap:5px;">
                     ${isHosp ? `<a href="https://www.torn.com/profiles.php?XID=${p.id}" target="_blank" class="btn-filter" style="padding:3px 8px;font-size:0.72rem;color:var(--war-green);border-color:rgba(16,185,129,0.3);">➕ Revive</a>` : ''}
-                    <button class="btn-filter" style="padding:3px 8px;font-size:0.72rem;" onclick="openStatOverrideModal('${p.id}', '${p.name.replace(/'/g, "\\'")}', ${typeof p.estStats === 'number' ? p.estStats : 0})">📊 Stats</button>
                     <a href="https://www.torn.com/bounties.php?p=add&XID=${p.id}&amount=150000&reason=WAR" target="_blank" class="btn-filter" style="padding:3px 8px;font-size:0.72rem;" title="Place Bounty">🎯</a>
                 </div>
             </div>

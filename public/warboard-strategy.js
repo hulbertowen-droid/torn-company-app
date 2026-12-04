@@ -217,17 +217,22 @@
         assignPairsCache = buildAssignments();
         assignCopyText = assignPairsCache.map(p => `🎯 ${p.friendly.name} -> ${p.target.name} [${p.target.id}] (${p.target.state}${p.ff ? `, FF ${p.ff}x` : ''})`).join('\n');
 
-        // 2. "I am" My Best Targets
+        // 2. "I am" My Best Targets (100% Automatic Stats)
         const iamId = window.wbState.iamId || friendlies[0]?.id || '';
         const selectedMe = friendlies.find(f => String(f.id) === String(iamId)) || friendlies[0] || null;
-        const myPersonalStats = Number(window.wbState.iamStatsOverride || selectedMe?.estStats || getPersonalStats());
-        const myTargets = enemies
-            .map(e => {
-                const hs = window.wbComputeHitScore(e, myPersonalStats);
-                return { enemy: e, hs };
-            })
-            .sort((a, b) => b.hs.score - a.hs.score)
-            .slice(0, 10);
+        const myPersonalStats = Number(selectedMe?.estStats || getPersonalStats());
+        const allScoredForMe = enemies.map(e => ({ enemy: e, hs: window.wbComputeHitScore(e, myPersonalStats) }));
+        const myTargets = [...allScoredForMe].sort((a, b) => b.hs.score - a.hs.score).slice(0, 10);
+
+        // Automatic Hit Score Readiness & FF Matchup Distribution
+        const highPriorityCnt = allScoredForMe.filter(x => x.hs.score >= 72).length;
+        const midPriorityCnt = allScoredForMe.filter(x => x.hs.score >= 48 && x.hs.score < 72).length;
+        const unclaimedOkayCnt = enemies.filter(e => e.state === 'Okay' && !e.claimedBy).length;
+        const reviveRestrictedCnt = enemies.filter(e => e.revivable === false).length;
+        const primeFFCnt = allScoredForMe.filter(x => (x.hs.ff || 0) >= 2.75).length;
+        const solidFFCnt = allScoredForMe.filter(x => (x.hs.ff || 0) >= 2.25 && (x.hs.ff || 0) < 2.75).length;
+        const lowFFCnt = allScoredForMe.filter(x => (x.hs.ff || 0) >= 1.5 && (x.hs.ff || 0) < 2.25).length;
+        const assistHeavyCnt = Math.max(0, allScoredForMe.length - primeFFCnt - solidFFCnt - lowFFCnt);
 
         // 3. Swimlane + Waves
         const { upcoming, waves } = detectHospitalWaves(enemies);
@@ -307,30 +312,18 @@
                 <div class="wb-card accent-caution" data-card-id="strat-weights">
                     <div class="wb-card-header">
                         <div class="wb-card-head-left">
-                            <span class="wb-card-icon">⚖️</span>
+                            <span class="wb-card-icon">⚡</span>
                             <div class="wb-card-title-wrap">
-                                <div class="wb-card-title">Hit Score Weight Tuner</div>
-                                <div class="wb-card-sub">Live-tunes Strike Now &amp; Opponent Scouter ranking weights</div>
+                                <div class="wb-card-title">Automatic Hit Score Readiness</div>
+                                <div class="wb-card-sub">Auto-weighted by Fair Fight (${weights.ff}%), Availability (${weights.avail}%), Unclaimed (${weights.unclaimed}%), Stealth (${weights.stealth}%)</div>
                             </div>
                         </div>
-                        <button type="button" class="wb-btn" onclick="window.wbResetWeights()">↺ Reset</button>
                     </div>
-                    <div class="wb-card-body" style="display:flex;flex-direction:column;gap:9px;font-size:0.76rem;">
-                        ${[
-                            ['ff', 'Fair Fight Proximity (to 3.0x)'],
-                            ['avail', 'Immediate Availability (Okay / <2m)'],
-                            ['unclaimed', 'Unclaimed Target Bonus'],
-                            ['stealth', 'Offline / Idle Low-Retal Bonus'],
-                            ['winEase', 'High Win Probability Margin']
-                        ].map(([k, lbl]) => `
-                            <label style="display:grid;grid-template-columns:1fr 48px;align-items:center;gap:8px;">
-                                <span>${lbl}: <input type="range" min="0" max="60" value="${weights[k] || 0}" oninput="window.wbSetWeight('${k}', +this.value)" style="width:100%;"></span>
-                                <strong class="wb-tnum" style="text-align:right;">${weights[k] || 0}%</strong>
-                            </label>
-                        `).join('')}
-                        <div style="display:flex;justify-content:flex-end;">
-                            <button type="button" class="wb-btn primary" onclick="window.wbSavePrefs()">💾 Save Preferences</button>
-                        </div>
+                    <div class="wb-card-body" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.76rem;">
+                        <div style="background:var(--bg-elevated);padding:10px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.69rem;">HIGH PRIORITY (72+)</div><strong class="wb-tnum" style="font-size:1.25rem;color:var(--wb-good);">${highPriorityCnt}</strong></div>
+                        <div style="background:var(--bg-elevated);padding:10px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.69rem;">MEDIUM VALUE (48–71)</div><strong class="wb-tnum" style="font-size:1.25rem;color:var(--wb-caution);">${midPriorityCnt}</strong></div>
+                        <div style="background:var(--bg-elevated);padding:10px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.69rem;">UNCLAIMED &amp; OKAY NOW</div><strong class="wb-tnum" style="font-size:1.25rem;color:var(--wb-friendly);">${unclaimedOkayCnt}</strong></div>
+                        <div style="background:var(--bg-elevated);padding:10px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.69rem;">REVIVE-RESTRICTED</div><strong class="wb-tnum" style="font-size:1.25rem;">${reviveRestrictedCnt}</strong></div>
                     </div>
                 </div>
             </div>
@@ -342,14 +335,13 @@
                         <span class="wb-card-icon">🪪</span>
                         <div class="wb-card-title-wrap">
                             <div class="wb-card-title">My Best Targets ("I am" Personal Finder)</div>
-                            <div class="wb-card-sub">Calculates exact personal Fair Fight (2.5–3.0x) and Hit Score using your battle stats</div>
+                            <div class="wb-card-sub">Automatically calculates personal Fair Fight (2.5–3.0x) and Hit Score using resolved stats (${fmtCompact(myPersonalStats)})</div>
                         </div>
                     </div>
                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                         <select class="wb-select" onchange="window.wbSetIamMember(this.value)">
                             ${friendlies.map(f => `<option value="${esc(f.id)}" ${String(f.id) === String(selectedMe?.id) ? 'selected' : ''}>${esc(f.name)} (${fmtCompact(f.estStats)})</option>`).join('')}
                         </select>
-                        <input type="number" class="wb-input wb-tnum" style="width:130px;" placeholder="My stats override" value="${myPersonalStats || ''}" onchange="window.wbSetIamStats(+this.value)">
                     </div>
                 </div>
                 <div class="wb-card-body">
@@ -466,29 +458,18 @@
                 <div class="wb-card accent-neutral" data-card-id="strat-ffcalc">
                     <div class="wb-card-header">
                         <div class="wb-card-head-left">
-                            <span class="wb-card-icon">🧮</span>
+                            <span class="wb-card-icon">🎯</span>
                             <div class="wb-card-title-wrap">
-                                <div class="wb-card-title">FF &amp; Respect Calculator</div>
-                                <div class="wb-card-sub">Exact Torn Fair Fight &amp; Respect estimator</div>
+                                <div class="wb-card-title">Personal Fair-Fight Distribution</div>
+                                <div class="wb-card-sub">Automatic matchup spread for ${esc(selectedMe?.name || 'selected member')}</div>
                             </div>
                         </div>
                     </div>
-                    <div class="wb-card-body" style="font-size:0.75rem;display:flex;flex-direction:column;gap:6px;">
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
-                            <label>My Stats<input type="number" class="wb-input wb-tnum" style="width:100%;" value="${ffCalcState.atkStats}" onchange="window.wbUpdateCalc('atkStats', +this.value)"></label>
-                            <label>Target Stats<input type="number" class="wb-input wb-tnum" style="width:100%;" value="${ffCalcState.defStats}" onchange="window.wbUpdateCalc('defStats', +this.value)"></label>
-                            <label>Target Lvl<input type="number" class="wb-input wb-tnum" style="width:100%;" value="${ffCalcState.defLevel}" onchange="window.wbUpdateCalc('defLevel', +this.value)"></label>
-                            <label>Chain Mult<input type="number" step="0.25" min="1" max="2" class="wb-input wb-tnum" style="width:100%;" value="${ffCalcState.chainMult}" onchange="window.wbUpdateCalc('chainMult', +this.value)"></label>
-                        </div>
-                        <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                            <label><input type="checkbox" ${ffCalcState.war2x ? 'checked' : ''} onchange="window.wbUpdateCalc('war2x', this.checked)"> War 2x</label>
-                            <label><input type="checkbox" ${ffCalcState.retal ? 'checked' : ''} onchange="window.wbUpdateCalc('retal', this.checked)"> Retal 1.5x</label>
-                            <label><input type="checkbox" ${ffCalcState.abroad ? 'checked' : ''} onchange="window.wbUpdateCalc('abroad', this.checked)"> Abroad 1.25x</label>
-                        </div>
-                        <div style="background:var(--bg-elevated);padding:8px 10px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;">
-                            <span>FF: <strong class="wb-tnum" style="color:${calcEffFF >= 2.5 ? 'var(--wb-good)' : 'var(--wb-caution)'};">${calcEffFF}x</strong></span>
-                            <span>Est. Respect: <strong class="wb-tnum" style="color:var(--wb-friendly);">${calcRespect}</strong></span>
-                        </div>
+                    <div class="wb-card-body" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.75rem;">
+                        <div style="background:var(--bg-elevated);padding:9px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.68rem;">2.75–3.00x PRIME</div><strong class="wb-tnum" style="font-size:1.15rem;color:var(--wb-good);">${primeFFCnt}</strong></div>
+                        <div style="background:var(--bg-elevated);padding:9px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.68rem;">2.25–2.74x SOLID</div><strong class="wb-tnum" style="font-size:1.15rem;color:var(--wb-friendly);">${solidFFCnt}</strong></div>
+                        <div style="background:var(--bg-elevated);padding:9px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.68rem;">1.50–2.24x LOW FF</div><strong class="wb-tnum" style="font-size:1.15rem;color:var(--wb-caution);">${lowFFCnt}</strong></div>
+                        <div style="background:var(--bg-elevated);padding:9px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.68rem;">&lt;1.5x / ASSIST</div><strong class="wb-tnum" style="font-size:1.15rem;color:var(--wb-enemy);">${assistHeavyCnt}</strong></div>
                     </div>
                 </div>
             </div>
@@ -571,36 +552,52 @@
     function renderOrdersRail() {
         const el = document.getElementById('wb-right-rail-orders');
         if (!el) return;
-        const orders = cachedOrders.length > 0 ? cachedOrders : (window.wbState.roomData?.orders || []);
+        const wi = window.currentWarboardData?.warInfo || {};
+        const deep = window.wbDeepMatchup || {};
+        const mu = deep.matchup || {};
+        const carries = (deep.enemyFaction?.topWarCarries || []).slice(0, 3);
+        const enemies = window.currentEnemyData || [];
+        const { waves } = detectHospitalWaves(enemies);
+        const okayTop = enemies.filter(e => e.state === 'Okay').map(e => ({ e, hs: window.wbComputeHitScore(e) })).sort((a, b) => b.hs.score - a.hs.score).slice(0, 3);
+
         el.innerHTML = `
             <div class="wb-card accent-caution" data-card-id="rail-orders">
                 <div class="wb-card-header">
                     <div class="wb-card-head-left">
                         <span class="wb-card-icon">📋</span>
                         <div class="wb-card-title-wrap">
-                            <div class="wb-card-title">Orders Board (${orders.length})</div>
-                            <div class="wb-card-sub">Live war directives synced to all viewers</div>
+                            <div class="wb-card-title">Live Auto Command Sitrep</div>
+                            <div class="wb-card-sub">100% automated from live warboard &amp; deep intel</div>
                         </div>
                     </div>
                     <button type="button" class="wb-btn primary" onclick="window.wbCopyWarBrief()" title="Copy Discord War Sitrep">📋 War Brief</button>
                 </div>
-                <div class="wb-card-body">
-                    <div style="display:flex;gap:6px;margin-bottom:10px;">
-                        <input type="text" id="wb-new-order-input" class="wb-input" style="flex:1;" placeholder="Post leader directive...">
-                        <button type="button" class="wb-btn good" onclick="window.wbPostOrder()">Pin</button>
-                    </div>
-                    <div class="scrollable" style="max-height:220px;display:flex;flex-direction:column;gap:6px;">
-                        ${orders.length === 0
-                            ? '<div class="wb-empty-state">No active orders posted yet.</div>'
-                            : orders.map(o => `
-                                <div class="wb-order-item ${o.pinned ? 'pinned' : ''}">
-                                    <div style="display:flex;justify-content:space-between;gap:6px;align-items:flex-start;">
-                                        <span>${o.pinned ? '📌 ' : ''}${esc(o.text)}</span>
-                                        <button type="button" class="wb-banner-close" style="padding:0 5px;color:var(--text-tertiary);" onclick="window.wbDeleteOrder('${esc(o.id)}')" title="Remove Order">×</button>
-                                    </div>
-                                    <div style="font-size:0.66rem;color:var(--text-tertiary);margin-top:3px;">By ${esc(o.author || 'Leader')}</div>
-                                </div>
-                            `).join('')
+                <div class="wb-card-body" style="display:flex;flex-direction:column;gap:8px;font-size:0.75rem;">
+                    ${mu.winProbPct ? `
+                        <div class="wb-order-item pinned" style="display:flex;justify-content:space-between;align-items:center;">
+                            <span>📊 Matchup Outlook vs <strong>${esc(deep.enemyFaction?.name || wi.upcomingWar?.enemyFaction?.name || 'Opponent')}</strong></span>
+                            <strong class="wb-tnum" style="color:${mu.winProbPct >= 50 ? 'var(--wb-good)' : 'var(--wb-enemy)'};">${mu.winProbPct}% Win Prob</strong>
+                        </div>
+                    ` : ''}
+                    ${carries.length > 0 ? `
+                        <div class="wb-order-item">
+                            <div style="font-size:0.68rem;color:var(--text-tertiary);font-weight:800;margin-bottom:4px;">👑 TOP ENEMY CARRIES TO SUPPRESS</div>
+                            ${carries.map(c => `<div style="display:flex;justify-content:space-between;"><span>${esc(c.name)}</span><span class="wb-tnum" style="color:var(--wb-enemy);">${c.avgScorePerWar} avg/war</span></div>`).join('')}
+                        </div>
+                    ` : ''}
+                    ${waves.length > 0 ? `
+                        <div class="wb-order-item" style="border-left:3px solid var(--wb-caution);">
+                            🌊 <strong>${waves.length} Hosp Exit Wave(s)</strong> next 30m (Peak: ${waves[0].count} targets)
+                        </div>
+                    ` : ''}
+                    <div class="wb-order-item">
+                        <div style="font-size:0.68rem;color:var(--text-tertiary);font-weight:800;margin-bottom:4px;">🎯 TOP OPEN STRIKES RIGHT NOW</div>
+                        ${okayTop.length === 0
+                            ? '<div style="color:var(--text-tertiary);">No enemy targets Okay in Torn right now.</div>'
+                            : okayTop.map(x => `<div style="display:flex;justify-content:space-between;padding:2px 0;">
+                                <button type="button" class="wb-enemy-link" onclick="inspectTarget('${x.e.id}', '${esc(x.e.name).replace(/'/g, "\\'")}')">${esc(x.e.name)}</button>
+                                <span class="wb-tnum" style="color:var(--wb-good);">Score ${x.hs.score}${x.hs.ff ? ` • FF ${x.hs.ff}x` : ''}</span>
+                            </div>`).join('')
                         }
                     </div>
                 </div>

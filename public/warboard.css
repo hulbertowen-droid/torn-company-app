@@ -31,14 +31,12 @@
     font-feature-settings: "tnum" 1;
 }
 
-/* ─── Sticky Command Strip (Always Visible) ──────────────────────────────── */
+/* ─── Top Command Strip (Static Flow — Does Not Follow Scroll) ──────────── */
 .wb-sticky-shell {
-    position: sticky;
-    top: 0;
-    z-index: 45;
-    background: rgba(7, 9, 14, 0.92);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    position: relative;
+    top: auto;
+    z-index: 5;
+    background: var(--bg-surface);
     border-bottom: 1px solid var(--border-default);
     margin: -16px -24px 16px -24px;
     padding: 8px 24px 0 24px;
@@ -262,14 +260,10 @@ body.light-mode .wb-dismiss-banner.sim { color: #1d4ed8; }
 .wb-right-rail {
     grid-column: span 4;
     min-width: 0;
-    position: sticky;
-    top: 124px;
-    max-height: calc(100vh - 142px);
-    overflow-y: auto;
+    position: static;
     display: flex;
     flex-direction: column;
     gap: 14px;
-    padding-right: 2px;
 }
 
 @media (min-width: 1560px) {
@@ -472,9 +466,7 @@ body.light-mode .wb-dismiss-banner.sim { color: #1d4ed8; }
 
 /* ─── Compact Density & Sticky Tables ───────────────────────────────────── */
 .wb-sticky-th {
-    position: sticky;
-    top: 0;
-    z-index: 4;
+    position: relative;
 }
 .wb-compact .table-dense-row { padding: 4px 10px !important; font-size: 0.73rem !important; }
 .wb-compact .wb-compact-hide { display: none; }
