@@ -1890,6 +1890,7 @@ function tickCountdowns() {
     document.querySelectorAll('[data-until]').forEach(el => {
         const until = parseInt(el.getAttribute('data-until'), 10);
         if (!until || isNaN(until)) return;
+        const abroadSuffix = el.getAttribute('data-abroad') === '1' ? ' • UK/Abroad' : '';
         const remaining = until - now;
         if (remaining <= 0) {
             el.innerHTML = '<span style="color:var(--war-green);font-weight:900;">🟢 OKAY NOW</span>';
@@ -1905,13 +1906,13 @@ function tickCountdowns() {
             const row = el.closest('.table-dense-row');
 
             if (remaining <= 30) {
-                el.innerHTML = `<span style="color:var(--war-red);font-weight:900;animation:flashAlert 1s infinite;">🏥 ${timeStr} (PRE-LOAD!)</span>`;
+                el.innerHTML = `<span style="color:var(--war-red);font-weight:900;animation:flashAlert 1s infinite;">🏥 ${timeStr} (PRE-LOAD!)${abroadSuffix}</span>`;
                 if (row) row.classList.add('hosp-imminent');
             } else if (remaining <= 120) {
-                el.innerHTML = `<span style="color:var(--war-amber);font-weight:800;">🏥 ${timeStr} (&lt; 2m)</span>`;
+                el.innerHTML = `<span style="color:var(--war-amber);font-weight:800;">🏥 ${timeStr} (&lt; 2m)${abroadSuffix}</span>`;
                 if (row) row.classList.add('hosp-imminent');
             } else {
-                el.innerHTML = `<span style="color:var(--text-secondary);">🏥 ${timeStr}</span>`;
+                el.innerHTML = `<span style="color:var(--text-secondary);">🏥 ${timeStr}${abroadSuffix}</span>`;
             }
         }
     });
@@ -1939,8 +1940,16 @@ function tickCountdowns() {
             el.parentElement.innerHTML = `<button class="btn-filter" style="padding:4px 8px;font-size:0.72rem;" onclick="claimTarget('${enemyId}')">Claim</button>`;
         } else {
             const label = el.querySelector('.claim-secs');
-            if (label) label.textContent = `${remaining}s`;
+            if (label) label.textContent = `(${remaining}s)`;
         }
+    });
+
+    // 4b. Retal 5m Countdown Timers
+    document.querySelectorAll('[data-retal-until]').forEach(el => {
+        const u = parseInt(el.getAttribute('data-retal-until'), 10);
+        if (!u || isNaN(u)) return;
+        const rem = Math.max(0, u - now);
+        el.textContent = `${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')} left`;
     });
 
     // 5. Friendly Chain Cooldown & Audio Alerts
@@ -2362,22 +2371,17 @@ function renderTacticalQueues(enemies, friendly, attacks) {
     document.getElementById('kpi-hosp-pop-sub').textContent = `${popping.length} popping < 3m`;
 
     if (popList) {
+        const setHtml = (el, h) => typeof window.wbSetHtmlSmooth === 'function' ? window.wbSetHtmlSmooth(el, h) : (el.innerHTML = h);
         if (popping.length === 0) {
             const upcomingHosp = enemies.filter(e => e.state === 'Hospital' && e.until && e.until > now).sort((a, b) => a.until - b.until)[0];
             let nextHtml = 'No one exits hospital in the next 3 min.';
             if (upcomingHosp) {
-                const rem = upcomingHosp.until - now;
-                const mm = Math.floor(rem / 60);
-                const ss = rem % 60;
-                nextHtml += ` Next exit: <strong class="wb-tnum">${mm}:${String(ss).padStart(2, '0')}</strong> (<button type="button" class="wb-enemy-link" onclick="inspectTarget('${upcomingHosp.id}', '${String(upcomingHosp.name || '').replace(/'/g, "\\'")}')">${upcomingHosp.name}</button>)`;
+                nextHtml += ` Next exit: <strong class="wb-tnum" data-until="${upcomingHosp.until}">...</strong> (<button type="button" class="wb-enemy-link" onclick="inspectTarget('${upcomingHosp.id}', '${String(upcomingHosp.name || '').replace(/'/g, "\\'")}')">${upcomingHosp.name}</button>)`;
             }
-            popList.innerHTML = `<div class="wb-empty-state" style="padding:14px;font-size:0.78rem;">${nextHtml}</div>`;
+            setHtml(popList, `<div class="wb-empty-state" style="padding:14px;font-size:0.78rem;">${nextHtml}</div>`);
         } else {
-            popList.innerHTML = popping.map(p => {
+            const popHtml = popping.map(p => {
                 const rem = p.until - now;
-                const m = Math.floor(rem / 60);
-                const s = rem % 60;
-                const timeStr = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
                 const isImminent = rem <= 30;
                 const ff = calculateFairFight(p.estStats);
                 return `
@@ -2393,12 +2397,13 @@ function renderTacticalQueues(enemies, friendly, attacks) {
                             </div>
                         </div>
                         <div style="display:flex;align-items:center;gap:6px;">
-                            <span style="font-family:var(--font-mono);font-weight:900;color:${isImminent ? 'var(--war-red)' : 'var(--war-amber)'};" data-until="${p.until}">${timeStr}</span>
+                            <span style="font-family:var(--font-mono);font-weight:900;color:${isImminent ? 'var(--war-red)' : 'var(--war-amber)'};" data-until="${p.until}">🏥</span>
                             <a href="https://www.torn.com/loader.php?sid=attack&user2ID=${p.id}" target="_blank" class="btn-attack-direct" title="Pre-load attack window">⚔️ Attack</a>
                         </div>
                     </div>
                 `;
             }).join('');
+            setHtml(popList, popHtml);
         }
     }
 
@@ -2416,19 +2421,12 @@ function renderTacticalQueues(enemies, friendly, attacks) {
     document.getElementById('kpi-abroad-sub').textContent = `${traveling.length} traveling / abroad`;
 
     if (travelList) {
+        const setHtml = (el, h) => typeof window.wbSetHtmlSmooth === 'function' ? window.wbSetHtmlSmooth(el, h) : (el.innerHTML = h);
         if (traveling.length === 0) {
-            travelList.innerHTML = '<div class="empty-state" style="padding:14px;font-size:0.78rem;">No enemy targets currently in transit or abroad.</div>';
+            setHtml(travelList, '<div class="empty-state" style="padding:14px;font-size:0.78rem;">No enemy targets currently in transit or abroad.</div>');
         } else {
-            travelList.innerHTML = traveling.map(p => {
-                const rem = p.landingTime ? (p.landingTime - now) : 0;
-                let travelInfo = '🌍 Abroad';
-                if (rem > 0) {
-                    const m = Math.floor(rem / 60);
-                    const s = rem % 60;
-                    travelInfo = `✈️ Landing ${m}m ${String(s).padStart(2,'0')}s`;
-                } else if (p.statusDescription) {
-                    travelInfo = `🌍 ${p.statusDescription}`;
-                }
+            const travelHtml = traveling.map(p => {
+                const travelInfo = p.landingTime ? '✈️' : (p.statusDescription ? `🌍 ${p.statusDescription}` : '🌍 Abroad');
                 return `
                     <div class="tactical-item-row">
                         <div>
@@ -2447,6 +2445,7 @@ function renderTacticalQueues(enemies, friendly, attacks) {
                     </div>
                 `;
             }).join('');
+            setHtml(travelList, travelHtml);
         }
     }
 
@@ -2482,31 +2481,30 @@ function renderTacticalQueues(enemies, friendly, attacks) {
     document.getElementById('kpi-retal-count').textContent = activeRetals.length;
 
     if (retalList) {
+        const setHtml = (el, h) => typeof window.wbSetHtmlSmooth === 'function' ? window.wbSetHtmlSmooth(el, h) : (el.innerHTML = h);
         if (activeRetals.length === 0) {
-            retalList.innerHTML = '<div class="empty-state" style="padding:14px;font-size:0.78rem;">No active 5-minute retaliation opportunities.</div>';
+            setHtml(retalList, '<div class="empty-state" style="padding:14px;font-size:0.78rem;">No active 5-minute retaliation opportunities.</div>');
         } else {
-            retalList.innerHTML = activeRetals.map(r => {
-                const m = Math.floor(r.remaining / 60);
-                const s = r.remaining % 60;
-                return `
-                    <div class="tactical-item-row" style="border-left:3px solid var(--war-amber);">
-                        <div>
-                            <div style="font-weight:800;display:flex;align-items:center;gap:6px;">
-                                <button type="button" class="wb-enemy-link" onclick="inspectTarget('${r.attackerId}', '${String(r.attackerName || 'Attacker').replace(/'/g, "\\'")}')">${r.attackerName}</button>
-                                <span class="badge" style="background:rgba(245,158,11,0.2);color:var(--war-amber);font-size:0.65rem;">1.5x RETAL</span>
-                            </div>
-                            <div style="font-size:0.72rem;color:var(--text-tertiary);margin-top:2px;">
-                                Hospitalized ${r.defenderName} • <span data-retal-until="${r.until}">${m}:${String(s).padStart(2,'0')} left</span>
-                            </div>
+            const retalHtml = activeRetals.map(r => `
+                <div class="tactical-item-row" style="border-left:3px solid var(--war-amber);">
+                    <div>
+                        <div style="font-weight:800;display:flex;align-items:center;gap:6px;">
+                            <button type="button" class="wb-enemy-link" onclick="inspectTarget('${r.attackerId}', '${String(r.attackerName || 'Attacker').replace(/'/g, "\\'")}')">${r.attackerName}</button>
+                            <span class="badge" style="background:rgba(245,158,11,0.2);color:var(--war-amber);font-size:0.65rem;">1.5x RETAL</span>
                         </div>
-                        <div>
-                            <a href="https://www.torn.com/loader.php?sid=attack&user2ID=${r.attackerId}" target="_blank" class="btn-attack-direct" style="background:linear-gradient(135deg,#f59e0b,#d97706);">⚡ Retal</a>
+                        <div style="font-size:0.72rem;color:var(--text-tertiary);margin-top:2px;">
+                            Hospitalized ${r.defenderName} • <span data-retal-until="${r.until}">...</span>
                         </div>
                     </div>
-                `;
-            }).join('');
+                    <div>
+                        <a href="https://www.torn.com/loader.php?sid=attack&user2ID=${r.attackerId}" target="_blank" class="btn-attack-direct" style="background:linear-gradient(135deg,#f59e0b,#d97706);">⚡ Retal</a>
+                    </div>
+                </div>
+            `).join('');
+            setHtml(retalList, retalHtml);
         }
     }
+    if (typeof tickCountdowns === 'function') tickCountdowns();
 }
 
 // ─── Live Attack Feed Renderer ──────────────────────────────────────────────
@@ -2516,7 +2514,9 @@ function renderAttackFeed(attacks) {
     if (!list) return;
 
     if (!attacks || attacks.length === 0) {
-        list.innerHTML = '<div style="color:var(--text-tertiary);font-style:italic;text-align:center;padding:12px;">No attacks recorded in current feed buffer.</div>';
+        const emptyFeed = '<div style="color:var(--text-tertiary);font-style:italic;text-align:center;padding:12px;">No attacks recorded in current feed buffer.</div>';
+        if (typeof window.wbSetHtmlSmooth === 'function') window.wbSetHtmlSmooth(list, emptyFeed);
+        else list.innerHTML = emptyFeed;
         if (countBadge) countBadge.textContent = '0 logged';
         return;
     }
@@ -2534,7 +2534,7 @@ function renderAttackFeed(attacks) {
         return true;
     });
 
-    list.innerHTML = filtered.slice(0, 30).map(atk => {
+    const feedHtml = filtered.slice(0, 30).map(atk => {
         const timeStr = atk.timestamp_ended ? new Date(atk.timestamp_ended * 1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '--:--:--';
         const isFriendlyHitter = currentFriendlyData.some(f => Number(f.id) === Number(atk.attacker_id));
         const tagDot = isFriendlyHitter ? '🟢' : '🔴';
@@ -2562,6 +2562,8 @@ function renderAttackFeed(attacks) {
             </div>
         `;
     }).join('');
+    if (typeof window.wbSetHtmlSmooth === 'function') window.wbSetHtmlSmooth(list, feedHtml);
+    else list.innerHTML = feedHtml;
 }
 
 function setFeedFilter(filter) {
@@ -2658,25 +2660,27 @@ function renderEnemyTable() {
         : `${list.length} / ${currentEnemyData.length}`;
 
     const pagEl = document.getElementById('wb-enemy-pagination');
+    const setHtml = (el, h) => typeof window.wbSetHtmlSmooth === 'function' ? window.wbSetHtmlSmooth(el, h) : (el.innerHTML = h);
     if (list.length === 0) {
-        container.innerHTML = '<div class="empty-state" style="padding:24px;">No enemy targets match current search & filter criteria.</div>';
-        if (pagEl) pagEl.innerHTML = '';
+        setHtml(container, '<div class="empty-state" style="padding:24px;">No enemy targets match current search & filter criteria.</div>');
+        if (pagEl) setHtml(pagEl, '');
         return;
     }
 
     const pageLimit = Math.max(20, Number(window.wbState?.enemyPageLimit || 60));
     const displayList = list.slice(0, pageLimit);
     if (pagEl) {
-        pagEl.innerHTML = list.length > pageLimit
+        const pagHtml = list.length > pageLimit
             ? `<div style="display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.76rem;color:var(--text-tertiary);">
                    <span>Showing ${displayList.length} of ${list.length} targets</span>
                    <button type="button" class="wb-btn" onclick="window.wbState.enemyPageLimit=(window.wbState.enemyPageLimit||60)+60;renderEnemyTable();">Load +60</button>
                    <button type="button" class="wb-btn primary" onclick="window.wbState.enemyPageLimit=999;renderEnemyTable();">Show All (${list.length})</button>
                </div>`
             : '';
+        setHtml(pagEl, pagHtml);
     }
 
-    container.innerHTML = displayList.map(p => {
+    const enemyHtml = displayList.map(p => {
         const ff = calculateFairFight(p.estStats);
         const dotColor = p.onlineStatus === 'Online' ? 'var(--war-green)' : p.onlineStatus === 'Idle' ? 'var(--war-amber)' : 'var(--text-tertiary)';
         const isOkay = p.state === 'Okay';
@@ -2688,17 +2692,11 @@ function renderEnemyTable() {
         if (isOkay) {
             liveTimerHtml = '<span style="color:var(--war-green);font-weight:900;">🟢 OKAY NOW</span>';
         } else if (isHosp && p.until) {
-            const m = Math.floor(hospRem / 60);
-            const s = hospRem % 60;
-            const tStr = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
-            const abroadTag = p.statusDescription?.includes('Abroad') ? ' • UK/Abroad' : '';
-            liveTimerHtml = `<span data-until="${p.until}">🏥 ${tStr}${abroadTag}</span>`;
+            const isAbroadHosp = p.statusDescription?.includes('Abroad');
+            liveTimerHtml = `<span data-until="${p.until}"${isAbroadHosp ? ' data-abroad="1"' : ''}>🏥</span>`;
         } else if (checkIsFlying(p)) {
             if (p.landingTime) {
-                const fRem = Math.max(0, p.landingTime - now);
-                const fM = Math.floor(fRem / 60);
-                const fS = fRem % 60;
-                liveTimerHtml = `<span data-landing="${p.landingTime}" style="color:var(--war-blue);">✈️ ETA ${fM}m ${String(fS).padStart(2,'0')}s</span>`;
+                liveTimerHtml = `<span data-landing="${p.landingTime}" style="color:var(--war-blue);">✈️</span>`;
             } else {
                 liveTimerHtml = `<span style="color:var(--war-blue);">🌍 ${p.statusDescription || 'Abroad'}</span>`;
             }
@@ -2719,12 +2717,12 @@ function renderEnemyTable() {
         // Claim button with 90s countdown
         let claimHtml = '';
         if (p.claimedBy) {
-            const claimRemaining = p.claimTime ? Math.max(0, Math.floor((p.claimTime + 90000 - Date.now()) / 1000)) : 90;
+            const claimUntilSec = p.claimTime ? Math.floor((p.claimTime + 90000) / 1000) : (now + 90);
             const isMyClaim = p.claimedBy === myName || (window.currentUser && p.claimedBy === window.currentUser.playerName);
             claimHtml = `
-                <span class="claim-pill-active" data-claim-until="${now + claimRemaining}" data-enemy-id="${p.id}">
+                <span class="claim-pill-active" data-claim-until="${claimUntilSec}" data-enemy-id="${p.id}">
                     <span>🎯 @${p.claimedBy}</span>
-                    <span class="claim-secs">(${claimRemaining}s)</span>
+                    <span class="claim-secs"></span>
                     ${isMyClaim ? `<a href="#" onclick="event.preventDefault();unclaimTarget('${p.id}')" style="color:#ff6b81;margin-left:4px;text-decoration:none;">✕</a>` : ''}
                 </span>
             `;
@@ -2782,6 +2780,8 @@ function renderEnemyTable() {
             </div>
         `;
     }).join('');
+    setHtml(container, enemyHtml);
+    if (typeof tickCountdowns === 'function') tickCountdowns();
 }
 
 // ─── Friendly Team Table Rendering ──────────────────────────────────────────

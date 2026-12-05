@@ -2409,6 +2409,9 @@ async function backfillWarDefends(watchKey, watchFactionId, warStart, enemyFacti
     fState.isBackfillingWar = true;
     fState.activeWarId = warStart;
     fState.activeWarEnd = warEnd;
+    if (String(watchFactionId) === String(discordConfig.factionId || dynamicFactionId || '52355')) {
+        isBackfillingWar = true;
+    }
     console.log(`[WarTracker:${watchFactionId}] Backfilling attacks from war start: ${warStart} (end: ${warEnd || 'ongoing'})...`);
 
     let toTimestamp = Math.floor(Date.now() / 1000);
@@ -2496,6 +2499,10 @@ async function backfillWarDefends(watchKey, watchFactionId, warStart, enemyFacti
     }
     fState.hasBackfilledWar = true;
     fState.isBackfillingWar = false;
+    if (String(watchFactionId) === String(discordConfig.factionId || dynamicFactionId || '52355')) {
+        hasBackfilledWar = true;
+        isBackfillingWar = false;
+    }
     fState.syncStatus = {
         isSyncing: false,
         percent: 100,
@@ -11137,7 +11144,7 @@ app.get('/api/warboard', async (req, res) => {
         const cachedPayload = lastGoodWarboardByFaction[myFacIdFast] || (String(myFacIdFast) === hostFacId ? lastGoodWarboardPayload : null);
         if (cachedPayload && cachedPayload.friendly && cachedPayload.friendly.length > 0 && !hasFfKey) {
             // Cache is fresh enough — serve immediately
-            const cacheAge = cachedPayload._builtAt ? (Date.now() - cachedPayload._builtAt) : 0;
+            const cacheAge = cachedPayload._builtAt ? (Date.now() - cachedPayload._builtAt) : Infinity;
             if (cacheAge < 120_000) { // < 2 minutes old
                 warboardRoomEngine.enrichPayload(myFacIdFast, cachedPayload);
                 return sendWarboardResponse(req, res, cachedPayload);
@@ -34670,6 +34677,7 @@ async function refreshWarboardBackground(forceBoot = false) {
 
         lastGoodWarboardPayload = payload;
         lastGoodWarboardByFaction[facId] = payload;
+        try { fs.promises.writeFile(WARBOARD_BACKUP_FILE, JSON.stringify(payload)).catch(() => {}); } catch (_) {}
         if (warboardBroadcaster) {
             warboardBroadcaster.lastPayload = payload;
             warboardBroadcaster.lastPayloadTimestamp = Date.now();
