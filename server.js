@@ -11265,7 +11265,9 @@ app.get('/api/warboard', async (req, res) => {
             if (enemyDataResult && enemyDataResult.error && !enemyDataResult.members) {
                 enemyDataResult = await cachedTornFetch(`https://api.torn.com/faction/${enemyId}?selections=basic&key=${userKey || getNextApiKey() || TORN_API_KEY}`, `enemy_faction_basic_${enemyId}`, 2500);
             }
+            await warboardRoomEngine.fetchEnemyV2MembersCached(enemyId, getNextApiKey() || userKey || TORN_API_KEY).catch(() => {});
         }
+        await warboardRoomEngine.fetchEnemyV2MembersCached(myFacId, userKey || getNextApiKey() || TORN_API_KEY).catch(() => {});
 
         const nowSec = Math.floor(Date.now() / 1000);
         let liveWar = null;
@@ -11523,6 +11525,9 @@ app.get('/api/warboard', async (req, res) => {
                     netWarRespect,
                     warFlightSec,
                     warFlightTrips,
+                    energyCurrent: (!isEnemy && typeof bRecord?.liveEnergy?.current === 'number') ? bRecord.liveEnergy.current : null,
+                    energyMax: (!isEnemy && typeof bRecord?.liveEnergy?.maximum === 'number') ? bRecord.liveEnergy.maximum : null,
+                    isEnergyStacked: Boolean(!isEnemy && bRecord?.liveEnergy && typeof bRecord.liveEnergy.current === 'number' && bRecord.liveEnergy.current > (bRecord.liveEnergy.maximum || 150)),
                     chainHits: chain_contributions,
                     chain_contributions,
                     attacks_made: warAttacks, 
@@ -11545,6 +11550,7 @@ app.get('/api/warboard', async (req, res) => {
         const payload = {
             friendly: friendlyMembers,
             enemy: enemyMembers,
+            viewer: userInfo?.playerId ? { id: String(userInfo.playerId), name: userInfo.playerName || '' } : null,
             detectedEnemyId: enemyId,
             premiumActive: isPremium,
             syncStatus: fState.syncStatus,
@@ -34386,6 +34392,7 @@ async function refreshWarboardBackground(forceBoot = false) {
             }
             await warboardRoomEngine.fetchEnemyV2MembersCached(enemyId, getNextApiKey() || apiKey || TORN_API_KEY);
         }
+        await warboardRoomEngine.fetchEnemyV2MembersCached(facId, apiKey || getNextApiKey() || TORN_API_KEY);
 
         const nowSec = Math.floor(Date.now() / 1000);
         let liveWar = null;
@@ -34589,6 +34596,9 @@ async function refreshWarboardBackground(forceBoot = false) {
                     netWarRespect,
                     warFlightSec,
                     warFlightTrips,
+                    energyCurrent: (!isEnemy && typeof bRecord?.liveEnergy?.current === 'number') ? bRecord.liveEnergy.current : null,
+                    energyMax: (!isEnemy && typeof bRecord?.liveEnergy?.maximum === 'number') ? bRecord.liveEnergy.maximum : null,
+                    isEnergyStacked: Boolean(!isEnemy && bRecord?.liveEnergy && typeof bRecord.liveEnergy.current === 'number' && bRecord.liveEnergy.current > (bRecord.liveEnergy.maximum || 150)),
                     chainHits: chain_contributions,
                     chain_contributions,
                     attacks_made: warAttacks, 
@@ -34602,9 +34612,11 @@ async function refreshWarboardBackground(forceBoot = false) {
 
         if (friendlyMembers.length === 0) return;
 
+        const hostOwner = subCache[apiKey] || userFactionCache[apiKey] || null;
         const payload = {
             friendly: friendlyMembers,
             enemy: enemyMembers,
+            viewer: hostOwner?.playerId ? { id: String(hostOwner.playerId), name: hostOwner.playerName || '' } : null,
             detectedEnemyId: enemyId,
             premiumActive: isPremium,
             syncStatus: fState.syncStatus,

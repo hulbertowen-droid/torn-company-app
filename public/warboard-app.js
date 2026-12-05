@@ -22,7 +22,9 @@
         roomError: null,
         dossierTargetId: null,
         hitScoreWeights: null,
-        iamId: localStorage.getItem('wb_iam_id') || '',
+        iamId: '',
+        viewAsOverrideId: '',
+        winnabilityCap: Number(localStorage.getItem('wb_winnability_cap') || 1.25),
         prefsLoaded: false,
         alertHistory: JSON.parse(localStorage.getItem('wb_alert_history') || '[]'),
         lastAlertSentTs: {},
@@ -105,10 +107,16 @@
         document.querySelectorAll('.wb-tabpanel[data-wb-panel]').forEach(panel => {
             panel.classList.toggle('active', panel.getAttribute('data-wb-panel') === target);
         });
+        const wsEl = document.getElementById('wb-workspace');
+        if (wsEl) wsEl.setAttribute('data-active-tab', target);
+        document.body.setAttribute('data-wb-active-tab', target);
 
         // Trigger lazy chart resize & module renderers when switching tabs
         if (typeof window.wbOnTabActivated === 'function') {
             window.wbOnTabActivated(target);
+        }
+        if (target === 'strategy' && typeof window.wbResizeStrategyCharts === 'function') {
+            setTimeout(() => { try { window.wbResizeStrategyCharts(); } catch (_) {} }, 40);
         }
         if (target === 'our-side' && window.warChartInstance) {
             setTimeout(() => { try { window.warChartInstance.resize(); } catch (_) {} }, 50);

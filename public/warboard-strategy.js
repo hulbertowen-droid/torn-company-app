@@ -1,6 +1,7 @@
 /* ══════════════════════════════════════════════════════════════════════════════
-   FACTIONOS LIVE WARBOARD — PHASE 3: HIT SCORE, STRATEGY LAB, ORDERS & ALERTS
-   Strict isolation: loaded only by public/index.html.
+   FACTIONOS LIVE WARBOARD — STRATEGY LAB COMMAND CENTER
+   Rebuilt 12-col Ranked War Command Center (pre-war & live war modes).
+   Strict isolation: loaded only by public/index.html. Does not alter discord.html.
    ══════════════════════════════════════════════════════════════════════════════ */
 (function () {
     'use strict';
@@ -8,17 +9,44 @@
     const DEFAULT_WEIGHTS = { ff: 38, avail: 28, unclaimed: 14, stealth: 12, winEase: 8 };
     const WEIGHTS_KEY = 'wb_hit_score_weights_v1';
     const ALERTS_PREF_KEY = 'wb_smart_alerts_prefs_v1';
+    const GENERIC_NAMES = new Set(['', 'agent', 'operative', 'commander', 'you', 'unknown', 'leader', 'member']);
 
     function esc(s) {
         return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function escAttr(s) {
+        return esc(s).replace(/`/g, '&#96;');
+    }
+    function escJs(s) {
+        return String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, ' ');
+    }
+    function plural(n, one, many) {
+        const v = Number(n) || 0;
+        const m = many || `${one}s`;
+        return `${v.toLocaleString()} ${v === 1 ? one : m}`;
     }
     function fmtCompact(n) {
         const v = Number(n);
         if (!v || isNaN(v)) return '—';
         if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
-        if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+        if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
         if (v >= 1e3) return `${(v / 1e3).toFixed(0)}K`;
         return String(Math.round(v));
+    }
+    function fmtSigned(n, decimals = 0) {
+        const v = Number(n) || 0;
+        const abs = Math.abs(v);
+        const formatted = decimals > 0 ? abs.toFixed(decimals) : Math.round(abs).toLocaleString();
+        return `${v > 0 ? '+' : v < 0 ? '-' : ''}${formatted}`;
+    }
+    function fmtRelSec(sec) {
+        const s = Math.max(0, Math.round(Number(sec) || 0));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const ss = s % 60;
+        if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+        if (m > 0) return `${m}m ${String(ss).padStart(2, '0')}s`;
+        return `${ss}s`;
     }
     function getAuthHeaders() {
         const h = { 'Content-Type': 'application/json' };
@@ -28,7 +56,6 @@
         if (facId) h['x-faction-id'] = facId;
         return h;
     }
-
     function getWeights() {
         if (window.wbState?.hitScoreWeights) return window.wbState.hitScoreWeights;
         try {
@@ -38,50 +65,145 @@
                 return window.wbState.hitScoreWeights;
             }
         } catch (_) {}
-        window.wbState.hitScoreWeights = { ...DEFAULT_WEIGHTS };
-        return window.wbState.hitScoreWeights;
+        if (window.wbState) window.wbState.hitScoreWeights = { ...DEFAULT_WEIGHTS };
+        return { ...DEFAULT_WEIGHTS };
     }
 
-    function getPersonalStats() {
+    // ─── Auto-Bound Viewer Resolution (Never defaults to friendlies[0]) ──────
+    function resolveStrategyViewer(friendliesInput) {
+        const friendlies = Array.isArray(friendliesInput) ? friendliesInput : (window.currentFriendlyData || []);
+        const overrideId = String(window.wbState?.viewAsOverrideId || '').trim();
+        if (overrideId) {
+            const hit = friendlies.find(f => String(f.id) === overrideId);
+            if (hit) return { member: hit, isOverride: true, autoLabel: hit.name };
+        }
+
+        const profile = (typeof window.getUserProfile === 'function' ? window.getUserProfile() : null) || window.currentUser || null;
+        const payloadViewer = window.currentWarboardData?.viewer || null;
+        const candidateIds = [
+            profile?.playerId,
+            localStorage.getItem('warboard_my_id'),
+            payloadViewer?.id
+        ].filter(Boolean).map(String);
+
+        for (const cid of candidateIds) {
+            const match = friendlies.find(f => String(f.id) === cid);
+            if (match) return { member: match, isOverride: false, autoLabel: match.name };
+        }
+
+        const candidateNames = [
+            profile?.playerName,
+            localStorage.getItem('warboard_myname'),
+            payloadViewer?.name,
+            window.myName
+        ].map(n => String(n || '').trim()).filter(n => !GENERIC_NAMES.has(n.toLowerCase()));
+
+        for (const cname of candidateNames) {
+            const lower = cname.toLowerCase();
+            const match = friendlies.find(f => String(f.name || '').trim().toLowerCase() === lower);
+            if (match) return { member: match, isOverride: false, autoLabel: match.name };
+        }
+
+        // Fallback if unlinked: known faction leader or most active hitter (never arbitrary friendlies[0])
+        const myFacId = String(window.currentWarboardData?.warInfo?.myFaction?.id || '');
+        if (myFacId === '52355') {
+            const owen = friendlies.find(f => String(f.name || '').toLowerCase() === 'owen777');
+            if (owen) return { member: owen, isOverride: false, autoLabel: owen.name };
+        }
+        const sortedByActivity = [...friendlies].sort((a, b) => ((b.warAttacks || 0) - (a.warAttacks || 0)) || ((Number(b.estStats) || 0) - (Number(a.estStats) || 0)));
+        const fallback = sortedByActivity[0] || null;
+        if (fallback) return { member: fallback, isOverride: false, autoLabel: fallback.name };
+
+        const storedStats = Number(localStorage.getItem('warboard_my_stats') || 0);
+        return {
+            member: { id: candidateIds[0] || '0', name: candidateNames[0] || 'You', estStats: storedStats > 0 ? storedStats : 1000000 },
+            isOverride: false,
+            autoLabel: candidateNames[0] || 'You'
+        };
+    }
+
+    function getViewerBattleStats(viewerObj) {
+        const v = viewerObj || resolveStrategyViewer(window.currentFriendlyData || []);
+        const m = v?.member;
+        if (!v?.isOverride) {
+            const manualSelf = Number(window.wbState?.iamStatsOverride || 0);
+            if (manualSelf > 0) return manualSelf;
+        }
+        if (m && typeof m.estStats === 'number' && m.estStats > 0) return m.estStats;
         const stored = Number(localStorage.getItem('warboard_my_stats') || 0);
-        if (stored > 0) return stored;
-        const friendlies = window.currentFriendlyData || [];
-        const iamId = window.wbState?.iamId || window.currentUser?.playerId || '';
-        const me = friendlies.find(f => String(f.id) === String(iamId))
-            || friendlies.find(f => f.name && window.myName && f.name.toLowerCase() === String(window.myName).toLowerCase());
-        if (me && typeof me.estStats === 'number' && me.estStats > 0) return me.estStats;
-        return 50000000;
+        return stored > 0 ? stored : 1000000;
     }
 
-    // Exact Fair Fight matching Torn / existing Warboard math
     function calcFF(targetStats, attackerStats) {
         const t = Number(targetStats);
-        const a = Number(attackerStats || getPersonalStats());
+        const a = Number(attackerStats || getViewerBattleStats());
         if (!t || !a || isNaN(t) || isNaN(a) || a <= 0) return null;
         return Math.min(3.0, Math.max(1.0, parseFloat((1 + (8 / 3) * (t / a)).toFixed(2))));
     }
 
-    // ─── Transparent Composite Hit Score Engine (0..100) ──────────────────────
+    // ─── Winnability / Stat-Ratio Gate ────────────────────────────────────────
+    window.wbClassifyWinnability = function (enemyStats, attackerStats, capOverride) {
+        const t = Number(enemyStats);
+        const a = Number(attackerStats || getViewerBattleStats());
+        const cap = Number(capOverride || window.wbState?.winnabilityCap || 1.25);
+        if (!t || isNaN(t) || t <= 0 || !a || isNaN(a) || a <= 0) {
+            return { soloWinnable: false, hardExcluded: false, unknownStats: true, tag: 'Unscouted', ratio: null, ff: null };
+        }
+        const ratio = t / a;
+        const ff = calcFF(t, a);
+        if (ratio > 1.5) {
+            return {
+                soloWinnable: false,
+                hardExcluded: true,
+                unknownStats: false,
+                tag: ratio <= 3.5 ? 'Assist / Group Hit Required' : 'Avoid (Outscaled)',
+                ratio,
+                ff
+            };
+        }
+        if (ratio > cap) {
+            return {
+                soloWinnable: false,
+                hardExcluded: false,
+                unknownStats: false,
+                tag: 'Assist / Group Hit Required',
+                ratio,
+                ff
+            };
+        }
+        if (ff !== null && ff >= 2.2) {
+            return { soloWinnable: true, hardExcluded: false, unknownStats: false, optimal: true, tag: 'Optimal Solo', ratio, ff };
+        }
+        return { soloWinnable: true, hardExcluded: false, unknownStats: false, optimal: false, tag: 'Winnable Solo', ratio, ff };
+    };
+
+    // ─── Composite Hit Score With Strict Winnability Gate ────────────────────
     window.wbComputeHitScore = function (enemy, attackerStatsOverride) {
         const w = getWeights();
         const totalW = Math.max(1, (w.ff || 0) + (w.avail || 0) + (w.unclaimed || 0) + (w.stealth || 0) + (w.winEase || 0));
-        const myStats = Number(attackerStatsOverride || getPersonalStats());
-        const tStats = typeof enemy.estStats === 'number' ? enemy.estStats : null;
-        const ff = tStats ? calcFF(tStats, myStats) : 1.75;
+        const myStats = Number(attackerStatsOverride || getViewerBattleStats());
+        const tStats = typeof enemy.estStats === 'number' && enemy.estStats > 0 ? enemy.estStats : null;
+        const gate = window.wbClassifyWinnability(tStats, myStats);
+        const ff = gate.ff;
         const now = Math.floor(Date.now() / 1000);
 
-        // 1. FF proximity to 3.00x (peaks 2.85..3.00, penalizes unwinnable >1.4x stronger)
-        let ffComp = 0.45;
+        let ffComp = 0.25;
         if (ff !== null) {
-            if (ff >= 2.85) ffComp = 1.0;
-            else if (ff >= 2.5) ffComp = 0.88;
-            else if (ff >= 2.0) ffComp = 0.68;
-            else if (ff >= 1.5) ffComp = 0.42;
-            else ffComp = 0.18;
-            if (tStats && myStats && tStats > myStats * 1.25) ffComp *= 0.45;
+            if (gate.hardExcluded || !gate.soloWinnable) {
+                ffComp = 0.08;
+            } else if (ff >= 2.75) {
+                ffComp = 1.0;
+            } else if (ff >= 2.2) {
+                ffComp = 0.90;
+            } else if (ff >= 1.75) {
+                ffComp = 0.65;
+            } else if (ff >= 1.35) {
+                ffComp = 0.42;
+            } else {
+                ffComp = 0.22;
+            }
         }
 
-        // 2. Availability component
         let availComp = 0.12;
         if (enemy.state === 'Okay') availComp = 1.0;
         else if (enemy.state === 'Hospital' && enemy.until) {
@@ -94,20 +216,16 @@
         } else if (enemy.state === 'Abroad') availComp = 0.42;
         else if (enemy.state === 'Traveling') availComp = 0.22;
 
-        // 3. Unclaimed component
         const unclaimedComp = enemy.claimedBy ? 0.0 : 1.0;
-
-        // 4. Online stealth component (Offline = safer counter / no med-out race)
         const stealthComp = enemy.onlineStatus === 'Offline' ? 1.0 : (enemy.onlineStatus === 'Idle' ? 0.72 : 0.28);
 
-        // 5. Win ease ratio
-        let winEaseComp = 0.5;
-        if (tStats && myStats) {
-            const ratio = tStats / myStats;
-            if (ratio <= 0.78) winEaseComp = 1.0;
-            else if (ratio <= 0.98) winEaseComp = 0.85;
-            else if (ratio <= 1.15) winEaseComp = 0.55;
-            else winEaseComp = 0.12;
+        let winEaseComp = 0.2;
+        if (gate.ratio !== null) {
+            if (gate.ratio <= 0.78) winEaseComp = 1.0;
+            else if (gate.ratio <= 0.98) winEaseComp = 0.88;
+            else if (gate.ratio <= 1.25) winEaseComp = 0.62;
+            else if (gate.ratio <= 1.5) winEaseComp = 0.32;
+            else winEaseComp = 0.04;
         }
 
         let raw = (
@@ -118,91 +236,975 @@
             (winEaseComp * (w.winEase || 0))
         ) / totalW * 100;
 
-        if (enemy.revivable === false) raw += 4;
+        if (enemy.revivable === false) raw += 3;
         if (enemy.hasEarlyDischarge) raw -= 4;
 
-        const score = Math.max(0, Math.min(100, Math.round(raw)));
+        let score = Math.max(0, Math.min(100, Math.round(raw)));
+        if (gate.hardExcluded) score = Math.min(score, 18);
+        else if (!gate.soloWinnable && !gate.unknownStats) score = Math.min(score, 34);
+        else if (gate.unknownStats) score = Math.min(score, 45);
+
         const tier = score >= 72 ? 'high' : (score >= 48 ? 'mid' : 'low');
-        const tooltip = `Hit Score ${score}/100 | FF ${ff || '?'}x (${Math.round(ffComp * 100)}%) • Avail ${Math.round(availComp * 100)}% • ${enemy.claimedBy ? 'Claimed' : 'Unclaimed'} • ${enemy.onlineStatus || 'Offline'}`;
-        return { score, tier, ff, tooltip, components: { ffComp, availComp, unclaimedComp, stealthComp, winEaseComp } };
+        const tooltip = `${gate.tag} | Hit Score ${score}/100${ff ? ` | FF ${ff}x` : ''}${gate.ratio ? ` (${gate.ratio.toFixed(2)}x stats)` : ''} • ${enemy.state || 'Unknown'}`;
+        return { score, tier, ff, gate, soloWinnable: gate.soloWinnable, tooltip };
     };
 
-    // ─── Strategy Lab Controls State ─────────────────────────────────────────
-    let assignMode = 'auto';
-    let assignCopyText = '';
-    let assignPairsCache = [];
-    let ffCalcState = { atkStats: 50000000, defStats: 38000000, defLevel: 65, chainMult: 1.5, war2x: true, retal: false, abroad: false };
+    // ─── Strategy Lab State ───────────────────────────────────────────────────
+    let simStrategyMode = localStorage.getItem('wb_strat_mode') || 'push'; // push | turtle | closeout
+    let simHorizonHrs = Number(localStorage.getItem('wb_strat_horizon') || 8);
+    let simAvgRespectPerHit = null; // null => auto faction war average
+    let expandedTierIdx = null;
+    let activeWaveTab = 'farm'; // farm | retal | ambush | assist
+    let alertsPopoverOpen = false;
+    let modalKind = null; // null | 'brief' | 'broadcast'
+    let modalTextDraft = '';
+    let presenceChartInst = null;
+    let waveAssignCache = [];
+    let waveCopyText = '';
 
-    function buildAssignments() {
-        const friendlies = (window.currentFriendlyData || []).filter(f => typeof f.estStats === 'number' && f.estStats > 0);
-        const enemies = window.currentEnemyData || [];
-        const now = Math.floor(Date.now() / 1000);
-        const candidates = enemies.filter(e => e.state === 'Okay' || (e.state === 'Hospital' && e.until && (e.until - now) <= 180));
-        const poolFriendlies = friendlies.filter(f => f.onlineStatus === 'Online' || f.onlineStatus === 'Idle');
-        const activeF = (poolFriendlies.length > 0 ? poolFriendlies : friendlies).slice(0, 18);
+    // ─── War State, Decay & Pace Engine ───────────────────────────────────────
+    function computeWarCommandModel(payload, room, friendlies) {
+        const wi = payload?.warInfo || {};
+        const isSim = Boolean(payload?._isSim || window.wbIsSimActive || window.isWarSimulationActive);
+        const isLive = Boolean(wi.active || isSim);
+        const nowSec = Math.floor(Date.now() / 1000);
+        const us = wi.myFaction || {};
+        const them = wi.enemyFaction || {};
+        const ourScore = Number(us.score || 0);
+        const theirScore = Number(them.score || 0);
+        const delta = ourScore - theirScore;
 
-        if (activeF.length === 0 || candidates.length === 0) return [];
+        const startTs = Number(wi.start || room?.activeWar?.start || wi.upcomingWar?.start || 0);
+        const decayedTarget = Number(wi.target || room?.momentum?.currentTarget || wi.upcomingWar?.target || 4500);
+        const elapsedSec = (isLive && startTs > 0) ? Math.max(60, nowSec - startTs) : 0;
+        const elapsedHrs = elapsedSec / 3600;
+        const snapFirstTarget = Number(room?.snapshots?.[0]?.currentTarget || 0);
 
-        if (assignMode === 'top') {
-            activeF.sort((a, b) => (b.warAttacks || b.attacks || 0) - (a.warAttacks || a.attacks || 0));
+        let originalTarget = decayedTarget;
+        if (snapFirstTarget > decayedTarget) {
+            originalTarget = snapFirstTarget;
+        } else if (isLive && elapsedHrs > 24 && decayedTarget > 0) {
+            const estTicks = Math.min(98, Math.max(1, Math.floor(elapsedHrs - 24) + 1));
+            const reconstructed = Math.round(decayedTarget / Math.max(0.02, 1 - estTicks * 0.01));
+            if (reconstructed >= decayedTarget) originalTarget = reconstructed;
+        }
+
+        const hourlyDecayPts = Math.max(1, Math.round(originalTarget * 0.01));
+        const decayActive = isLive && elapsedHrs >= 24;
+        let nextDecayUntilTs = 0;
+        if (isLive && startTs > 0) {
+            if (elapsedHrs < 24) {
+                nextDecayUntilTs = startTs + 24 * 3600;
+            } else {
+                const nextTickHour = Math.floor(elapsedHrs) + 1;
+                nextDecayUntilTs = startTs + nextTickHour * 3600;
+            }
+        }
+
+        // Compute rolling 30m & 1h pace from room.momentum, falling back cleanly to room.snapshots or elapsed average
+        const calcWindowFromSnaps = (mins) => {
+            const snaps = room?.snapshots || [];
+            const cutoff = nowSec - mins * 60;
+            const win = snaps.filter(s => s.ts >= cutoff);
+            if (win.length >= 2) {
+                const first = win[0];
+                const last = win[win.length - 1];
+                const dtH = Math.max(0.15, (last.ts - first.ts) / 3600);
+                const ourR = Math.round((last.ourScore - first.ourScore) / dtH);
+                const theirR = Math.round((last.theirScore - first.theirScore) / dtH);
+                return { ourRespectPerHr: ourR, theirRespectPerHr: theirR, netLeadPerHr: ourR - theirR, ourHitsPerHr: Math.round(ourR / 4.5), theirHitsPerHr: Math.round(theirR / 4.5) };
+            }
+            return null;
+        };
+
+        const momW = room?.momentum?.windows || {};
+        const snap30 = calcWindowFromSnaps(30);
+        const snap60 = calcWindowFromSnaps(60);
+        const w30 = (momW.m30 && (momW.m30.ourRespectPerHr || momW.m30.theirRespectPerHr)) ? momW.m30 : (snap30 || momW.m15 || { ourRespectPerHr: 0, theirRespectPerHr: 0, netLeadPerHr: 0, ourHitsPerHr: 0, theirHitsPerHr: 0 });
+        const w60 = (momW.m60 && (momW.m60.ourRespectPerHr || momW.m60.theirRespectPerHr)) ? momW.m60 : (snap60 || (elapsedHrs >= 0.25 ? {
+            ourRespectPerHr: Math.round(ourScore / elapsedHrs),
+            theirRespectPerHr: Math.round(theirScore / elapsedHrs),
+            netLeadPerHr: Math.round(delta / elapsedHrs),
+            ourHitsPerHr: Math.round((ourScore / 4.5) / elapsedHrs),
+            theirHitsPerHr: Math.round((theirScore / 4.5) / elapsedHrs)
+        } : { ourRespectPerHr: 0, theirRespectPerHr: 0, netLeadPerHr: 0, ourHitsPerHr: 0, theirHitsPerHr: 0 }));
+
+        const netPace = Number(w60.netLeadPerHr || w30.netLeadPerHr || 0);
+        const enemyRate = Math.max(0, Number(w60.theirRespectPerHr || 0));
+        const ourRate = Math.max(0, Number(w60.ourRespectPerHr || 0));
+
+        // Project exact hours to hit decayed target for us or enemy
+        const projectEta = (startLead, rate) => {
+            if (!isLive || decayedTarget <= 0) return null;
+            if (startLead >= decayedTarget) return 0;
+            let lead = startLead;
+            for (let h = 0; h < 120; h++) {
+                const effTick = (elapsedHrs + h >= 24) ? hourlyDecayPts : 0;
+                const tgtNow = Math.max(Math.round(originalTarget * 0.01), decayedTarget - Math.max(0, Math.floor(elapsedHrs + h - Math.max(24, elapsedHrs)) * hourlyDecayPts));
+                const nextTgt = Math.max(Math.round(originalTarget * 0.01), tgtNow - effTick);
+                const nextLead = lead + rate;
+                if (nextLead >= nextTgt) {
+                    const gap = Math.max(0, tgtNow - lead);
+                    const closing = Math.max(1, rate + (tgtNow - nextTgt));
+                    return Number((h + Math.min(1, gap / closing)).toFixed(1));
+                }
+                lead = nextLead;
+            }
+            return null;
+        };
+
+        const ourEtaHrs = netPace >= 0 ? projectEta(delta, netPace) : null;
+        const enemyEtaHrs = netPace < 0 ? projectEta(-delta, Math.abs(netPace)) : null;
+
+        // Strictly classify state from signed delta + pace (NEVER SAFE when ourScore <= theirScore!)
+        const deadlockBand = Math.max(50, decayedTarget * 0.05);
+        let stateKey = 'PREWAR';
+        let stateLabel = 'PRE-WAR PREP';
+        let badgeClass = 'caution';
+        let stateSummary = '';
+        let phaseLabel = 'PRE-WAR PREP';
+
+        if (!isLive) {
+            const up = wi.upcomingWar;
+            if (up && up.start > nowSec) {
+                stateSummary = `War #${up.id || ''} starts in ${fmtRelSec(up.start - nowSec)} against ${up.enemyFaction?.name || 'Opponent'}. Verify energy stacks & revives OFF.`;
+            } else {
+                stateSummary = 'No active ranked war. Audit roster readiness, revives, and scouting intel ahead of matchup.';
+            }
+        } else if (delta <= 0 && enemyEtaHrs !== null && enemyEtaHrs < 6) {
+            stateKey = 'CRITICAL_DEFICIT';
+            stateLabel = 'CRITICAL DEFICIT';
+            badgeClass = 'enemy';
+            phaseLabel = 'LIVE WAR — COMEBACK';
+            stateSummary = `Trailing by ${Math.abs(delta).toLocaleString()} pts and enemy wins in ~${enemyEtaHrs}h at current ${fmtSigned(netPace)} pts/hr net pace.`;
+        } else if (Math.abs(delta) <= deadlockBand) {
+            stateKey = 'DEADLOCKED';
+            stateLabel = 'DEADLOCKED / COIN FLIP';
+            badgeClass = 'caution';
+            phaseLabel = 'LIVE WAR — PUSH';
+            stateSummary = `Score within ±5% of ${decayedTarget.toLocaleString()} target (${fmtSigned(delta)} lead) at ${fmtSigned(netPace)} pts/hr.`;
+        } else if (delta > 0 && netPace >= 0) {
+            stateKey = 'WINNING_LOCKING';
+            stateLabel = 'WINNING — LOCKING';
+            badgeClass = 'good';
+            phaseLabel = 'LIVE WAR — TURTLE';
+            stateSummary = `Ahead by +${delta.toLocaleString()} pts at ${fmtSigned(netPace)} pts/hr net pace${ourEtaHrs !== null ? ` (~${ourEtaHrs}h to ${decayedTarget.toLocaleString()} target)` : ''}.`;
+        } else if (delta > 0 && netPace < 0) {
+            stateKey = 'WINNING_AT_RISK';
+            stateLabel = 'WINNING — LEAD AT RISK';
+            badgeClass = 'caution';
+            phaseLabel = 'LIVE WAR — TURTLE';
+            const hrsToFlip = (delta / Math.abs(netPace)).toFixed(1);
+            stateSummary = `Ahead by +${delta.toLocaleString()} pts, but enemy outscoring us (${fmtSigned(netPace)}/hr) — lead lost in ~${hrsToFlip}h without defense/counter-hits.`;
         } else {
-            activeF.sort((a, b) => (b.estStats || 0) - (a.estStats || 0));
+            stateKey = 'LOSING_COMEBACK';
+            stateLabel = 'LOSING — COMEBACK POSSIBLE';
+            badgeClass = 'enemy';
+            phaseLabel = 'LIVE WAR — COMEBACK';
+            stateSummary = `Trailing by ${Math.abs(delta).toLocaleString()} pts (${fmtSigned(netPace)} pts/hr net pace).`;
         }
 
-        const usedTargets = new Set();
-        const pairs = [];
-        if (assignMode === 'focus') {
-            const threats = [...candidates].sort((a, b) => ((b.warAttacks || 0) * 2 + (b.score || 0)) - ((a.warAttacks || 0) * 2 + (a.score || 0))).slice(0, 5);
-            activeF.slice(0, 10).forEach((f, idx) => {
-                const t = threats[idx % threats.length];
-                const ff = calcFF(t.estStats, f.estStats);
-                pairs.push({ friendly: f, target: t, ff, reason: 'Focus-Fire Threat' });
-            });
-            return pairs;
+        // Actual faction average respect/hit during this war
+        let facHits = 0, facRespect = 0;
+        for (const f of friendlies) {
+            facHits += Number(f.warAttacks ?? f.attacks ?? 0);
+            facRespect += Number(f.warRespectEarned ?? f.score ?? 0);
         }
+        const factionAvgRespect = facHits >= 5 ? Number((facRespect / facHits).toFixed(2)) : 4.5;
 
-        for (const f of activeF.slice(0, 14)) {
-            let best = null, bestScore = -1;
-            for (const t of candidates) {
-                if (usedTargets.has(t.id)) continue;
-                const hs = window.wbComputeHitScore(t, f.estStats);
-                if (hs.score > bestScore) { bestScore = hs.score; best = { target: t, ff: hs.ff, score: hs.score }; }
-            }
-            if (best) {
-                usedTargets.add(best.target.id);
-                pairs.push({ friendly: f, target: best.target, ff: best.ff, score: best.score, reason: best.target.state === 'Okay' ? 'Okay Now' : 'Hosp <3m' });
-            }
-        }
-        return pairs;
+        return {
+            isLive, isSim, nowSec, startTs, elapsedHrs,
+            ourScore, theirScore, delta,
+            originalTarget, decayedTarget, hourlyDecayPts, decayActive, nextDecayUntilTs,
+            w30, w60, netPace, ourRate, enemyRate,
+            ourEtaHrs, enemyEtaHrs,
+            stateKey, stateLabel, badgeClass, stateSummary, phaseLabel,
+            factionAvgRespect
+        };
     }
 
-    function detectHospitalWaves(enemies) {
+    // ─── Module 1: Ranked War Decay & Pace Simulator ──────────────────────────
+    function renderSimulatorCard(model, friendlies, wi) {
+        const horizon = Math.max(1, Number(simHorizonHrs || 8));
+        const avgRes = Math.max(1.5, Number(simAvgRespectPerHit || model.factionAvgRespect || 4.5));
+
+        const targetAfterHorizon = model.isLive
+            ? Math.max(Math.round(model.originalTarget * 0.01), model.decayedTarget - Math.max(0, Math.floor((model.elapsedHrs + horizon) > 24 ? ((model.elapsedHrs + horizon) - Math.max(24, model.elapsedHrs)) : 0) * model.hourlyDecayPts))
+            : model.decayedTarget;
+
+        let reqNetPerHr = 0;
+        let simGoalDesc = '';
+        if (!model.isLive) {
+            reqNetPerHr = Math.round(model.decayedTarget / horizon);
+            simGoalDesc = `Pre-war opening push to hit ${model.decayedTarget.toLocaleString()} lead in ${horizon}h`;
+        } else if (simStrategyMode === 'closeout') {
+            const neededDelta = Math.max(0, targetAfterHorizon - model.delta);
+            reqNetPerHr = Math.round(neededDelta / horizon);
+            simGoalDesc = `Reach ${targetAfterHorizon.toLocaleString()} decayed lead target within ${horizon}h`;
+        } else if (simStrategyMode === 'turtle') {
+            reqNetPerHr = model.delta > 0 ? 0 : Math.round(Math.abs(model.delta) / horizon);
+            simGoalDesc = model.delta > 0
+                ? 'Hold current lead: match enemy output, zero unshielded leaks'
+                : 'Stabilize & erase deficit before transitioning to turtle';
+        } else {
+            // Push / Comeback: overtake lead (+buffer) if trailing, or widen lead by +35% gap
+            const goalDelta = model.delta < 0 ? Math.abs(model.delta) + 250 : Math.max(300, Math.round((targetAfterHorizon - model.delta) * 0.5));
+            reqNetPerHr = Math.round(goalDelta / horizon);
+            simGoalDesc = model.delta < 0
+                ? `Erase ${Math.abs(model.delta).toLocaleString()} deficit + build +250 cushion in ${horizon}h`
+                : `Extend lead by +${goalDelta.toLocaleString()} pts over ${horizon}h`;
+        }
+
+        // Gross respect needed = required net swing + enemy's current gross pace
+        const assumedEnemyHr = simStrategyMode === 'turtle' ? Math.round(model.enemyRate * 0.5) : model.enemyRate;
+        const reqGrossRespectHr = Math.max(0, reqNetPerHr + assumedEnemyHr);
+        const reqHitsHr = Math.ceil(reqGrossRespectHr / avgRes);
+        const energyHr = reqHitsHr * 25;
+        const totalEnergy = energyHr * horizon;
+        const xanEq = Math.ceil(totalEnergy / 250);
+
+        const onlineCount = friendlies.filter(f => f.onlineStatus === 'Online' || f.onlineStatus === 'Idle').length;
+        const activeCount = friendlies.filter(f => (f.state === 'Okay' || f.state === 'Hospital') && (f.onlineStatus === 'Online' || f.onlineStatus === 'Idle')).length;
+        // Natural energy + refill + ~1 xan/8h gives ~30E/hr sustainable baseline per active hitter (~1.2 hits/hr each, up to ~2.5 hits/hr stacked)
+        const maxSustainableHitsHr = Math.max(2, Math.round(activeCount * 1.8));
+        const isSustainable = reqHitsHr <= maxSustainableHitsHr;
+
+        const decayClockText = model.nextDecayUntilTs > 0
+            ? `<span data-strat-decay-until="${model.nextDecayUntilTs}" class="wb-tnum">${fmtRelSec(model.nextDecayUntilTs - model.nowSec)}</span>`
+            : 'N/A';
+
+        return `
+            <div class="wb-card accent-${model.badgeClass === 'good' ? 'good' : (model.badgeClass === 'enemy' ? 'enemy' : 'caution')}" data-card-id="strat-simulator">
+                <div class="wb-card-header">
+                    <div class="wb-card-head-left">
+                        <span class="wb-card-icon">🧮</span>
+                        <div class="wb-card-title-wrap">
+                            <div class="wb-card-title">Ranked War Decay &amp; Pace Simulator</div>
+                            <div class="wb-card-sub">${esc(simGoalDesc)}</div>
+                        </div>
+                    </div>
+                    <span class="wb-badge ${model.badgeClass} wb-nowrap">${esc(model.stateLabel)}</span>
+                </div>
+                <div class="wb-card-body" style="display:flex;flex-direction:column;gap:10px;">
+                    <div style="font-size:0.77rem;color:var(--text-secondary);padding:8px 10px;border-radius:7px;background:rgba(255,255,255,0.03);border-left:3px solid ${model.badgeClass === 'good' ? 'var(--war-green)' : (model.badgeClass === 'enemy' ? 'var(--war-red)' : 'var(--war-amber)')};">
+                        ${esc(model.stateSummary)}
+                    </div>
+
+                    <div class="wb-sim-kpi-grid">
+                        <div class="wb-sim-kpi-box">
+                            <div class="wb-sim-kpi-label">Score &amp; Delta</div>
+                            <div class="wb-sim-kpi-val" style="color:${model.delta > 0 ? 'var(--war-green)' : (model.delta < 0 ? 'var(--war-red)' : 'var(--text-primary)')};">${model.ourScore.toLocaleString()} - ${model.theirScore.toLocaleString()}</div>
+                            <div style="font-size:0.68rem;color:var(--text-tertiary);" class="wb-nowrap">${fmtSigned(model.delta)} net lead</div>
+                        </div>
+                        <div class="wb-sim-kpi-box">
+                            <div class="wb-sim-kpi-label">Decayed Target</div>
+                            <div class="wb-sim-kpi-val" style="color:var(--war-amber);">${model.decayedTarget.toLocaleString()}</div>
+                            <div style="font-size:0.68rem;color:var(--text-tertiary);" class="wb-nowrap">Orig ${model.originalTarget.toLocaleString()} (-${model.hourlyDecayPts}/hr)</div>
+                        </div>
+                        <div class="wb-sim-kpi-box">
+                            <div class="wb-sim-kpi-label">30m / 1h Net Pace</div>
+                            <div class="wb-sim-kpi-val" style="color:${model.netPace >= 0 ? 'var(--war-green)' : 'var(--war-red)'};">${fmtSigned(model.w30.netLeadPerHr)} / ${fmtSigned(model.netPace)}</div>
+                            <div style="font-size:0.68rem;color:var(--text-tertiary);" class="wb-nowrap">Us ${model.ourRate}/h vs Them ${model.enemyRate}/h</div>
+                        </div>
+                        <div class="wb-sim-kpi-box">
+                            <div class="wb-sim-kpi-label">${model.decayActive ? 'Next Decay Tick' : 'Decay Starts In'}</div>
+                            <div class="wb-sim-kpi-val" style="color:var(--wb-friendly);">${decayClockText}</div>
+                            <div style="font-size:0.68rem;color:var(--text-tertiary);" class="wb-nowrap">${model.isLive ? `${model.elapsedHrs.toFixed(1)}h elapsed` : '24h after start'}</div>
+                        </div>
+                    </div>
+
+                    <!-- Interactive Strategy Controls -->
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:8px;">
+                        <div class="wb-btn-group" style="gap:4px;">
+                            <button type="button" class="btn-filter ${simStrategyMode === 'push' ? 'active' : ''}" onclick="window.wbSetStratSim('mode','push')">⚔️ Push / Comeback</button>
+                            <button type="button" class="btn-filter ${simStrategyMode === 'turtle' ? 'active' : ''}" onclick="window.wbSetStratSim('mode','turtle')">🛡️ Hold &amp; Turtle</button>
+                            <button type="button" class="btn-filter ${simStrategyMode === 'closeout' ? 'active' : ''}" onclick="window.wbSetStratSim('mode','closeout')">🏁 Close Out Now</button>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <div class="wb-btn-group" style="gap:3px;">
+                                ${[4, 8, 12, 24].map(h => `<button type="button" class="btn-filter ${horizon === h ? 'active' : ''}" style="padding:3px 7px;" onclick="window.wbSetStratSim('horizon',${h})">${h}h</button>`).join('')}
+                            </div>
+                            <label style="font-size:0.7rem;color:var(--text-tertiary);display:inline-flex;align-items:center;gap:4px;" class="wb-nowrap">
+                                Avg Resp/Hit:
+                                <select class="wb-select" style="padding:3px 6px;font-size:0.72rem;" onchange="window.wbSetStratSim('avg', this.value)">
+                                    <option value="auto" ${simAvgRespectPerHit === null ? 'selected' : ''}>Faction (${model.factionAvgRespect.toFixed(2)})</option>
+                                    <option value="3.5" ${simAvgRespectPerHit === 3.5 ? 'selected' : ''}>3.50 (Fast Farm)</option>
+                                    <option value="4.5" ${simAvgRespectPerHit === 4.5 ? 'selected' : ''}>4.50 (Solid FF)</option>
+                                    <option value="5.5" ${simAvgRespectPerHit === 5.5 ? 'selected' : ''}>5.50 (3.0x War)</option>
+                                    <option value="6.5" ${simAvgRespectPerHit === 6.5 ? 'selected' : ''}>6.50 (Chain Bonus)</option>
+                                </select>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Output Benchmarks -->
+                    <div class="wb-sim-kpi-grid">
+                        <div class="wb-sim-kpi-box">
+                            <div class="wb-sim-kpi-label">Req Net Respect/hr</div>
+                            <div class="wb-sim-kpi-val" style="color:var(--wb-friendly);">${fmtSigned(reqNetPerHr)}/hr</div>
+                            <div style="font-size:0.68rem;color:var(--text-tertiary);" class="wb-nowrap">${reqGrossRespectHr.toLocaleString()} gross/hr</div>
+                        </div>
+                        <div class="wb-sim-kpi-box">
+                            <div class="wb-sim-kpi-label">Required Hits/hr</div>
+                            <div class="wb-sim-kpi-val" style="color:var(--war-green);">${plural(reqHitsHr, 'hit')}/hr</div>
+                            <div style="font-size:0.68rem;color:var(--text-tertiary);" class="wb-nowrap">@ ${avgRes.toFixed(2)} pts/hit</div>
+                        </div>
+                        <div class="wb-sim-kpi-box">
+                            <div class="wb-sim-kpi-label">Energy Budget (${horizon}h)</div>
+                            <div class="wb-sim-kpi-val" style="color:var(--war-amber);">${totalEnergy.toLocaleString()} E</div>
+                            <div style="font-size:0.68rem;color:var(--text-tertiary);" class="wb-nowrap">~${plural(xanEq, 'Xanax')} equiv</div>
+                        </div>
+                        <div class="wb-sim-kpi-box">
+                            <div class="wb-sim-kpi-label">Roster Capacity</div>
+                            <div class="wb-sim-kpi-val" style="color:${isSustainable ? 'var(--war-green)' : 'var(--war-red)'};">${isSustainable ? 'SUSTAINABLE' : 'STRETCHED'}</div>
+                            <div style="font-size:0.68rem;color:var(--text-tertiary);" class="wb-nowrap">${plural(onlineCount, 'member')} active (~${maxSustainableHitsHr}/h max)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    // ─── Module 2: Our-Side Vulnerability Audit (Defense) ─────────────────────
+    function computeVulnerabilityAudit(friendlies, isLive) {
+        const revivesOn = friendlies.filter(f => f.revivable === true);
+        const sittingDucks = friendlies.filter(f => f.state === 'Okay' && f.onlineStatus !== 'Online');
+        const okayOnlineCount = friendlies.filter(f => f.state === 'Okay' && f.onlineStatus === 'Online').length;
+        const flying = friendlies.filter(f => f.state === 'Traveling' || f.state === 'Abroad' || (f.statusDescription || '').includes('Traveling'));
+        const lowEnergy = friendlies.filter(f => typeof f.energyCurrent === 'number' && f.energyCurrent < (isLive ? 100 : 500));
+
+        const totalFlags = revivesOn.length + sittingDucks.length + flying.length + (!isLive ? lowEnergy.length : 0);
+        return { revivesOn, sittingDucks, okayOnlineCount, flying, lowEnergy, totalFlags };
+    }
+
+    function renderVulnerabilityCard(friendlies, isLive) {
+        const v = computeVulnerabilityAudit(friendlies, isLive);
+        const renderChipList = (arr, color, formatter) => {
+            if (!arr.length) return '<span style="color:var(--text-tertiary);font-size:0.72rem;">None flagged right now.</span>';
+            return arr.slice(0, 8).map(m => `<a href="https://www.torn.com/profiles.php?XID=${encodeURIComponent(m.id)}" target="_blank" rel="noopener noreferrer" class="wb-badge neutral wb-nowrap" style="text-decoration:none;border-color:${color};color:var(--text-primary);">${esc(formatter ? formatter(m) : m.name)}</a>`).join('')
+                + (arr.length > 8 ? `<span class="wb-badge neutral wb-nowrap">+${arr.length - 8} more</span>` : '');
+        };
+
+        return `
+            <div class="wb-card accent-${v.revivesOn.length > 0 ? 'enemy' : (v.sittingDucks.length > 0 ? 'caution' : 'good')}" data-card-id="strat-defense-audit">
+                <div class="wb-card-header">
+                    <div class="wb-card-head-left">
+                        <span class="wb-card-icon">🛡️</span>
+                        <div class="wb-card-title-wrap">
+                            <div class="wb-card-title">Our-Side Vulnerability Audit</div>
+                            <div class="wb-card-sub">Mistakes that leak respect &amp; enemy chains (${plural(v.totalFlags, 'flag')})</div>
+                        </div>
+                    </div>
+                    <button type="button" class="wb-btn primary wb-nowrap" onclick="window.wbCopyDefenseWarning()">📋 Copy Warning</button>
+                </div>
+                <div class="wb-card-body" style="display:flex;flex-direction:column;gap:8px;font-size:0.74rem;">
+                    <div style="background:var(--bg-elevated);border:1px solid ${v.revivesOn.length > 0 ? 'var(--wb-enemy-border)' : 'var(--border-subtle)'};border-radius:8px;padding:8px 10px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+                            <strong style="color:${v.revivesOn.length > 0 ? 'var(--war-red)' : 'var(--war-green)'};">🚫 Revives ON (Highest Risk)</strong>
+                            <span class="wb-badge ${v.revivesOn.length > 0 ? 'enemy' : 'good'} wb-nowrap">${v.revivesOn.length}</span>
+                        </div>
+                        <div style="display:flex;gap:4px;flex-wrap:wrap;">${renderChipList(v.revivesOn, 'rgba(239,68,68,0.45)')}</div>
+                    </div>
+
+                    <div style="background:var(--bg-elevated);border:1px solid ${v.sittingDucks.length > 0 ? 'var(--wb-caution-border)' : 'var(--border-subtle)'};border-radius:8px;padding:8px 10px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+                            <strong style="color:var(--war-amber);">🎯 Okay &amp; Offline / Idle (&gt;15m)</strong>
+                            <span class="wb-badge ${v.sittingDucks.length > 0 ? 'caution' : 'good'} wb-nowrap">${v.sittingDucks.length} (${v.okayOnlineCount} Online)</span>
+                        </div>
+                        <div style="display:flex;gap:4px;flex-wrap:wrap;">${renderChipList(v.sittingDucks, 'rgba(245,158,11,0.45)', m => `${m.name} (${m.onlineStatus})`)}</div>
+                    </div>
+
+                    <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:8px;padding:8px 10px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+                            <strong style="color:var(--war-blue);">✈️ Flying / Abroad (Landing Risk)</strong>
+                            <span class="wb-badge neutral wb-nowrap">${v.flying.length}</span>
+                        </div>
+                        <div style="display:flex;gap:4px;flex-wrap:wrap;">${renderChipList(v.flying, 'rgba(59,130,246,0.45)')}</div>
+                    </div>
+
+                    <div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:8px;padding:8px 10px;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+                            <strong style="color:var(--text-secondary);">⚡ Low Energy / ${isLive ? 'Depleted (<100E)' : 'Unstacked (<500E)'}</strong>
+                            <span class="wb-badge neutral wb-nowrap">${v.lowEnergy.length} tracked</span>
+                        </div>
+                        <div style="display:flex;gap:4px;flex-wrap:wrap;">${v.lowEnergy.length > 0 ? renderChipList(v.lowEnergy, 'rgba(148,163,184,0.35)', m => `${m.name} (${m.energyCurrent}E)`) : '<span style="color:var(--text-tertiary);font-size:0.72rem;">Linked member keys report sufficient energy.</span>'}</div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    // ─── Module 3: Faction vs. Faction Stat-Tier Matchup Matrix ───────────────
+    const STAT_TIERS = [
+        { label: '<250K', min: 0, max: 250000 },
+        { label: '250K–1M', min: 250000, max: 1000000 },
+        { label: '1M–5M', min: 1000000, max: 5000000 },
+        { label: '5M–25M', min: 5000000, max: 25000000 },
+        { label: '25M–100M', min: 25000000, max: 100000000 },
+        { label: '100M+', min: 100000000, max: Infinity }
+    ];
+
+    function renderPowerMatrixCard(friendlies, enemies) {
+        const tierRows = STAT_TIERS.map((t, idx) => {
+            const us = friendlies.filter(f => typeof f.estStats === 'number' && f.estStats >= t.min && f.estStats < t.max);
+            const them = enemies.filter(e => typeof e.estStats === 'number' && e.estStats >= t.min && e.estStats < t.max);
+            const usOnline = us.filter(f => f.onlineStatus === 'Online' || f.onlineStatus === 'Idle').length;
+            const themOkay = them.filter(e => e.state === 'Okay').length;
+
+            // Compare our capacity in tier & tier above vs enemy count in tier
+            const usStronger = friendlies.filter(f => typeof f.estStats === 'number' && f.estStats >= t.min).length;
+            let tag = 'EVEN';
+            let tagCls = 'neutral';
+            if (them.length > 0 && us.length === 0 && usStronger < 3) {
+                tag = 'ENEMY WHALE TIER';
+                tagCls = 'enemy';
+            } else if (us.length - them.length >= 2 || (them.length > 0 && usStronger >= them.length * 2 && t.min < 5e6)) {
+                tag = 'OUR ADVANTAGE';
+                tagCls = 'good';
+            } else if (them.length - us.length >= 3 || (t.min >= 25e6 && them.length > us.length)) {
+                tag = 'ENEMY WHALE TIER';
+                tagCls = 'enemy';
+            }
+
+            return { ...t, idx, us, them, usOnline, themOkay, tag, tagCls };
+        });
+
+        const maxCount = Math.max(1, ...tierRows.map(r => Math.max(r.us.length, r.them.length)));
+
+        return `
+            <div class="wb-card accent-friendly" data-card-id="strat-power-matrix">
+                <div class="wb-card-header">
+                    <div class="wb-card-head-left">
+                        <span class="wb-card-icon">📊</span>
+                        <div class="wb-card-title-wrap">
+                            <div class="wb-card-title">Faction vs. Faction Stat-Tier Matchup Matrix</div>
+                            <div class="wb-card-sub">Click any bracket to inspect hitters vs. winnable targets</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="wb-card-body" style="display:flex;flex-direction:column;gap:7px;">
+                    ${tierRows.map(r => {
+                        const usPct = Math.round((r.us.length / maxCount) * 100);
+                        const themPct = Math.round((r.them.length / maxCount) * 100);
+                        const isOpen = expandedTierIdx === r.idx;
+                        return `
+                            <div class="wb-tier-row ${isOpen ? 'expanded' : ''}" onclick="window.wbToggleTier(${r.idx})">
+                                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.74rem;">
+                                    <div style="display:flex;align-items:center;gap:8px;">
+                                        <strong class="wb-tnum">${r.label}</strong>
+                                        <span class="wb-badge ${r.tagCls} wb-nowrap" style="font-size:0.64rem;">${r.tag}</span>
+                                    </div>
+                                    <div class="wb-nowrap" style="font-size:0.7rem;color:var(--text-tertiary);">
+                                        <span style="color:var(--wb-friendly);">Us ${r.us.length} (${r.usOnline} active)</span> • <span style="color:var(--wb-enemy);">Them ${r.them.length} (${r.themOkay} Okay)</span> ${isOpen ? '▴' : '▾'}
+                                    </div>
+                                </div>
+                                <div class="wb-tier-bars">
+                                    <div class="wb-tier-bar-track" title="Spider-Verse: ${r.us.length}">
+                                        <div style="height:100%;width:${usPct}%;background:var(--wb-friendly);border-radius:4px;"></div>
+                                    </div>
+                                    <div class="wb-tier-bar-track" title="Opponent: ${r.them.length}">
+                                        <div style="height:100%;width:${themPct}%;background:var(--wb-enemy);border-radius:4px;"></div>
+                                    </div>
+                                </div>
+                                ${isOpen ? `
+                                    <div class="wb-tier-drawer" onclick="event.stopPropagation()">
+                                        <div>
+                                            <div style="font-size:0.66rem;font-weight:800;color:var(--wb-friendly);margin-bottom:4px;">OUR HITTERS (${r.us.length})</div>
+                                            ${r.us.length === 0 ? '<span style="color:var(--text-tertiary);">None in bracket</span>' : r.us.slice(0, 6).map(f => `<div style="display:flex;justify-content:space-between;padding:2px 0;"><span>${esc(f.name)}</span><span class="wb-tnum" style="color:var(--text-tertiary);">${fmtCompact(f.estStats)}</span></div>`).join('')}
+                                        </div>
+                                        <div>
+                                            <div style="font-size:0.66rem;font-weight:800;color:var(--wb-enemy);margin-bottom:4px;">THEIR TARGETS (${r.them.length})</div>
+                                            ${r.them.length === 0 ? '<span style="color:var(--text-tertiary);">None in bracket</span>' : r.them.slice(0, 6).map(e => `<div style="display:flex;justify-content:space-between;padding:2px 0;"><button type="button" class="wb-enemy-link" style="font-size:0.72rem;" onclick="inspectTarget('${escAttr(e.id)}','${escJs(e.name)}')">${esc(e.name)}</button><span class="wb-tnum" style="color:${e.state === 'Okay' ? 'var(--war-green)' : 'var(--text-tertiary)'};">${fmtCompact(e.estStats)} • ${esc(e.state)}</span></div>`).join('')}
+                                        </div>
+                                    </div>
+                                ` : ''}
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `;
+    }
+
+    // ─── Module 4: Enemy Carry Suppression Board ──────────────────────────────
+    function computeCarrySuppressors(enemies, friendlies, deep, cap) {
+        const deepHistMap = new Map();
+        (deep?.enemyFaction?.topWarCarries || []).forEach(c => deepHistMap.set(String(c.id), Number(c.avgScorePerWar || 0)));
+
+        const scoredCarries = enemies.map(e => {
+            const livePts = Number(e.score || 0);
+            const liveHits = Number(e.warAttacks || e.attacks || 0);
+            const histAvg = deepHistMap.get(String(e.id)) || 0;
+            const carryPriority = livePts + histAvg * 0.35 + liveHits * 2;
+            return { enemy: e, livePts, liveHits, histAvg, carryPriority };
+        }).filter(c => c.carryPriority > 0 || typeof c.enemy.estStats === 'number')
+            .sort((a, b) => b.carryPriority - a.carryPriority)
+            .slice(0, 6);
+
+        const friendlyPool = friendlies.filter(f => typeof f.estStats === 'number' && f.estStats > 0);
+        const activePool = friendlyPool.filter(f => f.onlineStatus === 'Online' || f.onlineStatus === 'Idle');
+        const searchPool = activePool.length > 0 ? activePool : friendlyPool;
+
+        return scoredCarries.map(c => {
+            const e = c.enemy;
+            const tStats = typeof e.estStats === 'number' ? e.estStats : null;
+            // Strict Winnability Gate for solo suppressors
+            const soloOptions = tStats ? searchPool.map(f => {
+                const gate = window.wbClassifyWinnability(tStats, f.estStats, cap);
+                return { f, gate };
+            }).filter(x => x.gate.soloWinnable).sort((a, b) => {
+                const aOnline = a.f.onlineStatus === 'Online' ? 1 : 0;
+                const bOnline = b.f.onlineStatus === 'Online' ? 1 : 0;
+                if (bOnline !== aOnline) return bOnline - aOnline;
+                return (b.gate.ff || 0) - (a.gate.ff || 0);
+            }) : [];
+
+            const fallbackAllSolo = (!soloOptions.length && tStats) ? friendlyPool.map(f => ({
+                f, gate: window.wbClassifyWinnability(tStats, f.estStats, cap)
+            })).filter(x => x.gate.soloWinnable).sort((a, b) => (b.gate.ff || 0) - (a.gate.ff || 0)) : [];
+
+            const bestSolo = soloOptions[0] || fallbackAllSolo[0] || null;
+            const groupHitters = !bestSolo
+                ? [...searchPool].sort((a, b) => (b.estStats || 0) - (a.estStats || 0)).slice(0, 3)
+                : [];
+            return { ...c, bestSolo, groupHitters };
+        });
+    }
+
+    function renderCarrySuppressionCard(carries, cap) {
         const now = Math.floor(Date.now() / 1000);
+        return `
+            <div class="wb-card accent-enemy" data-card-id="strat-carry-board">
+                <div class="wb-card-header">
+                    <div class="wb-card-head-left">
+                        <span class="wb-card-icon">👑</span>
+                        <div class="wb-card-title-wrap">
+                            <div class="wb-card-title">Enemy Carry Suppression Board</div>
+                            <div class="wb-card-sub">Top enemy earners matched to solo-winnable suppressors (&le;${cap.toFixed(2)}x stats) or 3-man assist squads</div>
+                        </div>
+                    </div>
+                    <button type="button" class="wb-btn primary wb-nowrap" onclick="window.wbCopyCarryCallout()">📋 Copy Callout</button>
+                </div>
+                <div class="wb-card-body scrollable" style="max-height:430px;display:flex;flex-direction:column;gap:7px;">
+                    ${carries.length === 0 ? '<div class="wb-empty-state">Waiting for enemy war report &amp; roster intelligence.</div>' : carries.map(c => {
+                        const e = c.enemy;
+                        const statusPill = e.state === 'Okay'
+                            ? '<span class="wb-badge good wb-nowrap">🟢 Okay</span>'
+                            : (e.state === 'Hospital' && e.until && e.until > now
+                                ? `<span class="wb-badge caution wb-nowrap">🏥 <span data-until="${e.until}">${fmtRelSec(e.until - now)}</span></span>`
+                                : (e.landingTime && e.landingTime > now
+                                    ? `<span class="wb-badge neutral wb-nowrap">✈️ <span data-landing="${e.landingTime}">${fmtRelSec(e.landingTime - now)}</span></span>`
+                                    : `<span class="wb-badge neutral wb-nowrap">${esc(e.state || 'Unknown')}</span>`));
+                        const edFlag = e.hasEarlyDischarge ? '<span class="wb-badge caution wb-nowrap" title="Early Discharge Available">ED</span>' : (e.state === 'Hospital' && e.revivable === true && e.onlineStatus === 'Online' ? '<span class="wb-badge caution wb-nowrap">Bait</span>' : '');
+                        const suppressorHtml = c.bestSolo
+                            ? `<span style="color:var(--war-green);font-weight:700;">⚔️ ${esc(c.bestSolo.f.name)}</span> <span class="wb-tnum" style="color:var(--text-tertiary);">(FF ${c.bestSolo.gate.ff}x)</span>`
+                            : (c.groupHitters.length > 0
+                                ? `<span style="color:var(--war-amber);font-weight:700;">🤝 Group Assist: ${c.groupHitters.map(h => esc(h.name)).join(' + ')}</span>`
+                                : '<span style="color:var(--text-tertiary);">Unscouted / Outscaled</span>');
+                        return `
+                            <div class="tactical-item-row" style="border-left:3px solid var(--wb-enemy);">
+                                <div style="min-width:0;flex:1;">
+                                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                        <button type="button" class="wb-enemy-link" onclick="inspectTarget('${escAttr(e.id)}','${escJs(e.name)}')">${esc(e.name)}</button>
+                                        ${statusPill}
+                                        ${edFlag}
+                                        <span class="wb-badge neutral wb-nowrap">${fmtCompact(e.estStats)}</span>
+                                    </div>
+                                    <div style="font-size:0.71rem;color:var(--text-tertiary);margin-top:3px;">
+                                        ${c.livePts > 0 ? `${Math.round(c.livePts)} pts (${plural(c.liveHits, 'hit')})` : `Hist avg ${Math.round(c.histAvg)} pts`} • ${suppressorHtml}
+                                    </div>
+                                </div>
+                                <button type="button" class="wb-btn wb-nowrap" onclick="window.wbAssignCarrySuppressor('${escAttr(e.id)}')">🎯 Assign</button>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `;
+    }
+
+    // ─── Module 5: Smart Wave & Squad Assignment Planner ──────────────────────
+    function computeWaveData(friendlies, enemies, viewer, attacks, cap) {
+        const myStats = getViewerBattleStats(viewer);
+        const now = Math.floor(Date.now() / 1000);
+        const activeFriendlies = friendlies.filter(f => typeof f.estStats === 'number' && f.estStats > 0 && (f.onlineStatus === 'Online' || f.onlineStatus === 'Idle'));
+        const poolF = activeFriendlies.length > 0 ? activeFriendlies : friendlies.filter(f => typeof f.estStats === 'number' && f.estStats > 0);
+
+        // 1. Winnable Farm Wave (Viewer's winnable targets + online faction auto-pairings)
+        const openCandidates = enemies.filter(e => e.state === 'Okay' || (e.state === 'Hospital' && e.until && e.until > now && (e.until - now) <= 180));
+        const farmPairs = [];
+        const usedT = new Set();
+        const orderedHitters = [viewer.member, ...poolF.filter(f => String(f.id) !== String(viewer.member?.id))].filter(Boolean);
+        for (const f of orderedHitters.slice(0, 12)) {
+            let best = null;
+            for (const t of openCandidates) {
+                if (usedT.has(String(t.id))) continue;
+                const gate = window.wbClassifyWinnability(t.estStats, f.estStats, cap);
+                if (!gate.soloWinnable) continue;
+                const hs = window.wbComputeHitScore(t, f.estStats);
+                if (!best || hs.score > best.score) {
+                    best = { friendly: f, target: t, ff: gate.ff, score: hs.score, gate };
+                }
+            }
+            if (best) {
+                usedT.add(String(best.target.id));
+                farmPairs.push(best);
+            }
+        }
+        // If faction pool lacked pairings, fill viewer's personal solo-winnable list so Owen777 / View-As always sees their winnable targets
+        if (farmPairs.length === 0) {
+            for (const t of openCandidates) {
+                const gate = window.wbClassifyWinnability(t.estStats, myStats, cap);
+                if (!gate.soloWinnable) continue;
+                const hs = window.wbComputeHitScore(t, myStats);
+                farmPairs.push({ friendly: viewer.member, target: t, ff: gate.ff, score: hs.score, gate });
+                if (farmPairs.length >= 8) break;
+            }
+        }
+
+        // 2. 5m Retal Watch
+        const retals = [];
+        const seenRetal = new Set();
+        (attacks || []).forEach(atk => {
+            const ts = Number(atk.timestamp_ended || atk.timestamp_started || 0);
+            const age = now - ts;
+            if (age < 0 || age > 300) return;
+            if (atk.result !== 'Hospitalized' && atk.result !== 'Attacked') return;
+            const eObj = enemies.find(e => String(e.id) === String(atk.attacker_id));
+            const isFriendlyDef = friendlies.some(f => String(f.id) === String(atk.defender_id));
+            if (eObj && isFriendlyDef && !seenRetal.has(String(eObj.id))) {
+                seenRetal.add(String(eObj.id));
+                const winnableHitters = poolF.filter(f => window.wbClassifyWinnability(eObj.estStats, f.estStats, cap).soloWinnable);
+                retals.push({ enemy: eObj, victim: atk.defender_name || 'Ally', until: ts + 300, bestHitter: winnableHitters[0] || null });
+            }
+        });
+
+        // 3. Hosp-Pop & Landing Ambush (next 30m)
         const upcoming = enemies
             .filter(e => (e.state === 'Hospital' && e.until && e.until > now && (e.until - now) <= 1800) || (e.landingTime && e.landingTime > now && (e.landingTime - now) <= 1800))
             .map(e => {
-                const t = e.state === 'Hospital' ? e.until : e.landingTime;
-                return { enemy: e, ts: t, offsetSec: Math.max(0, t - now), isFlying: e.state !== 'Hospital' };
+                const ts = e.state === 'Hospital' ? e.until : e.landingTime;
+                const gate = window.wbClassifyWinnability(e.estStats, myStats, cap);
+                return { enemy: e, ts, offsetSec: Math.max(0, ts - now), isFlying: e.state !== 'Hospital', gate };
             })
             .sort((a, b) => a.offsetSec - b.offsetSec);
-
-        // Sliding 90s wave detector (>=3 exits)
         const waves = [];
         let i = 0;
         while (i < upcoming.length) {
             const start = upcoming[i].offsetSec;
             const cluster = upcoming.filter(x => x.offsetSec >= start && x.offsetSec <= start + 90);
             if (cluster.length >= 3) {
-                const end = cluster[cluster.length - 1].offsetSec;
-                waves.push({ startSec: start, endSec: end, count: cluster.length, items: cluster });
+                waves.push({ startSec: start, count: cluster.length, items: cluster });
                 i += cluster.length;
-            } else {
-                i++;
-            }
+            } else i++;
         }
-        return { upcoming, waves };
+
+        // 4. Group / Assist Targets (enemies >1.5x viewer stats or top unbeatable carries paired with 2-3 friendly hitters)
+        const heavyHitters = [...friendlies].filter(f => typeof f.estStats === 'number' && f.estStats > 0).sort((a, b) => b.estStats - a.estStats);
+        const assistTargets = enemies
+            .filter(e => typeof e.estStats === 'number' && e.estStats > myStats * 1.5)
+            .sort((a, b) => ((b.state === 'Okay' ? 1000 : 0) + (b.score || 0)) - ((a.state === 'Okay' ? 1000 : 0) + (a.score || 0)) || (a.estStats - b.estStats))
+            .slice(0, 8)
+            .map(e => {
+                const gate = window.wbClassifyWinnability(e.estStats, myStats, cap);
+                const squad = heavyHitters.slice(0, 3);
+                return { enemy: e, gate, squad };
+            });
+
+        return { farmPairs, retals, upcoming, waves, assistTargets };
     }
 
+    function renderWavePlannerCard(waveData, viewer, cap) {
+        const tabs = [
+            ['farm', `⚔️ Winnable Farm (${waveData.farmPairs.length})`],
+            ['retal', `⚡ 5m Retal Watch (${waveData.retals.length})`],
+            ['ambush', `🏥 Hosp & Landing (${waveData.upcoming.length})`],
+            ['assist', `🤝 Group / Assist (${waveData.assistTargets.length})`]
+        ];
+
+        waveAssignCache = waveData.farmPairs;
+        waveCopyText = waveData.farmPairs.map(p => `🎯 ${p.friendly.name} -> ${p.target.name} [${p.target.id}] (${p.target.state}, FF ${p.ff || '?'}x)`).join('\n');
+
+        let bodyHtml = '';
+        if (activeWaveTab === 'farm') {
+            bodyHtml = waveData.farmPairs.length === 0
+                ? `<div class="wb-empty-state">No open solo-winnable targets (&le;${cap.toFixed(2)}x of ${esc(viewer.member?.name || 'viewer')}'s stats) are Okay right now. Check Hosp &amp; Landing or Group / Assist tabs.</div>`
+                : waveData.farmPairs.map(p => `
+                    <div class="tactical-item-row" style="border-left:3px solid var(--wb-good);">
+                        <div style="min-width:0;flex:1;">
+                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.77rem;">
+                                <strong style="color:var(--wb-friendly);">${esc(p.friendly.name)}</strong>
+                                <span style="color:var(--text-tertiary);">&rarr;</span>
+                                <button type="button" class="wb-enemy-link" onclick="inspectTarget('${escAttr(p.target.id)}','${escJs(p.target.name)}')">${esc(p.target.name)}</button>
+                                <span class="ff-pill ${p.ff >= 2.5 ? 'optimal' : ''} wb-nowrap">FF ${p.ff}x</span>
+                                <span class="wb-badge neutral wb-nowrap">${fmtCompact(p.target.estStats)}</span>
+                                ${p.target.hasEarlyDischarge ? '<span class="wb-badge caution wb-nowrap">ED</span>' : ''}
+                            </div>
+                            <div style="font-size:0.7rem;color:var(--text-tertiary);margin-top:2px;">
+                                ${esc(p.gate.tag)} • ${esc(p.target.state)} • Attacker ${fmtCompact(p.friendly.estStats)}
+                            </div>
+                        </div>
+                        <a href="https://www.torn.com/loader.php?sid=attack&user2ID=${encodeURIComponent(p.target.id)}" target="_blank" rel="noopener noreferrer" class="btn-attack-direct wb-nowrap">⚔️ Attack</a>
+                    </div>
+                `).join('');
+        } else if (activeWaveTab === 'retal') {
+            bodyHtml = waveData.retals.length === 0
+                ? '<div class="wb-empty-state">No active retal windows right now (recent enemy attacks open a 5-minute 1.5x respect bonus).</div>'
+                : waveData.retals.map(r => `
+                    <div class="tactical-item-row" style="border-left:3px solid var(--war-amber);">
+                        <div>
+                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                <button type="button" class="wb-enemy-link" onclick="inspectTarget('${escAttr(r.enemy.id)}','${escJs(r.enemy.name)}')">${esc(r.enemy.name)}</button>
+                                <span class="wb-badge caution wb-nowrap">1.5x <span data-retal-until="${r.until}">...</span></span>
+                                <span class="wb-badge neutral wb-nowrap">${fmtCompact(r.enemy.estStats)}</span>
+                            </div>
+                            <div style="font-size:0.7rem;color:var(--text-tertiary);margin-top:2px;">Hit ${esc(r.victim)} • ${r.bestHitter ? `Best solo: ${esc(r.bestHitter.name)}` : 'Group Assist Recommended'}</div>
+                        </div>
+                        <a href="https://www.torn.com/loader.php?sid=attack&user2ID=${encodeURIComponent(r.enemy.id)}" target="_blank" rel="noopener noreferrer" class="btn-attack-direct wb-nowrap">⚡ Retal</a>
+                    </div>
+                `).join('');
+        } else if (activeWaveTab === 'ambush') {
+            const waveBanner = waveData.waves.length > 0
+                ? `<div class="wb-order-item" style="border-left:3px solid var(--wb-caution);font-size:0.73rem;">🌊 <strong>${plural(waveData.waves.length, 'ambush cluster')}</strong> next 30m — Peak: <strong>${plural(waveData.waves[0].count, 'target')}</strong> exiting in ~${Math.ceil(waveData.waves[0].startSec / 60)}m</div>`
+                : '';
+            bodyHtml = waveBanner + (waveData.upcoming.length === 0
+                ? '<div class="wb-empty-state">No hospital exits or flight landings in the next 30 minutes.</div>'
+                : waveData.upcoming.slice(0, 12).map(u => `
+                    <div class="tactical-item-row">
+                        <div style="min-width:0;flex:1;">
+                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.76rem;">
+                                <span class="wb-badge neutral wb-nowrap">${u.isFlying ? '✈️ Land' : '🏥 Exit'}</span>
+                                <button type="button" class="wb-enemy-link" onclick="inspectTarget('${escAttr(u.enemy.id)}','${escJs(u.enemy.name)}')">${esc(u.enemy.name)}</button>
+                                <span class="wb-badge ${u.gate.soloWinnable ? 'good' : 'caution'} wb-nowrap">${esc(u.gate.tag)}</span>
+                                ${u.enemy.hasEarlyDischarge ? '<span class="wb-badge caution wb-nowrap">ED</span>' : ''}
+                            </div>
+                            <div style="font-size:0.7rem;color:var(--text-tertiary);margin-top:2px;">
+                                Est ${fmtCompact(u.enemy.estStats)}${u.gate.ff ? ` • FF ${u.gate.ff}x` : ''} • ${u.enemy.claimedBy ? `Claimed @${esc(u.enemy.claimedBy)}` : 'Unclaimed'}
+                            </div>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:6px;" class="wb-nowrap">
+                            <span class="wb-tnum" style="font-weight:800;color:var(--war-amber);">${Math.floor(u.offsetSec / 60)}m ${String(u.offsetSec % 60).padStart(2, '0')}s</span>
+                            <button type="button" class="wb-btn" onclick="claimTarget?.('${escAttr(u.enemy.id)}')">Claim</button>
+                        </div>
+                    </div>
+                `).join(''));
+        } else {
+            bodyHtml = waveData.assistTargets.length === 0
+                ? '<div class="wb-empty-state">No enemies exceed 1.5x of current viewer battle stats.</div>'
+                : waveData.assistTargets.map(a => `
+                    <div class="tactical-item-row" style="border-left:3px solid var(--war-red);">
+                        <div style="min-width:0;flex:1;">
+                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:0.76rem;">
+                                <button type="button" class="wb-enemy-link" onclick="inspectTarget('${escAttr(a.enemy.id)}','${escJs(a.enemy.name)}')">${esc(a.enemy.name)}</button>
+                                <span class="wb-badge enemy wb-nowrap">${esc(a.gate.tag)}</span>
+                                <span class="wb-badge neutral wb-nowrap">${fmtCompact(a.enemy.estStats)}</span>
+                                <span class="wb-badge neutral wb-nowrap">${esc(a.enemy.state)}</span>
+                            </div>
+                            <div style="font-size:0.7rem;color:var(--text-tertiary);margin-top:2px;">
+                                Suggested Squad: ${a.squad.length > 0 ? a.squad.map(s => `${esc(s.name)} (${fmtCompact(s.estStats)})`).join(', ') : 'Top 2–3 Online Hitters'}
+                            </div>
+                        </div>
+                        <button type="button" class="wb-btn wb-nowrap" onclick="window.wbCopyAssistSquad('${escAttr(a.enemy.id)}','${escJs(a.enemy.name)}')">📋 Ping Squad</button>
+                    </div>
+                `).join('');
+        }
+
+        return `
+            <div class="wb-card accent-good" data-card-id="strat-wave-planner">
+                <div class="wb-card-header" style="flex-direction:column;align-items:stretch;gap:8px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                        <div class="wb-card-head-left">
+                            <span class="wb-card-icon">🎯</span>
+                            <div class="wb-card-title-wrap">
+                                <div class="wb-card-title">Smart Wave &amp; Squad Assignment Planner</div>
+                                <div class="wb-card-sub">Strict Winnability Gate active for ${esc(viewer.member?.name || 'You')} (${fmtCompact(getViewerBattleStats(viewer))})</div>
+                            </div>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <select class="wb-select" onchange="window.wbSetWinnabilityCap(this.value)" title="Solo stat ratio cap">
+                                <option value="1" ${cap === 1 ? 'selected' : ''}>Conservative (1.0x)</option>
+                                <option value="1.25" ${cap === 1.25 ? 'selected' : ''}>Balanced (1.25x)</option>
+                                <option value="1.5" ${cap === 1.5 ? 'selected' : ''}>Aggressive (1.5x)</option>
+                            </select>
+                            <button type="button" class="wb-btn primary wb-nowrap" onclick="window.wbCopyAssignments()">📋 Copy Pings</button>
+                            <button type="button" class="wb-btn good wb-nowrap" onclick="window.wbClaimAllAssigned()">🎯 Claim (${waveData.farmPairs.length})</button>
+                        </div>
+                    </div>
+                    <div class="filter-group" style="flex-wrap:wrap;gap:4px;">
+                        ${tabs.map(([k, lbl]) => `<button type="button" class="btn-filter ${activeWaveTab === k ? 'active' : ''}" onclick="window.wbSetWaveTab('${k}')">${lbl}</button>`).join('')}
+                    </div>
+                </div>
+                <div class="wb-card-body scrollable" style="max-height:360px;display:flex;flex-direction:column;gap:6px;">
+                    ${bodyHtml}
+                </div>
+            </div>
+        `;
+    }
+
+    // ─── Module 6: 24-Hour TCT Push & Danger Windows ──────────────────────────
+    function computePresenceWindows(room) {
+        const oursP = room?.presence?.ours || [];
+        const theirsP = room?.presence?.theirs || [];
+        const rows = [];
+        for (let h = 0; h < 24; h++) {
+            const oPct = Number(oursP[h]?.avgOnlinePct || 0);
+            const tPct = Number(theirsP[h]?.avgOnlinePct || 0);
+            rows.push({ hour: h, oPct, tPct, edge: oPct - tPct });
+        }
+        const topPush = [...rows].sort((a, b) => b.edge - a.edge).slice(0, 3);
+        const topDanger = [...rows].sort((a, b) => a.edge - b.edge).slice(0, 2);
+        return { rows, topPush, topDanger, hasSamples: rows.some(r => r.oPct > 0 || r.tPct > 0) };
+    }
+
+    function renderPresenceWindowsCard(presData) {
+        const curUtcHour = new Date().getUTCHours();
+        return `
+            <div class="wb-card accent-neutral" data-card-id="strat-push-windows">
+                <div class="wb-card-header">
+                    <div class="wb-card-head-left">
+                        <span class="wb-card-icon">🕒</span>
+                        <div class="wb-card-title-wrap">
+                            <div class="wb-card-title">24-Hour TCT Push &amp; Danger Windows</div>
+                            <div class="wb-card-sub">Current time: <strong class="wb-tnum wb-nowrap">${String(curUtcHour).padStart(2, '0')}:00 TCT</strong></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="wb-card-body" style="display:flex;flex-direction:column;gap:10px;">
+                    <div style="position:relative;height:180px;width:100%;">
+                        <canvas id="wb-strat-presence-canvas"></canvas>
+                    </div>
+                    ${!presData.hasSamples ? '<div class="wb-empty-state" style="padding:8px;">Collecting 24h presence samples...</div>' : `
+                        <div>
+                            <div style="font-size:0.68rem;font-weight:800;color:var(--war-green);margin-bottom:4px;">⚡ TOP 3 PUSH WINDOWS (OUR ADVANTAGE)</div>
+                            <div style="display:flex;flex-direction:column;gap:4px;">
+                                ${presData.topPush.map((w, idx) => `
+                                    <div class="wb-order-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 8px;border-left:3px solid var(--war-green);">
+                                        <span class="wb-nowrap"><span class="wb-badge good">#${idx + 1}</span> <strong class="wb-tnum" style="margin-left:4px;">${String(w.hour).padStart(2, '0')}:00 TCT</strong></span>
+                                        <span class="wb-tnum wb-nowrap" style="font-size:0.72rem;color:var(--war-green);">Us ${w.oPct}% vs Them ${w.tPct}% (${fmtSigned(w.edge)}%)</span>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                        <div>
+                            <div style="font-size:0.68rem;font-weight:800;color:var(--war-red);margin-bottom:4px;">🛡️ TOP 2 DANGER WINDOWS (TURTLE / HOSP)</div>
+                            <div style="display:flex;flex-direction:column;gap:4px;">
+                                ${presData.topDanger.map((w, idx) => `
+                                    <div class="wb-order-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 8px;border-left:3px solid var(--war-red);">
+                                        <span class="wb-nowrap"><span class="wb-badge enemy">!${idx + 1}</span> <strong class="wb-tnum" style="margin-left:4px;">${String(w.hour).padStart(2, '0')}:00 TCT</strong></span>
+                                        <span class="wb-tnum wb-nowrap" style="font-size:0.72rem;color:var(--war-red);">Us ${w.oPct}% vs Them ${w.tPct}% (${fmtSigned(w.edge)}%)</span>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `}
+                </div>
+            </div>
+        `;
+    }
+
+    function mountPresenceChart(presData) {
+        const cEl = document.getElementById('wb-strat-presence-canvas');
+        if (!cEl || typeof Chart === 'undefined') return;
+        const curHr = new Date().getUTCHours();
+        const labels = presData.rows.map(r => `${String(r.hour).padStart(2, '0')}:00`);
+        const nowLinePlugin = {
+            id: 'wbCurrentTctLine',
+            afterDatasetsDraw(chart) {
+                const { ctx, chartArea, scales } = chart;
+                if (!chartArea || !scales?.x) return;
+                const x = scales.x.getPixelForValue(curHr);
+                if (typeof x !== 'number' || isNaN(x)) return;
+                ctx.save();
+                ctx.strokeStyle = '#f59e0b';
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([4, 3]);
+                ctx.beginPath();
+                ctx.moveTo(x, chartArea.top);
+                ctx.lineTo(x, chartArea.bottom);
+                ctx.stroke();
+                ctx.fillStyle = '#f59e0b';
+                ctx.font = '700 9px Inter, sans-serif';
+                ctx.fillText('NOW', Math.min(chartArea.right - 24, x + 3), chartArea.top + 10);
+                ctx.restore();
+            }
+        };
+
+        if (typeof window.wbUpsertChart === 'function' && presenceChartInst && presenceChartInst.canvas === cEl) {
+            presenceChartInst = window.wbUpsertChart(presenceChartInst, cEl, () => ({
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'Us Online %', data: presData.rows.map(r => r.oPct), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.14)', borderWidth: 2, fill: true, tension: 0.3, pointRadius: 1.5 },
+                        { label: 'Enemy Online %', data: presData.rows.map(r => r.tPct), borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.10)', borderWidth: 2, fill: true, tension: 0.3, pointRadius: 1.5 }
+                    ]
+                },
+                options: {
+                    animation: false,
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { labels: { color: '#94a3b8', font: { size: 10 } } } },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: '#64748b', maxTicksLimit: 8, font: { size: 9 } } },
+                        y: { beginAtZero: true, max: 100, grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#64748b', font: { size: 9 } } }
+                    }
+                }
+            }));
+            return;
+        }
+        if (presenceChartInst) { try { presenceChartInst.destroy(); } catch (_) {} }
+        presenceChartInst = new Chart(cEl.getContext('2d'), {
+            type: 'line',
+            plugins: [nowLinePlugin],
+            data: {
+                labels,
+                datasets: [
+                    { label: 'Us Online %', data: presData.rows.map(r => r.oPct), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.14)', borderWidth: 2, fill: true, tension: 0.3, pointRadius: 1.5 },
+                    { label: 'Enemy Online %', data: presData.rows.map(r => r.tPct), borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.10)', borderWidth: 2, fill: true, tension: 0.3, pointRadius: 1.5 }
+                ]
+            },
+            options: {
+                animation: false,
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { labels: { color: '#94a3b8', font: { size: 10 } } } },
+                scales: {
+                    x: { grid: { display: false }, ticks: { color: '#64748b', maxTicksLimit: 8, font: { size: 9 } } },
+                    y: { beginAtZero: true, max: 100, grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#64748b', font: { size: 9 } } }
+                }
+            }
+        });
+    }
+
+    // ─── Alerts Preferences & Brief Builders ──────────────────────────────────
+    function getAlertPrefs() {
+        try {
+            return { chainLow: true, bonusNear: true, hospSoon: true, vibrate: false, ...(JSON.parse(localStorage.getItem(ALERTS_PREF_KEY) || '{}')) };
+        } catch (_) {
+            return { chainLow: true, bonusNear: true, hospSoon: true, vibrate: false };
+        }
+    }
+
+    function buildEditableWarBriefText() {
+        const p = window.currentWarboardData || {};
+        const wi = p.warInfo || {};
+        const us = wi.myFaction || {};
+        const them = wi.enemyFaction || {};
+        const friendlies = window.currentFriendlyData || [];
+        const enemies = window.currentEnemyData || [];
+        const room = window.wbState?.roomData || {};
+        const model = computeWarCommandModel(p, room, friendlies);
+        const viewer = resolveStrategyViewer(friendlies);
+        const cap = Number(window.wbState?.winnabilityCap || 1.25);
+        const waveData = computeWaveData(friendlies, enemies, viewer, p.recentAttacks || [], cap);
+
+        const openCalls = waveData.farmPairs.slice(0, 4).map(x => `• ${x.friendly.name} -> ${x.target.name} [${x.target.id}] (FF ${x.ff || '?'}x)`).join('\n') || '• Hold chains & wait for hosp exits';
+        const vul = computeVulnerabilityAudit(friendlies, model.isLive);
+        const revWarn = vul.revivesOn.length > 0 ? `\n⚠️ **Revives ON:** ${vul.revivesOn.slice(0, 6).map(m => m.name).join(', ')}` : '';
+        return `**⚔️ WAR COMMAND BRIEF — ${us.name || 'Spider-Verse'} vs ${them.name || 'Opponent'}**\nStatus: **${model.stateLabel}**\nScore: **${model.ourScore.toLocaleString()}** - **${model.theirScore.toLocaleString()}** (${fmtSigned(model.delta)} | Target: ${model.decayedTarget.toLocaleString()})\nPace (1h): **${fmtSigned(model.netPace)} pts/hr** (Us ${model.ourRate}/hr vs Them ${model.enemyRate}/hr)\n\n**🎯 Winnable Priority Targets:**\n${openCalls}${revWarn}`;
+    }
+
+    // ─── Main 12-Column Strategy Lab Renderer ─────────────────────────────────
     function renderStrategyLabHtml() {
         const root = document.getElementById('wb-strategy-lab-root');
         if (!root) return;
@@ -210,340 +1212,105 @@
         const friendlies = window.currentFriendlyData || [];
         const payload = window.currentWarboardData || {};
         const wi = payload.warInfo || {};
-        const room = window.wbState.roomData || {};
-        const weights = getWeights();
+        const room = window.wbState?.roomData || {};
+        const deep = window.wbDeepMatchup || {};
 
-        // 1. Assignments
-        assignPairsCache = buildAssignments();
-        assignCopyText = assignPairsCache.map(p => `🎯 ${p.friendly.name} -> ${p.target.name} [${p.target.id}] (${p.target.state}${p.ff ? `, FF ${p.ff}x` : ''})`).join('\n');
+        const viewer = resolveStrategyViewer(friendlies);
+        const cap = Number(window.wbState?.winnabilityCap || 1.25);
+        const model = computeWarCommandModel(payload, room, friendlies);
+        const carries = computeCarrySuppressors(enemies, friendlies, deep, cap);
+        const waveData = computeWaveData(friendlies, enemies, viewer, payload.recentAttacks || [], cap);
+        const presData = computePresenceWindows(room);
+        const prefs = getAlertPrefs();
 
-        // 2. "I am" My Best Targets (100% Automatic Stats)
-        const iamId = window.wbState.iamId || friendlies[0]?.id || '';
-        const selectedMe = friendlies.find(f => String(f.id) === String(iamId)) || friendlies[0] || null;
-        const myPersonalStats = Number(selectedMe?.estStats || getPersonalStats());
-        const allScoredForMe = enemies.map(e => ({ enemy: e, hs: window.wbComputeHitScore(e, myPersonalStats) }));
-        const myTargets = [...allScoredForMe].sort((a, b) => b.hs.score - a.hs.score).slice(0, 10);
-
-        // Automatic Hit Score Readiness & FF Matchup Distribution
-        const highPriorityCnt = allScoredForMe.filter(x => x.hs.score >= 72).length;
-        const midPriorityCnt = allScoredForMe.filter(x => x.hs.score >= 48 && x.hs.score < 72).length;
-        const unclaimedOkayCnt = enemies.filter(e => e.state === 'Okay' && !e.claimedBy).length;
-        const reviveRestrictedCnt = enemies.filter(e => e.revivable === false).length;
-        const primeFFCnt = allScoredForMe.filter(x => (x.hs.ff || 0) >= 2.75).length;
-        const solidFFCnt = allScoredForMe.filter(x => (x.hs.ff || 0) >= 2.25 && (x.hs.ff || 0) < 2.75).length;
-        const lowFFCnt = allScoredForMe.filter(x => (x.hs.ff || 0) >= 1.5 && (x.hs.ff || 0) < 2.25).length;
-        const assistHeavyCnt = Math.max(0, allScoredForMe.length - primeFFCnt - solidFFCnt - lowFFCnt);
-
-        // 3. Swimlane + Waves
-        const { upcoming, waves } = detectHospitalWaves(enemies);
-
-        // 4. Chain & Bonus Hit Planner
-        const cHits = Number(wi.myFaction?.chain || 0);
-        const cTimeout = Number(wi.myFaction?.chainTimeout || 0);
-        const bonusTiers = [
-            { at: 10, bonus: 10 }, { at: 25, bonus: 25 }, { at: 50, bonus: 50 }, { at: 100, bonus: 100 },
-            { at: 250, bonus: 250 }, { at: 500, bonus: 500 }, { at: 1000, bonus: 1000 },
-            { at: 2500, bonus: 2500 }, { at: 5000, bonus: 5000 }, { at: 10000, bonus: 10000 }
-        ];
-        const nextTier = bonusTiers.find(t => t.at > cHits) || bonusTiers[bonusTiers.length - 1];
-        const hitsNeeded = Math.max(0, nextTier.at - cHits);
-
-        // 5. Power-Hour Planner from Presence
-        const oursP = room.presence?.ours || [];
-        const theirsP = room.presence?.theirs || [];
-        const pushWindows = [];
-        for (let h = 0; h < 24; h++) {
-            const oPct = oursP[h]?.avgOnlinePct || 0;
-            const tPct = theirsP[h]?.avgOnlinePct || 0;
-            pushWindows.push({ hour: h, oPct, tPct, edge: oPct - tPct });
-        }
-        const topWindows = [...pushWindows].sort((a, b) => b.edge - a.edge).slice(0, 3);
-
-        // 6. Fair Fight & Respect Calc math
-        const calcEffFF = calcFF(ffCalcState.defStats, ffCalcState.atkStats) || 1.0;
-        const baseRes = 1 + (Math.min(100, Math.max(1, ffCalcState.defLevel)) / 100) * 1.1;
-        const mult = calcEffFF * (ffCalcState.chainMult || 1) * (ffCalcState.war2x ? 2.0 : 1.0) * (ffCalcState.retal ? 1.5 : 1.0) * (ffCalcState.abroad ? 1.25 : 1.0);
-        const calcRespect = Number((baseRes * mult).toFixed(2));
-
+        const sortedRoster = [...friendlies].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
         const stratHtml = `
-            <!-- Slot for Phase 5: 3AM Command Extras -->
-            <div id="wb-extras-section"></div>
-
-            <!-- Module 1 & 2: Target Assignment Planner + Hit Score Weight Tuner -->
-            <div class="wb-grid-2">
-                <div class="wb-card accent-friendly" data-card-id="strat-assignments">
-                    <div class="wb-card-header">
-                        <div class="wb-card-head-left">
-                            <span class="wb-card-icon">🎯</span>
-                            <div class="wb-card-title-wrap">
-                                <div class="wb-card-title">Target Assignment Planner</div>
-                                <div class="wb-card-sub">Pairs online friendlies with optimal 2.5–3.0x FF open targets</div>
-                            </div>
+            <div class="wb-strat-grid">
+                <!-- Top Strip (12 cols): Command Action Bar -->
+                <div class="wb-col-12">
+                    <div class="wb-strat-topbar">
+                        <div class="wb-strat-topbar-left">
+                            <span class="wb-badge ${model.badgeClass} wb-nowrap">${esc(model.phaseLabel)}</span>
+                            <span class="wb-badge neutral wb-nowrap">${esc(wi.myFaction?.name || 'Spider-Verse')} vs ${esc(wi.enemyFaction?.name || wi.upcomingWar?.enemyFaction?.name || 'Opponent')}</span>
+                            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.74rem;color:var(--text-secondary);" class="wb-nowrap">
+                                <span>View As:</span>
+                                <select class="wb-select" onchange="window.wbSetViewAs(this.value)">
+                                    <option value="" ${!viewer.isOverride ? 'selected' : ''}>👤 Auto: ${esc(viewer.autoLabel)} (${fmtCompact(getViewerBattleStats({ member: friendlies.find(f => String(f.name || '').toLowerCase() === String(viewer.autoLabel || '').toLowerCase()) || viewer.member, isOverride: false }))})</option>
+                                    ${sortedRoster.map(f => `<option value="${escAttr(f.id)}" ${viewer.isOverride && String(viewer.member?.id) === String(f.id) ? 'selected' : ''}>${esc(f.name)} (${fmtCompact(f.estStats)})</option>`).join('')}
+                                </select>
+                            </label>
                         </div>
-                        <select class="wb-select" onchange="window.wbSetAssignMode(this.value)">
-                            <option value="auto" ${assignMode === 'auto' ? 'selected' : ''}>Auto-Balance FF</option>
-                            <option value="focus" ${assignMode === 'focus' ? 'selected' : ''}>Focus-Fire Top Threats</option>
-                            <option value="top" ${assignMode === 'top' ? 'selected' : ''}>Top Hitters First</option>
-                        </select>
-                    </div>
-                    <div class="wb-card-body">
-                        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-                            <button type="button" class="wb-btn primary" onclick="window.wbCopyAssignments()">📋 Copy Discord Pings</button>
-                            <button type="button" class="wb-btn good" onclick="window.wbClaimAllAssigned()">🎯 Claim Assigned</button>
-                        </div>
-                        <div class="scrollable" style="max-height:240px;display:flex;flex-direction:column;gap:6px;">
-                            ${assignPairsCache.length === 0
-                                ? '<div class="wb-empty-state">Need enemy Okay/&lt;3m targets and member stats to auto-assign.</div>'
-                                : assignPairsCache.map(p => `
-                                    <div class="wb-order-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                                        <div>
-                                            <strong style="color:var(--wb-friendly);">${esc(p.friendly.name)}</strong> →
-                                            <button type="button" class="wb-enemy-link" onclick="inspectTarget('${p.target.id}', '${esc(p.target.name).replace(/'/g, "\\'")}')">${esc(p.target.name)}</button>
-                                            <span class="ff-pill ${(p.ff || 0) >= 2.5 ? 'optimal' : ''}">FF ${p.ff || '?'}x</span>
+                        <div class="wb-strat-topbar-right">
+                            <button type="button" class="wb-btn primary wb-nowrap" onclick="window.wbOpenStratModal('brief')">📋 One-Click War Brief</button>
+                            <div class="wb-alerts-anchor">
+                                <button type="button" class="wb-btn wb-nowrap" onclick="window.wbToggleAlertsPopover()">🔔 Smart Alerts ${alertsPopoverOpen ? '▴' : '▾'}</button>
+                                ${alertsPopoverOpen ? `
+                                    <div class="wb-alerts-popover" onclick="event.stopPropagation()">
+                                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                                            <strong style="font-size:0.78rem;">🔔 Smart Alert Preferences</strong>
+                                            <button type="button" class="wb-btn" style="padding:2px 6px;font-size:0.68rem;" onclick="if(typeof playBeepSound==='function')playBeepSound(920,0.18);window.showToast?.('Audio alert chime tested','blue');">🔊 Test</button>
                                         </div>
-                                        <span class="wb-badge neutral">${esc(p.reason)}</span>
+                                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:0.72rem;">
+                                            ${[
+                                                ['chainLow', 'Chain <75s'],
+                                                ['bonusNear', 'Bonus <8 hits'],
+                                                ['hospSoon', 'Hosp Pop <30s'],
+                                                ['vibrate', 'Mobile Vibrate']
+                                            ].map(([k, lbl]) => `
+                                                <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">
+                                                    <input type="checkbox" ${prefs[k] ? 'checked' : ''} onchange="window.wbToggleAlertPref('${k}', this.checked)"> ${lbl}
+                                                </label>
+                                            `).join('')}
+                                        </div>
                                     </div>
-                                `).join('')
-                            }
+                                ` : ''}
+                            </div>
+                            <button type="button" class="wb-btn caution wb-nowrap" onclick="window.wbOpenStratModal('broadcast')">📣 Broadcast Orders</button>
                         </div>
                     </div>
                 </div>
 
-                <div class="wb-card accent-caution" data-card-id="strat-weights">
-                    <div class="wb-card-header">
-                        <div class="wb-card-head-left">
-                            <span class="wb-card-icon">⚡</span>
-                            <div class="wb-card-title-wrap">
-                                <div class="wb-card-title">Automatic Hit Score Readiness</div>
-                                <div class="wb-card-sub">Auto-weighted by Fair Fight (${weights.ff}%), Availability (${weights.avail}%), Unclaimed (${weights.unclaimed}%), Stealth (${weights.stealth}%)</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="wb-card-body" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.76rem;">
-                        <div style="background:var(--bg-elevated);padding:10px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.69rem;">HIGH PRIORITY (72+)</div><strong class="wb-tnum" style="font-size:1.25rem;color:var(--wb-good);">${highPriorityCnt}</strong></div>
-                        <div style="background:var(--bg-elevated);padding:10px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.69rem;">MEDIUM VALUE (48–71)</div><strong class="wb-tnum" style="font-size:1.25rem;color:var(--wb-caution);">${midPriorityCnt}</strong></div>
-                        <div style="background:var(--bg-elevated);padding:10px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.69rem;">UNCLAIMED &amp; OKAY NOW</div><strong class="wb-tnum" style="font-size:1.25rem;color:var(--wb-friendly);">${unclaimedOkayCnt}</strong></div>
-                        <div style="background:var(--bg-elevated);padding:10px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.69rem;">REVIVE-RESTRICTED</div><strong class="wb-tnum" style="font-size:1.25rem;">${reviveRestrictedCnt}</strong></div>
-                    </div>
-                </div>
+                <!-- Row 1: Simulator (7 cols) + Vulnerability Audit (5 cols) -->
+                <div class="wb-col-7">${renderSimulatorCard(model, friendlies, wi)}</div>
+                <div class="wb-col-5">${renderVulnerabilityCard(friendlies, model.isLive)}</div>
+
+                <!-- Row 2: Stat-Tier Matchup Matrix (6 cols) + Carry Suppression Board (6 cols) -->
+                <div class="wb-col-6">${renderPowerMatrixCard(friendlies, enemies)}</div>
+                <div class="wb-col-6">${renderCarrySuppressionCard(carries, cap)}</div>
+
+                <!-- Row 3: Smart Wave & Squad Planner (7 cols) + 24h TCT Windows (5 cols) -->
+                <div class="wb-col-7">${renderWavePlannerCard(waveData, viewer, cap)}</div>
+                <div class="wb-col-5">${renderPresenceWindowsCard(presData)}</div>
             </div>
 
-            <!-- Module 3: "I am:" My Best Targets Finder -->
-            <div class="wb-card accent-good" data-card-id="strat-mybest">
-                <div class="wb-card-header">
-                    <div class="wb-card-head-left">
-                        <span class="wb-card-icon">🪪</span>
-                        <div class="wb-card-title-wrap">
-                            <div class="wb-card-title">My Best Targets ("I am" Personal Finder)</div>
-                            <div class="wb-card-sub">Automatically calculates personal Fair Fight (2.5–3.0x) and Hit Score using resolved stats (${fmtCompact(myPersonalStats)})</div>
+            ${modalKind ? `
+                <div class="wb-strat-modal-backdrop" onclick="window.wbCloseStratModal()">
+                    <div class="wb-strat-modal" onclick="event.stopPropagation()">
+                        <div style="display:flex;justify-content:space-between;align-items:center;">
+                            <strong style="font-size:0.95rem;">${modalKind === 'brief' ? '📋 Editable War Command Brief' : '📣 Broadcast War Orders to Discord & Board'}</strong>
+                            <button type="button" class="wb-btn" onclick="window.wbCloseStratModal()">✕</button>
                         </div>
-                    </div>
-                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                        <select class="wb-select" onchange="window.wbSetIamMember(this.value)">
-                            ${friendlies.map(f => `<option value="${esc(f.id)}" ${String(f.id) === String(selectedMe?.id) ? 'selected' : ''}>${esc(f.name)} (${fmtCompact(f.estStats)})</option>`).join('')}
-                        </select>
-                    </div>
-                </div>
-                <div class="wb-card-body">
-                    <div class="wb-grid-2">
-                        ${myTargets.map(({ enemy: e, hs }) => `
-                            <div class="tactical-item-row" style="border-left:3px solid ${hs.tier === 'high' ? 'var(--wb-good)' : 'var(--wb-caution)'};">
-                                <div style="min-width:0;flex:1;">
-                                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                                        <button type="button" class="wb-enemy-link" onclick="inspectTarget('${e.id}', '${esc(e.name).replace(/'/g, "\\'")}')">${esc(e.name)}</button>
-                                        <span class="wb-hit-score ${hs.tier}" title="${esc(hs.tooltip)}">⚡ ${hs.score}</span>
-                                        ${hs.ff ? `<span class="ff-pill ${hs.ff >= 2.5 ? 'optimal' : ''}">FF ${hs.ff}x</span>` : ''}
-                                    </div>
-                                    <div style="font-size:0.71rem;color:var(--text-tertiary);margin-top:2px;">${esc(e.state)} • Est: ${fmtCompact(e.estStats)} • ${esc(e.onlineStatus)}</div>
-                                </div>
-                                <div style="display:flex;gap:5px;flex-shrink:0;">
-                                    ${e.claimedBy ? `<span class="claim-pill-active">@${esc(e.claimedBy)}</span>` : `<button class="wb-btn" onclick="claimTarget('${e.id}')">Claim</button>`}
-                                    <a href="https://www.torn.com/loader.php?sid=attack&user2ID=${e.id}" target="_blank" class="btn-attack-direct">⚔️</a>
-                                </div>
-                            </div>
-                        `).join('') || '<div class="wb-empty-state">Load war targets to rank personal matchups.</div>'}
-                    </div>
-                </div>
-            </div>
-
-            <!-- Module 4: Hospital Exit Swimlane Timeline + Wave Detector -->
-            <div class="wb-card accent-enemy" data-card-id="strat-swimlane">
-                <div class="wb-card-header">
-                    <div class="wb-card-head-left">
-                        <span class="wb-card-icon">🏥</span>
-                        <div class="wb-card-title-wrap">
-                            <div class="wb-card-title">Hospital Exit Swimlane Timeline (Next 30m)</div>
-                            <div class="wb-card-sub">Red = unclaimed exit • Blue = claimed • Amber = flight landing • Shaded bands = 3+ target waves</div>
-                        </div>
-                    </div>
-                    <span class="wb-badge ${waves.length > 0 ? 'enemy' : 'neutral'}">${waves.length} Exit Wave(s)</span>
-                </div>
-                <div class="wb-card-body">
-                    <div class="wb-swimlane">
-                        <div class="wb-swimlane-axis wb-tnum">
-                            <span>NOW (+0m)</span><span>+7.5m</span><span>+15m</span><span>+22.5m</span><span>+30m</span>
-                        </div>
-                        <div class="wb-swimlane-track">
-                            ${waves.map(w => {
-                                const leftPct = Math.min(97, (w.startSec / 1800) * 100);
-                                const widthPct = Math.max(3, ((w.endSec - w.startSec) / 1800) * 100);
-                                return `<div class="wb-wave-band" style="left:${leftPct}%;width:${widthPct}%;" title="Wave of ${w.count} targets exiting!"></div>`;
-                            }).join('')}
-                            ${upcoming.map(u => {
-                                const pct = Math.min(99, Math.max(1, (u.offsetSec / 1800) * 100));
-                                const cls = u.isFlying ? 'flying' : (u.enemy.claimedBy ? 'claimed' : 'unclaimed');
-                                const mm = Math.floor(u.offsetSec / 60);
-                                const ss = u.offsetSec % 60;
-                                return `<div class="wb-exit-dot ${cls}" style="left:${pct}%;" title="${esc(u.enemy.name)} (+${mm}m ${ss}s)" onclick="inspectTarget('${u.enemy.id}', '${esc(u.enemy.name).replace(/'/g, "\\'")}')"></div>`;
-                            }).join('')}
-                        </div>
-                    </div>
-                    ${waves.length > 0 ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
-                        ${waves.map(w => `<div class="wb-badge enemy">🌊 Wave @ +${Math.floor(w.startSec / 60)}m${String(w.startSec % 60).padStart(2, '0')}s (${w.count} exits: ${w.items.slice(0, 3).map(x => esc(x.enemy.name)).join(', ')}${w.count > 3 ? '...' : ''})</div>`).join('')}
-                    </div>` : `<div style="font-size:0.75rem;color:var(--text-tertiary);margin-top:8px;">${upcoming.length} targets scheduled in next 30m. No &ge;3-target 90s exit clusters right now.</div>`}
-                </div>
-            </div>
-
-            <!-- Module 5, 6 & 7: Bonus Hit Planner + Power-Hour Planner + FF Calculator -->
-            <div class="wb-grid-3">
-                <div class="wb-card accent-caution" data-card-id="strat-bonus">
-                    <div class="wb-card-header">
-                        <div class="wb-card-head-left">
-                            <span class="wb-card-icon">🔥</span>
-                            <div class="wb-card-title-wrap">
-                                <div class="wb-card-title">Bonus Hit Planner</div>
-                                <div class="wb-card-sub">Next: #${nextTier.at} (+${fmtCompact(nextTier.bonus)} bonus)</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="wb-card-body" style="font-size:0.78rem;">
-                        <div style="background:var(--bg-elevated);padding:10px;border-radius:6px;margin-bottom:8px;">
-                            <div>Current Chain: <strong class="wb-tnum" style="color:var(--wb-good);">${cHits}</strong> / <strong>#${nextTier.at}</strong></div>
-                            <div>Hits Needed: <strong class="wb-tnum" style="color:var(--wb-caution);">${hitsNeeded} hits</strong></div>
-                            <div>Chain Timer: <strong class="wb-tnum">${cTimeout > 0 ? `${Math.floor(cTimeout / 60)}m ${cTimeout % 60}s` : 'Inactive'}</strong></div>
-                        </div>
-                        <div style="font-size:0.71rem;color:var(--text-tertiary);margin-bottom:4px;font-weight:700;">BONUS MILESTONE RESPECT:</div>
-                        <div style="display:flex;flex-wrap:wrap;gap:4px;">
-                            ${bonusTiers.map(t => `<span class="wb-badge ${t.at === nextTier.at ? 'caution' : 'neutral'}">#${t.at}=${t.bonus}</span>`).join('')}
+                        <textarea id="wb-strat-modal-text" class="wb-strat-textarea" oninput="window.wbSetModalDraft(this.value)">${esc(modalTextDraft)}</textarea>
+                        <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+                            <button type="button" class="wb-btn" onclick="window.wbCopyModalDraft()">📋 Copy to Clipboard</button>
+                            <button type="button" class="wb-btn good" onclick="window.wbSendModalDraftToDiscord()">📣 Send to Discord</button>
                         </div>
                     </div>
                 </div>
-
-                <div class="wb-card accent-friendly" data-card-id="strat-powerhour">
-                    <div class="wb-card-header">
-                        <div class="wb-card-head-left">
-                            <span class="wb-card-icon">⚡</span>
-                            <div class="wb-card-title-wrap">
-                                <div class="wb-card-title">Power-Hour Push Windows</div>
-                                <div class="wb-card-sub">Highest our-online vs enemy-asleep hours (TCT)</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="wb-card-body" style="display:flex;flex-direction:column;gap:7px;">
-                        ${topWindows.every(w => w.oPct === 0 && w.tPct === 0)
-                            ? '<div class="wb-empty-state">Sampling 24h presence telemetry across both rosters...</div>'
-                            : topWindows.map((w, idx) => `
-                                <div class="wb-order-item" style="display:flex;justify-content:space-between;align-items:center;">
-                                    <div>
-                                        <span class="wb-badge good">#${idx + 1}</span>
-                                        <strong class="wb-tnum" style="margin-left:6px;">${String(w.hour).padStart(2, '0')}:00 TCT</strong>
-                                    </div>
-                                    <span class="wb-tnum" style="font-size:0.74rem;color:var(--wb-good);">Us ${w.oPct}% vs Them ${w.tPct}% (${w.edge >= 0 ? '+' : ''}${w.edge}%)</span>
-                                </div>
-                            `).join('')
-                        }
-                    </div>
-                </div>
-
-                <div class="wb-card accent-neutral" data-card-id="strat-ffcalc">
-                    <div class="wb-card-header">
-                        <div class="wb-card-head-left">
-                            <span class="wb-card-icon">🎯</span>
-                            <div class="wb-card-title-wrap">
-                                <div class="wb-card-title">Personal Fair-Fight Distribution</div>
-                                <div class="wb-card-sub">Automatic matchup spread for ${esc(selectedMe?.name || 'selected member')}</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="wb-card-body" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:0.75rem;">
-                        <div style="background:var(--bg-elevated);padding:9px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.68rem;">2.75–3.00x PRIME</div><strong class="wb-tnum" style="font-size:1.15rem;color:var(--wb-good);">${primeFFCnt}</strong></div>
-                        <div style="background:var(--bg-elevated);padding:9px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.68rem;">2.25–2.74x SOLID</div><strong class="wb-tnum" style="font-size:1.15rem;color:var(--wb-friendly);">${solidFFCnt}</strong></div>
-                        <div style="background:var(--bg-elevated);padding:9px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.68rem;">1.50–2.24x LOW FF</div><strong class="wb-tnum" style="font-size:1.15rem;color:var(--wb-caution);">${lowFFCnt}</strong></div>
-                        <div style="background:var(--bg-elevated);padding:9px;border-radius:6px;"><div style="color:var(--text-tertiary);font-size:0.68rem;">&lt;1.5x / ASSIST</div><strong class="wb-tnum" style="font-size:1.15rem;color:var(--wb-enemy);">${assistHeavyCnt}</strong></div>
-                    </div>
-                </div>
-            </div>
+            ` : ''}
         `;
 
-        const stratChanged = window.wbSetHtmlSmooth ? window.wbSetHtmlSmooth(root, stratHtml) : ((root.innerHTML = stratHtml), true);
-        if (stratChanged) {
-            window.wbInitCards();
-            if (typeof window.wbRenderExtras === 'function') window.wbRenderExtras();
-        }
-        window.wbUpdateUpdatedStamps();
+        // Skip DOM replacement while a modal textarea is actively focused so user edits aren't lost on 12s poll
+        if (document.activeElement && document.activeElement.id === 'wb-strat-modal-text') return;
+
+        const changed = window.wbSetHtmlSmooth ? window.wbSetHtmlSmooth(root, stratHtml) : ((root.innerHTML = stratHtml), true);
+        if (changed) window.wbInitCards?.();
+        window.wbUpdateUpdatedStamps?.();
+        if (typeof window.tickCountdowns === 'function') window.tickCountdowns();
+        mountPresenceChart(presData);
     }
 
-    window.wbRenderStrategyLab = renderStrategyLabHtml;
-    window.wbSetAssignMode = function (m) { assignMode = m; renderStrategyLabHtml(); };
-    window.wbCopyAssignments = function () {
-        if (!assignCopyText) return window.showToast?.('No assignments generated to copy', 'amber');
-        navigator.clipboard?.writeText(`**Target Assignments (${assignMode.toUpperCase()})**\n${assignCopyText}`);
-        window.showToast?.('Copied Discord assignment pings!', 'green');
-    };
-    window.wbClaimAllAssigned = async function () {
-        const targets = [...new Set(assignPairsCache.filter(p => !p.target.claimedBy).map(p => p.target.id))].slice(0, 8);
-        if (targets.length === 0) return window.showToast?.('All assigned targets already claimed.', 'blue');
-        for (const id of targets) {
-            if (typeof window.claimTarget === 'function') await window.claimTarget(id);
-        }
-        window.showToast?.(`Claimed ${targets.length} assigned target(s)!`, 'green');
-    };
-    window.wbSetWeight = function (k, v) {
-        const w = getWeights();
-        w[k] = v;
-        window.wbState.hitScoreWeights = w;
-        localStorage.setItem(WEIGHTS_KEY, JSON.stringify(w));
-        if (typeof window.renderEnemyTable === 'function') window.renderEnemyTable();
-        if (typeof window.wbRenderStrikeNow === 'function') window.wbRenderStrikeNow();
-        clearTimeout(window._wbWeightTimer);
-        window._wbWeightTimer = setTimeout(renderStrategyLabHtml, 120);
-    };
-    window.wbResetWeights = function () {
-        window.wbState.hitScoreWeights = { ...DEFAULT_WEIGHTS };
-        localStorage.setItem(WEIGHTS_KEY, JSON.stringify(DEFAULT_WEIGHTS));
-        if (typeof window.renderEnemyTable === 'function') window.renderEnemyTable();
-        if (typeof window.wbRenderStrikeNow === 'function') window.wbRenderStrikeNow();
-        renderStrategyLabHtml();
-    };
-    window.wbSetIamMember = function (id) {
-        window.wbState.iamId = id;
-        localStorage.setItem('wb_iam_id', id);
-        renderStrategyLabHtml();
-        if (typeof window.renderEnemyTable === 'function') window.renderEnemyTable();
-    };
-    window.wbSetIamStats = function (val) {
-        window.wbState.iamStatsOverride = val > 0 ? val : 0;
-        renderStrategyLabHtml();
-    };
-    window.wbUpdateCalc = function (k, v) {
-        ffCalcState[k] = v;
-        renderStrategyLabHtml();
-    };
-    window.wbSavePrefs = async function () {
-        try {
-            await fetch('/api/warboard/prefs', {
-                method: 'POST',
-                headers: getAuthHeaders(),
-                body: JSON.stringify({
-                    playerKey: window.wbState.iamId || window.myName || 'default',
-                    prefs: { weights: getWeights(), iamId: window.wbState.iamId, density: window.wbState.density }
-                })
-            });
-            window.showToast?.('Warboard preferences synced to server!', 'green');
-        } catch (_) {}
-    };
-
-    // ─── Right Rail: Orders Board + Copy War Brief ───────────────────────────
+    // ─── Right Rail Orders Board (Overview/Targets/Trajectory tabs) ──────────
     let cachedOrders = [];
     window.wbOnOrdersUpdate = function (data) {
         if (data?.orders) {
@@ -561,8 +1328,13 @@
         const mu = deep.matchup || {};
         const carries = (deep.enemyFaction?.topWarCarries || []).slice(0, 3);
         const enemies = window.currentEnemyData || [];
-        const { waves } = detectHospitalWaves(enemies);
-        const okayTop = enemies.filter(e => e.state === 'Okay').map(e => ({ e, hs: window.wbComputeHitScore(e) })).sort((a, b) => b.hs.score - a.hs.score).slice(0, 3);
+        const viewer = resolveStrategyViewer(window.currentFriendlyData || []);
+        const myStats = getViewerBattleStats(viewer);
+        const okayTop = enemies
+            .filter(e => e.state === 'Okay' && window.wbClassifyWinnability(e.estStats, myStats).soloWinnable)
+            .map(e => ({ e, hs: window.wbComputeHitScore(e, myStats) }))
+            .sort((a, b) => b.hs.score - a.hs.score)
+            .slice(0, 3);
 
         const ordersHtml = `
             <div class="wb-card accent-caution" data-card-id="rail-orders">
@@ -571,36 +1343,31 @@
                         <span class="wb-card-icon">📋</span>
                         <div class="wb-card-title-wrap">
                             <div class="wb-card-title">Live Auto Command Sitrep</div>
-                            <div class="wb-card-sub">100% automated from live warboard &amp; deep intel</div>
+                            <div class="wb-card-sub">100% automated for ${esc(viewer.member?.name || 'You')} (${fmtCompact(myStats)})</div>
                         </div>
                     </div>
-                    <button type="button" class="wb-btn primary" onclick="window.wbCopyWarBrief()" title="Copy Discord War Sitrep">📋 War Brief</button>
+                    <button type="button" class="wb-btn primary wb-nowrap" onclick="window.wbCopyWarBrief()" title="Copy Discord War Sitrep">📋 War Brief</button>
                 </div>
                 <div class="wb-card-body" style="display:flex;flex-direction:column;gap:8px;font-size:0.75rem;">
                     ${mu.winProbPct ? `
                         <div class="wb-order-item pinned" style="display:flex;justify-content:space-between;align-items:center;">
                             <span>📊 Matchup Outlook vs <strong>${esc(deep.enemyFaction?.name || wi.upcomingWar?.enemyFaction?.name || 'Opponent')}</strong></span>
-                            <strong class="wb-tnum" style="color:${mu.winProbPct >= 50 ? 'var(--wb-good)' : 'var(--wb-enemy)'};">${mu.winProbPct}% Win Prob</strong>
+                            <strong class="wb-tnum wb-nowrap" style="color:${mu.winProbPct >= 50 ? 'var(--wb-good)' : 'var(--wb-enemy)'};">${mu.winProbPct}% Win Prob</strong>
                         </div>
                     ` : ''}
                     ${carries.length > 0 ? `
                         <div class="wb-order-item">
-                            <div style="font-size:0.68rem;color:var(--text-tertiary);font-weight:800;margin-bottom:4px;">👑 TOP ENEMY CARRIES TO SUPPRESS</div>
-                            ${carries.map(c => `<div style="display:flex;justify-content:space-between;"><span>${esc(c.name)}</span><span class="wb-tnum" style="color:var(--wb-enemy);">${c.avgScorePerWar} avg/war</span></div>`).join('')}
-                        </div>
-                    ` : ''}
-                    ${waves.length > 0 ? `
-                        <div class="wb-order-item" style="border-left:3px solid var(--wb-caution);">
-                            🌊 <strong>${waves.length} Hosp Exit Wave(s)</strong> next 30m (Peak: ${waves[0].count} targets)
+                            <div style="font-size:0.68rem;color:var(--text-tertiary);font-weight:800;margin-bottom:4px;">👑 TOP ENEMY CARRIES</div>
+                            ${carries.map(c => `<div style="display:flex;justify-content:space-between;"><span>${esc(c.name)}</span><span class="wb-tnum wb-nowrap" style="color:var(--wb-enemy);">${c.avgScorePerWar} avg/war</span></div>`).join('')}
                         </div>
                     ` : ''}
                     <div class="wb-order-item">
-                        <div style="font-size:0.68rem;color:var(--text-tertiary);font-weight:800;margin-bottom:4px;">🎯 TOP OPEN STRIKES RIGHT NOW</div>
+                        <div style="font-size:0.68rem;color:var(--text-tertiary);font-weight:800;margin-bottom:4px;">🎯 TOP WINNABLE STRIKES (${esc(viewer.member?.name || 'YOU')})</div>
                         ${okayTop.length === 0
-                            ? '<div style="color:var(--text-tertiary);">No enemy targets Okay in Torn right now.</div>'
+                            ? '<div style="color:var(--text-tertiary);">No solo-winnable enemy targets Okay right now.</div>'
                             : okayTop.map(x => `<div style="display:flex;justify-content:space-between;padding:2px 0;">
-                                <button type="button" class="wb-enemy-link" onclick="inspectTarget('${x.e.id}', '${esc(x.e.name).replace(/'/g, "\\'")}')">${esc(x.e.name)}</button>
-                                <span class="wb-tnum" style="color:var(--wb-good);">Score ${x.hs.score}${x.hs.ff ? ` • FF ${x.hs.ff}x` : ''}</span>
+                                <button type="button" class="wb-enemy-link" onclick="inspectTarget('${escAttr(x.e.id)}', '${escJs(x.e.name)}')">${esc(x.e.name)}</button>
+                                <span class="wb-tnum wb-nowrap" style="color:var(--wb-good);">Score ${x.hs.score}${x.hs.ff ? ` • FF ${x.hs.ff}x` : ''}</span>
                             </div>`).join('')
                         }
                     </div>
@@ -611,22 +1378,192 @@
         else el.innerHTML = ordersHtml;
     }
 
+    // ─── Exported Controls & Hooks ────────────────────────────────────────────
+    window.wbRenderStrategyLab = renderStrategyLabHtml;
+    window.wbResizeStrategyCharts = function () {
+        if (presenceChartInst) { try { presenceChartInst.resize(); } catch (_) {} }
+    };
+    window.wbSetViewAs = function (val) {
+        if (window.wbState) window.wbState.viewAsOverrideId = String(val || '');
+        renderStrategyLabHtml();
+        renderOrdersRail();
+        if (typeof window.renderEnemyTable === 'function') window.renderEnemyTable();
+    };
+    window.wbSetWinnabilityCap = function (val) {
+        const num = Number(val) || 1.25;
+        if (window.wbState) window.wbState.winnabilityCap = num;
+        localStorage.setItem('wb_winnability_cap', String(num));
+        renderStrategyLabHtml();
+        if (typeof window.renderEnemyTable === 'function') window.renderEnemyTable();
+    };
+    window.wbSetStratSim = function (field, val) {
+        if (field === 'mode') {
+            simStrategyMode = val;
+            localStorage.setItem('wb_strat_mode', val);
+        } else if (field === 'horizon') {
+            simHorizonHrs = Number(val) || 8;
+            localStorage.setItem('wb_strat_horizon', String(simHorizonHrs));
+        } else if (field === 'avg') {
+            simAvgRespectPerHit = val === 'auto' ? null : Number(val);
+        }
+        renderStrategyLabHtml();
+    };
+    window.wbToggleTier = function (idx) {
+        expandedTierIdx = expandedTierIdx === idx ? null : idx;
+        renderStrategyLabHtml();
+    };
+    window.wbSetWaveTab = function (tab) {
+        activeWaveTab = tab;
+        renderStrategyLabHtml();
+    };
+    window.wbToggleAlertsPopover = function () {
+        alertsPopoverOpen = !alertsPopoverOpen;
+        renderStrategyLabHtml();
+    };
+    window.wbToggleAlertPref = function (k, val) {
+        const p = getAlertPrefs();
+        p[k] = !!val;
+        localStorage.setItem(ALERTS_PREF_KEY, JSON.stringify(p));
+        renderStrategyLabHtml();
+    };
+    window.wbEvaluateSmartAlerts = function () {
+        const prefs = getAlertPrefs();
+        const wi = window.currentWarboardData?.warInfo || {};
+        const cTimeout = Number(wi.myFaction?.chainTimeout || 0);
+        const cHits = Number(wi.myFaction?.chain || 0);
+        const nowMs = Date.now();
+        if (prefs.chainLow && cHits >= 10 && cTimeout > 0 && cTimeout <= 75) {
+            const key = `chain_${Math.floor(cHits / 10)}`;
+            if (nowMs - (window.wbState?.lastAlertSentTs?.[key] || 0) >= 90000) {
+                window.wbState.lastAlertSentTs[key] = nowMs;
+                if (prefs.vibrate && navigator.vibrate) { try { navigator.vibrate([120, 60, 120]); } catch (_) {} }
+            }
+        }
+    };
+
+    window.wbCopyDefenseWarning = function () {
+        const friendlies = window.currentFriendlyData || [];
+        const model = computeWarCommandModel(window.currentWarboardData || {}, window.wbState?.roomData || {}, friendlies);
+        const v = computeVulnerabilityAudit(friendlies, model.isLive);
+        const parts = [];
+        if (v.revivesOn.length) parts.push(`🚫 **Turn Revives OFF:** ${v.revivesOn.map(m => m.name).join(', ')}`);
+        if (v.sittingDucks.length) parts.push(`🏥 **Okay & Offline/Idle (Hosp/Med safely):** ${v.sittingDucks.map(m => m.name).join(', ')}`);
+        if (v.flying.length) parts.push(`✈️ **Traveling / Watch Landing Ambush:** ${v.flying.map(m => m.name).join(', ')}`);
+        if (!model.isLive && v.lowEnergy.length) parts.push(`⚡ **Low Energy Stack:** ${v.lowEnergy.map(m => `${m.name} (${m.energyCurrent}E)`).join(', ')}`);
+        if (parts.length === 0) {
+            window.showToast?.('Zero defensive vulnerabilities to warn about!', 'green');
+            return;
+        }
+        navigator.clipboard?.writeText(`**🛡️ SPIDER-VERSE DEFENSE AUDIT**\n${parts.join('\n')}`);
+        window.showToast?.('Copied defensive warning for Discord!', 'green');
+    };
+
+    window.wbCopyCarryCallout = function () {
+        const carries = computeCarrySuppressors(window.currentEnemyData || [], window.currentFriendlyData || [], window.wbDeepMatchup || {}, Number(window.wbState?.winnabilityCap || 1.25));
+        const lines = carries.map(c => {
+            const sup = c.bestSolo
+                ? `Assign ${c.bestSolo.f.name} (FF ${c.bestSolo.gate.ff}x)`
+                : (c.groupHitters.length ? `Group Assist: ${c.groupHitters.map(h => h.name).join(' + ')}` : 'Monitor');
+            return `• **${c.enemy.name}** [${c.enemy.id}] (${c.enemy.state}, ${fmtCompact(c.enemy.estStats)}) — ${sup}`;
+        });
+        navigator.clipboard?.writeText(`**👑 ENEMY CARRY SUPPRESSION ORDERS**\n${lines.join('\n')}`);
+        window.showToast?.('Copied Carry Callout to clipboard!', 'green');
+    };
+
+    window.wbAssignCarrySuppressor = async function (enemyId) {
+        if (typeof window.claimTarget === 'function') await window.claimTarget(enemyId);
+        const carry = (window.currentEnemyData || []).find(e => String(e.id) === String(enemyId));
+        if (carry) window.showToast?.(`Assigned & claimed suppressor target ${carry.name}`, 'green');
+    };
+
+    window.wbCopyAssignments = function () {
+        if (!waveCopyText) return window.showToast?.('No winnable assignments generated to copy', 'amber');
+        navigator.clipboard?.writeText(`**🎯 WINNABLE WAVE ASSIGNMENTS**\n${waveCopyText}`);
+        window.showToast?.('Copied Discord assignment pings!', 'green');
+    };
+
+    window.wbClaimAllAssigned = async function () {
+        const targets = [...new Set((waveAssignCache || []).filter(p => !p.target.claimedBy).map(p => p.target.id))].slice(0, 8);
+        if (targets.length === 0) return window.showToast?.('All assigned targets already claimed.', 'blue');
+        for (const id of targets) {
+            if (typeof window.claimTarget === 'function') await window.claimTarget(id);
+        }
+        window.showToast?.(`Claimed ${plural(targets.length, 'assigned target')}!`, 'green');
+    };
+
+    window.wbCopyAssistSquad = function (enemyId, enemyName) {
+        const heavy = [...(window.currentFriendlyData || [])].filter(f => typeof f.estStats === 'number').sort((a, b) => b.estStats - a.estStats).slice(0, 3);
+        const msg = `🤝 **GROUP ASSIST NEEDED:** ${enemyName} [${enemyId}] — Squad: ${heavy.map(h => h.name).join(', ')}`;
+        navigator.clipboard?.writeText(msg);
+        window.showToast?.(`Copied Group Assist ping for ${enemyName}`, 'green');
+    };
+
+    window.wbOpenStratModal = function (kind) {
+        modalKind = kind;
+        modalTextDraft = kind === 'brief'
+            ? buildEditableWarBriefText()
+            : `**📣 COMMAND ORDERS**\n• Keep revives OFF at all times during war.\n• Coordinate hosp pops in Strategy Lab waves.\n• Hit targets within your 1.25x winnability bracket.`;
+        renderStrategyLabHtml();
+    };
+    window.wbCloseStratModal = function () {
+        modalKind = null;
+        renderStrategyLabHtml();
+    };
+    window.wbSetModalDraft = function (txt) { modalTextDraft = txt; };
+    window.wbCopyModalDraft = function () {
+        navigator.clipboard?.writeText(modalTextDraft || '');
+        window.showToast?.('Copied to clipboard!', 'green');
+    };
+    window.wbSendModalDraftToDiscord = async function () {
+        const txt = String(modalTextDraft || '').trim();
+        if (!txt) return;
+        const wi = window.currentWarboardData?.warInfo || {};
+        const us = wi.myFaction || {};
+        const them = wi.enemyFaction || {};
+        try {
+            if (modalKind === 'broadcast') {
+                await fetch('/api/warboard/orders', {
+                    method: 'POST',
+                    headers: getAuthHeaders(),
+                    body: JSON.stringify({ text: txt.split('\n')[0].slice(0, 140), pinned: true, author: resolveStrategyViewer().member?.name || 'Leader' })
+                }).catch(() => {});
+            }
+            const res = await fetch('/api/warboard/discord-alert', {
+                method: 'POST',
+                headers: getAuthHeaders(),
+                body: JSON.stringify({
+                    ruleKey: modalKind === 'brief' ? 'manual_sitrep' : 'command_orders',
+                    force: true,
+                    title: `${modalKind === 'brief' ? 'War Command Brief' : 'Command Orders'}: ${us.name || 'Spider-Verse'} vs ${them.name || 'Opponent'}`,
+                    message: txt
+                })
+            });
+            const json = await res.json();
+            if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+            window.showToast?.('Dispatched to Discord war channel!', 'green');
+            modalKind = null;
+            renderStrategyLabHtml();
+        } catch (err) {
+            window.showToast?.(`Discord relay skipped: ${err.message}`, 'amber');
+        }
+    };
+
+    window.wbCopyWarBrief = function () {
+        const txt = buildEditableWarBriefText();
+        navigator.clipboard?.writeText(txt);
+        window.showToast?.('Copied full Discord War Brief!', 'green');
+    };
     window.wbRenderOrdersRail = renderOrdersRail;
     window.wbPostOrder = async function () {
         const inp = document.getElementById('wb-new-order-input');
         const text = inp?.value?.trim();
         if (!text) return;
         inp.value = '';
-        if (window.wbIsSimActive || window.isWarSimulationActive) {
-            cachedOrders.unshift({ id: `ord_${Date.now()}`, text, pinned: true, author: window.myName || 'Commander' });
-            renderOrdersRail();
-            return;
-        }
         try {
             const res = await fetch('/api/warboard/orders', {
                 method: 'POST',
                 headers: getAuthHeaders(),
-                body: JSON.stringify({ text, pinned: true, author: window.myName || 'Leader' })
+                body: JSON.stringify({ text, pinned: true, author: resolveStrategyViewer().member?.name || 'Leader' })
             });
             const json = await res.json();
             if (json.orders) { cachedOrders = json.orders; renderOrdersRail(); }
@@ -635,135 +1572,17 @@
         }
     };
     window.wbDeleteOrder = async function (orderId) {
-        if (window.wbIsSimActive || window.isWarSimulationActive) {
-            cachedOrders = cachedOrders.filter(o => o.id !== orderId);
-            renderOrdersRail();
-            return;
-        }
         try {
             const res = await fetch(`/api/warboard/orders/${encodeURIComponent(orderId)}`, { method: 'DELETE', headers: getAuthHeaders() });
             const json = await res.json();
             if (json.orders) { cachedOrders = json.orders; renderOrdersRail(); }
         } catch (_) {}
     };
-    window.wbCopyWarBrief = function () {
-        const p = window.currentWarboardData || {};
-        const wi = p.warInfo || {};
-        const us = wi.myFaction || {};
-        const them = wi.enemyFaction || {};
-        const lead = Number(us.score || 0) - Number(them.score || 0);
-        const top3 = (window.currentEnemyData || [])
-            .filter(e => e.state === 'Okay')
-            .map(e => ({ e, hs: window.wbComputeHitScore(e) }))
-            .sort((a, b) => b.hs.score - a.hs.score)
-            .slice(0, 3)
-            .map(x => `• ${x.e.name} [${x.e.id}] (${x.hs.score}/100, FF ${x.hs.ff || '?'}x)`)
-            .join('\n') || '• None currently Okay';
-        const orders = (cachedOrders.length > 0 ? cachedOrders : (window.wbState.roomData?.orders || [])).filter(o => o.pinned).slice(0, 3).map(o => `• ${o.text}`).join('\n') || '• Hold chains & med out safely';
-        const etv = document.getElementById('strip-etv')?.textContent || '—';
-        const brief = `**⚔️ FACTIONOS WAR SITREP — ${us.name || 'Spider-Verse'} vs ${them.name || 'Opponent'}**\nScore: **${Number(us.score || 0).toLocaleString()}** - **${Number(them.score || 0).toLocaleString()}** (Lead: **${lead >= 0 ? '+' : ''}${lead.toLocaleString()}** | ETV: ${etv})\nChain: **#${us.chain || 0}** | Enemy Chain: **#${them.chain || 0}**\n\n**📌 Pinned Orders:**\n${orders}\n\n**🎯 Top Strike-Now:**\n${top3}`;
-        navigator.clipboard?.writeText(brief);
-        window.showToast?.('Copied full Discord War Brief!', 'green');
-    };
-
-    // ─── Right Rail: Smart Alerts Engine + History ───────────────────────────
-    function getAlertPrefs() {
-        try {
-            return { chainLow: true, bonusNear: true, hospSoon: true, retalOpen: true, vibrate: false, ...(JSON.parse(localStorage.getItem(ALERTS_PREF_KEY) || '{}')) };
-        } catch (_) {
-            return { chainLow: true, bonusNear: true, hospSoon: true, retalOpen: true, vibrate: false };
-        }
-    }
-
-    function pushAlertHistory(type, msg, ruleKey) {
-        const nowMs = Date.now();
-        if (nowMs - (window.wbState.lastAlertSentTs[ruleKey] || 0) < 90000) return;
-        window.wbState.lastAlertSentTs[ruleKey] = nowMs;
-        window.wbState.alertHistory.unshift({ ts: Math.floor(nowMs / 1000), type, msg, ruleKey });
-        if (window.wbState.alertHistory.length > 25) window.wbState.alertHistory.length = 25;
-        try { localStorage.setItem('wb_alert_history', JSON.stringify(window.wbState.alertHistory)); } catch (_) {}
-        const prefs = getAlertPrefs();
-        if (prefs.vibrate && navigator.vibrate) {
-            try { navigator.vibrate([120, 60, 120]); } catch (_) {}
-        }
-        renderAlertsRail();
-    }
-
-    window.wbEvaluateSmartAlerts = function () {
-        const prefs = getAlertPrefs();
-        const p = window.currentWarboardData || {};
-        const wi = p.warInfo || {};
-        const cTimeout = Number(wi.myFaction?.chainTimeout || 0);
-        const cHits = Number(wi.myFaction?.chain || 0);
-        if (prefs.chainLow && cHits >= 10 && cTimeout > 0 && cTimeout <= 75) {
-            pushAlertHistory('danger', `Chain timer critical (${cTimeout}s left at #${cHits})!`, `chain_${Math.floor(cHits / 10)}`);
-        }
-        const nextGoal = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000].find(m => m > cHits);
-        if (prefs.bonusNear && nextGoal && cHits > 0 && (nextGoal - cHits) <= 8) {
-            pushAlertHistory('caution', `Approaching #${nextGoal} bonus (${nextGoal - cHits} hits away)!`, `bonus_${nextGoal}`);
-        }
-        renderAlertsRail();
-    };
-
-    function renderAlertsRail() {
-        const el = document.getElementById('wb-right-rail-alerts');
-        if (!el) return;
-        const prefs = getAlertPrefs();
-        const hist = window.wbState.alertHistory || [];
-        const alertsHtml = `
-            <div class="wb-card accent-friendly" data-card-id="rail-alerts">
-                <div class="wb-card-header">
-                    <div class="wb-card-head-left">
-                        <span class="wb-card-icon">🔔</span>
-                        <div class="wb-card-title-wrap">
-                            <div class="wb-card-title">Smart Alerts (${hist.length})</div>
-                            <div class="wb-card-sub">Audio, vibration &amp; optional Discord sitrep relay</div>
-                        </div>
-                    </div>
-                    <button type="button" class="wb-btn" onclick="if(typeof playBeepSound==='function')playBeepSound(920,0.18);window.showToast?.('Audio alert chime tested','blue');">🔊 Test</button>
-                </div>
-                <div class="wb-card-body">
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:0.72rem;margin-bottom:10px;">
-                        ${[
-                            ['chainLow', 'Chain <75s'],
-                            ['bonusNear', 'Bonus <8 hits'],
-                            ['hospSoon', 'Hosp Pop <30s'],
-                            ['vibrate', 'Mobile Vibrate']
-                        ].map(([k, lbl]) => `
-                            <label style="display:flex;align-items:center;gap:5px;cursor:pointer;">
-                                <input type="checkbox" ${prefs[k] ? 'checked' : ''} onchange="window.wbToggleAlertPref('${k}', this.checked)"> ${lbl}
-                            </label>
-                        `).join('')}
-                    </div>
-                    <button type="button" class="wb-btn caution" style="width:100%;margin-bottom:10px;" onclick="window.wbRelayDiscordSitrep()">📣 Send War Alert to Discord</button>
-                    <div class="scrollable" style="max-height:170px;display:flex;flex-direction:column;gap:5px;">
-                        ${hist.length === 0
-                            ? '<div class="wb-empty-state">No alerts triggered in current session.</div>'
-                            : hist.slice(0, 10).map(a => `
-                                <div class="wb-order-item" style="font-size:0.71rem;border-left:3px solid ${a.type === 'danger' ? 'var(--wb-enemy)' : 'var(--wb-caution)'};">
-                                    <div>${esc(a.msg)}</div>
-                                </div>
-                            `).join('')
-                        }
-                    </div>
-                </div>
-            </div>
-        `;
-        if (typeof window.wbSetHtmlSmooth === 'function') window.wbSetHtmlSmooth(el, alertsHtml);
-        else el.innerHTML = alertsHtml;
-    }
-
-    window.wbToggleAlertPref = function (k, val) {
-        const p = getAlertPrefs();
-        p[k] = !!val;
-        localStorage.setItem(ALERTS_PREF_KEY, JSON.stringify(p));
-        renderAlertsRail();
-    };
     window.wbRelayDiscordSitrep = async function () {
+        const txt = buildEditableWarBriefText();
         const wi = window.currentWarboardData?.warInfo || {};
         const us = wi.myFaction || {};
         const them = wi.enemyFaction || {};
-        const lead = Number(us.score || 0) - Number(them.score || 0);
         try {
             const res = await fetch('/api/warboard/discord-alert', {
                 method: 'POST',
@@ -772,7 +1591,7 @@
                     ruleKey: 'manual_sitrep',
                     force: true,
                     title: `Warboard Sitrep: ${us.name || 'Spider-Verse'} vs ${them.name || 'Opponent'}`,
-                    message: `Score: **${Number(us.score || 0).toLocaleString()}** - **${Number(them.score || 0).toLocaleString()}** (Lead: **${lead >= 0 ? '+' : ''}${lead.toLocaleString()}**)\nFriendly Chain: **#${us.chain || 0}** | Enemy Chain: **#${them.chain || 0}**`
+                    message: txt
                 })
             });
             const json = await res.json();
@@ -785,7 +1604,6 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         renderOrdersRail();
-        renderAlertsRail();
         if (typeof window.renderEnemyTable === 'function') window.renderEnemyTable();
     });
 })();

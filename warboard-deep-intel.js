@@ -799,7 +799,19 @@ function computeMatchupAndForecast({ ourSide, enemySide, ourFacDeep, enemyFacDee
     const pWealth = ratioScore((ourSide.medianNetworth || 5e8) + 1e8, (enemySide.medianNetworth || 5e8) + 1e8);
 
     const rawWinProb = (pStats * 0.30) + (pWarPace * 0.25) + (pMatchup * 0.16) + (pParticipation * 0.12) + (pGrind * 0.10) + (pWealth * 0.07);
-    const winProbPct = Math.min(94, Math.max(6, Math.round(rawWinProb)));
+    let adjustedWinProb = rawWinProb;
+    if (warContext.mode === 'ACTIVE_WAR') {
+        const baseT = Number(warContext.target || 4700);
+        const startT = Number(warContext.start || Math.floor(Date.now() / 1000));
+        const elapH = Math.max(0, (Math.floor(Date.now() / 1000) - startT) / 3600);
+        const decH = elapH > 24 ? Math.floor(elapH - 24) : 0;
+        const decayedT = Math.max(Math.round(baseT * 0.01), Math.round(baseT * Math.max(0.01, 1 - decH * 0.01)));
+        const liveLead = Number(warContext.ourScore || 0) - Number(warContext.theirScore || 0);
+        const leadRatio = liveLead / Math.max(250, decayedT);
+        const liveShift = Math.max(-42, Math.min(42, leadRatio * 55));
+        adjustedWinProb = rawWinProb + liveShift;
+    }
+    const winProbPct = Math.min(95, Math.max(5, Math.round(adjustedWinProb)));
 
     // Estimate realistic hourly scoring velocities for this specific war
     const baseOurPtsHr = Math.max(95, Math.round(

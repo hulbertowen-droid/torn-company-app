@@ -297,14 +297,40 @@ async function fetchEnemyRankedWarsCached(enemyId, apiKey) {
 
 // ─── Payload Enrichment (Non-Destructive) ────────────────────────────────────
 function enrichPayload(facId, payload) {
-    if (!payload || !Array.isArray(payload.enemy)) return payload;
+    if (!payload) return payload;
     const bucket = ensureFactionBucket(facId);
     const enemyId = payload.detectedEnemyId || payload.warInfo?.enemyFaction?.id || '';
-    const v2Map = getCachedEnemyV2Members(enemyId);
+    const v2EnemyMap = getCachedEnemyV2Members(enemyId);
+    const v2FriendlyMap = getCachedEnemyV2Members(facId);
 
+    if (Array.isArray(payload.friendly)) {
+        for (const f of payload.friendly) {
+            const fid = String(f.id || '');
+            const v2 = v2FriendlyMap[fid];
+            const dp = deepIntel.getCachedPlayerDeep(fid);
+            if (v2) {
+                f.revivable = v2.isRevivable;
+                f.reviveSetting = v2.reviveSetting;
+                f.hasEarlyDischarge = v2.hasEarlyDischarge;
+                f.isInOc = v2.isInOc;
+                f.isOnWall = v2.isOnWall;
+            } else if (dp && dp.revivable !== undefined) {
+                f.revivable = !!dp.revivable;
+            } else if (f.revivable === undefined) {
+                f.revivable = null;
+            }
+            if (dp) {
+                if (f.xanPerDay === undefined) f.xanPerDay = dp.xanPerDay;
+                if (f.refills === undefined) f.refills = dp.refills;
+                if (f.lifeMax === undefined) f.lifeMax = dp.lifeMax;
+            }
+        }
+    }
+
+    if (!Array.isArray(payload.enemy)) return payload;
     for (const e of payload.enemy) {
         const eid = String(e.id || '');
-        const v2 = v2Map[eid];
+        const v2 = v2EnemyMap[eid];
         if (v2) {
             e.revivable = v2.isRevivable;
             e.reviveSetting = v2.reviveSetting;
@@ -680,6 +706,7 @@ function computeMomentumAndForecast(bucket, warEntry, payload, nowSec) {
     };
 
     const m15 = calcRateFromWindow(15);
+    const m30 = calcRateFromWindow(30);
     const m60 = calcRateFromWindow(60);
     const m360 = calcRateFromWindow(360);
 
@@ -721,7 +748,7 @@ function computeMomentumAndForecast(bucket, warEntry, payload, nowSec) {
     };
 
     return {
-        windows: { m15, m60, m360 },
+        windows: { m15, m30, m60, m360 },
         currentTarget,
         decayRatePerHr: decayRate,
         decayActive: startTs > 0 && (nowSec - startTs) >= 24 * 3600,
