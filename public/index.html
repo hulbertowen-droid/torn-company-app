@@ -466,6 +466,32 @@
     .table-dense-row > div {
         min-width: 0;
     }
+    .wb-th-sort {
+        cursor: pointer;
+        user-select: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        transition: color 0.15s ease;
+    }
+    .wb-th-sort.right {
+        justify-content: flex-end;
+        width: 100%;
+    }
+    .wb-th-sort:hover {
+        color: var(--text-primary);
+    }
+    .wb-th-sort.active {
+        color: var(--war-blue);
+    }
+    .wb-th-sort .wb-sort-arrow {
+        font-size: 0.62rem;
+        opacity: 0.45;
+    }
+    .wb-th-sort.active .wb-sort-arrow {
+        opacity: 1;
+        color: var(--war-blue);
+    }
     .table-dense-row:hover { background: var(--bg-hover); }
     .table-dense-row.hosp-imminent {
         background: rgba(239, 68, 68, 0.08);
@@ -624,6 +650,11 @@
         .tactical-grid { grid-template-columns: 1fr; }
         .dual-chain-grid { grid-template-columns: 1fr; }
         .table-dense-header { display: none; }
+        #our-side-roster .table-dense-header {
+            display: grid;
+            font-size: 0.6rem;
+            padding: 6px 8px;
+        }
         .table-dense-row {
             grid-template-columns: 1fr;
             gap: 6px;
@@ -1317,12 +1348,12 @@
                                     <button id="fflt-m-exposed" class="btn-filter" onclick="setFriendlyFilter('exposed')">⚠️ EXPOSED</button>
                                 </div>
                             </div>
-                            <div class="table-dense-header wb-sticky-th" style="grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.8fr) minmax(0, 0.7fr) minmax(0, 0.85fr) minmax(0, 0.8fr);">
-                                <div>Member</div>
-                                <div>Hits Made</div>
-                                <div style="text-align:right;">Hits Taken</div>
-                                <div style="text-align:right;">Net Respect</div>
-                                <div style="text-align:right;">War Flying</div>
+                            <div class="table-dense-header wb-sticky-th" id="friendly-table-header" style="grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.8fr) minmax(0, 0.7fr) minmax(0, 0.85fr) minmax(0, 0.8fr);">
+                                <div id="fth-member" class="wb-th-sort" role="button" tabindex="0" onclick="toggleFriendlySort('member')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFriendlySort('member');}"><span>Member</span><span class="wb-sort-arrow">⇅</span></div>
+                                <div id="fth-hits" class="wb-th-sort active" role="button" tabindex="0" onclick="toggleFriendlySort('hits')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFriendlySort('hits');}"><span>Hits Made</span><span class="wb-sort-arrow">▼</span></div>
+                                <div id="fth-taken" class="wb-th-sort right" role="button" tabindex="0" onclick="toggleFriendlySort('taken')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFriendlySort('taken');}"><span>Hits Taken</span><span class="wb-sort-arrow">⇅</span></div>
+                                <div id="fth-net" class="wb-th-sort right" role="button" tabindex="0" onclick="toggleFriendlySort('net')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFriendlySort('net');}"><span>Net Respect</span><span class="wb-sort-arrow">⇅</span></div>
+                                <div id="fth-flying" class="wb-th-sort right" role="button" tabindex="0" onclick="toggleFriendlySort('flying')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFriendlySort('flying');}"><span>War Flying</span><span class="wb-sort-arrow">⇅</span></div>
                             </div>
                             <div class="wb-card-body flush scrollable" style="max-height:560px;">
                                 <div id="friendly-list"><div class="empty-state">Connecting to Torn API...</div></div>
@@ -1557,6 +1588,8 @@ let activeFriendlyFilter = 'all';
 let activeFeedFilter = 'all';
 let enemySearchTerm = '';
 let friendlySearchTerm = '';
+let friendlySortField = localStorage.getItem('wb_friendly_sort_field') || 'hits';
+let friendlySortDir = localStorage.getItem('wb_friendly_sort_dir') || 'desc';
 let enemySortCriteria = 'hit_score';
 let isWarSimulationActive = false;
 let audioAlertsEnabled = localStorage.getItem('warboard_audio_alerts') !== 'false';
@@ -2799,9 +2832,39 @@ function setFriendlyFilter(filter) {
     renderFriendlyTable();
 }
 
+function updateFriendlySortHeaders() {
+    const fields = ['member', 'hits', 'taken', 'net', 'flying'];
+    fields.forEach(f => {
+        const el = document.getElementById('fth-' + f);
+        if (!el) return;
+        const isActive = (f === friendlySortField);
+        el.classList.toggle('active', isActive);
+        const arrow = el.querySelector('.wb-sort-arrow');
+        if (arrow) {
+            arrow.textContent = isActive ? (friendlySortDir === 'asc' ? '▲' : '▼') : '⇅';
+        }
+    });
+}
+
+function toggleFriendlySort(field) {
+    if (friendlySortField === field) {
+        friendlySortDir = (friendlySortDir === 'desc') ? 'asc' : 'desc';
+    } else {
+        friendlySortField = field;
+        friendlySortDir = (field === 'member') ? 'asc' : 'desc';
+    }
+    try {
+        localStorage.setItem('wb_friendly_sort_field', friendlySortField);
+        localStorage.setItem('wb_friendly_sort_dir', friendlySortDir);
+    } catch (_) {}
+    updateFriendlySortHeaders();
+    renderFriendlyTable();
+}
+
 function renderFriendlyTable() {
     const container = document.getElementById('friendly-list');
     if (!container) return;
+    updateFriendlySortHeaders();
     const now = Math.floor(Date.now() / 1000);
 
     let list = [...currentFriendlyData];
@@ -2820,6 +2883,29 @@ function renderFriendlyTable() {
             return !isSafe && (p.onlineStatus === 'Online' || p.onlineStatus === 'Offline');
         }
         return true;
+    });
+
+    const getTaken = (p) => Number(p.hitsTaken ?? ((p.warHitsTaken || 0) + (p.outsideHitsTaken || 0)));
+    const getNet = (p) => (typeof p.netWarRespect === 'number')
+        ? p.netWarRespect
+        : (Number(p.warRespectEarned ?? p.score ?? 0) - Number(p.warRespectLeaked || 0));
+    const dirMult = (friendlySortDir === 'asc') ? 1 : -1;
+
+    list.sort((a, b) => {
+        let cmp = 0;
+        if (friendlySortField === 'member') {
+            cmp = (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+        } else if (friendlySortField === 'taken') {
+            cmp = (getTaken(a) - getTaken(b)) || (Number(a.warRespectLeaked || 0) - Number(b.warRespectLeaked || 0));
+        } else if (friendlySortField === 'net') {
+            cmp = (getNet(a) - getNet(b)) || ((a.warAttacks ?? a.attacks ?? 0) - (b.warAttacks ?? b.attacks ?? 0));
+        } else if (friendlySortField === 'flying') {
+            cmp = (Number(a.warFlightSec || 0) - Number(b.warFlightSec || 0)) || (Number(a.warFlightTrips || 0) - Number(b.warFlightTrips || 0));
+        } else {
+            cmp = ((a.warAttacks ?? a.attacks ?? 0) - (b.warAttacks ?? b.attacks ?? 0)) || (Number(a.warRespectEarned ?? a.score ?? 0) - Number(b.warRespectEarned ?? b.score ?? 0));
+        }
+        if (cmp !== 0) return cmp * dirMult;
+        return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
     });
 
     document.getElementById('friendly-count').textContent = list.length === currentFriendlyData.length
