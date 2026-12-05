@@ -107,7 +107,14 @@
                 defends: i % 5,
                 defendsWon: i % 4,
                 hitsTaken: i % 9,
+                warHitsTaken: i % 9,
+                outsideHitsTaken: 0,
                 score: Math.round(Math.max(0, (28 - (i % 26)) * 4.6)),
+                warRespectEarned: Math.round(Math.max(0, (28 - (i % 26)) * 4.6) * 100) / 100,
+                warRespectLeaked: Math.round(((i % 9) * 3.85) * 100) / 100,
+                netWarRespect: Math.round(((Math.max(0, (28 - (i % 26)) * 4.6)) - ((i % 9) * 3.85)) * 100) / 100,
+                warFlightSec: (i % 4 === 0) ? (1200 + i * 240) : 0,
+                warFlightTrips: (i % 4 === 0) ? (1 + (i % 3)) : 0,
                 networth: Math.round(2e8 + (i * 1.4e8)),
                 hasPI: i <= 86,
                 property: i <= 86 ? 'Private Island' : 'Castle',
@@ -402,17 +409,19 @@
         const root = document.getElementById('wb-trajectory-root');
         if (!root) return;
 
-        if (!deepDataCache && !(window.wbIsSimActive || window.isWarSimulationActive)) {
-            root.innerHTML = `<div class="wb-card accent-friendly"><div class="wb-card-body"><div class="wb-empty-state">🛰️ Running deep Torn API reconnaissance across both rosters, war reports, networth, drugs &amp; perks...</div></div></div>`;
+        if (!deepDataCache && !(window.wbIsSimActive || window.isWarSimulationActive) && root.dataset.hasRendered !== '1') {
+            window.wbSetHtmlSmooth(root, `<div class="wb-card accent-friendly"><div class="wb-card-body"><div class="wb-empty-state">🛰️ Running deep Torn API reconnaissance across both rosters, war reports, networth, drugs &amp; perks...</div></div></div>`);
         }
 
         const [room, deep] = await Promise.all([
             window.wbState.roomData ? Promise.resolve(window.wbState.roomData) : fetchRoomData(),
-            fetchDeepMatchup(true)
+            fetchDeepMatchup(false)
         ]);
 
         if (!deep || !deep.ourFaction || !deep.enemyFaction) {
-            root.innerHTML = `<div class="wb-error-state"><span>⏳ Waiting for initial faction matchup warmup from server...</span><button class="wb-btn primary" onclick="window.wbRenderTrajectoryNow(true)">↻ Retry</button></div>`;
+            if (root.dataset.hasRendered !== '1') {
+                window.wbSetHtmlSmooth(root, `<div class="wb-error-state"><span>⏳ Waiting for initial faction matchup warmup from server...</span><button class="wb-btn primary" onclick="window.wbRenderTrajectoryNow(true)">↻ Retry</button></div>`);
+            }
             return;
         }
 
@@ -463,7 +472,7 @@
 
         const ledgerWars = warLedgerSide === 'us' ? (us.recentWars || []) : (them.recentWars || []);
 
-        root.innerHTML = `
+        const trajHtml = `
             <!-- 1. EXECUTIVE MATCHUP VERDICT & UPCOMING WAR OUTLOOK -->
             <div class="wb-card accent-friendly" data-card-id="traj-verdict">
                 <div class="wb-card-header">
@@ -869,16 +878,19 @@
             ` : ''}
         `;
 
-        window.wbInitCards();
+        root.dataset.hasRendered = '1';
+        const trajChanged = window.wbSetHtmlSmooth ? window.wbSetHtmlSmooth(root, trajHtml) : ((root.innerHTML = trajHtml), true);
+        if (trajChanged) {
+            window.wbInitCards();
+        }
         window.wbUpdateUpdatedStamps();
 
         // Draw Timeline / 48h Projection Chart
         if (typeof Chart !== 'undefined' && curvePts.length > 0) {
             const cEl = document.getElementById('wb-traj-timeline-canvas');
             if (cEl) {
-                if (trajChart) { try { trajChart.destroy(); } catch (_) {} }
                 const labels = curvePts.map(p => useLiveChart ? fmtTsTct(p.ts) : p.label);
-                trajChart = new Chart(cEl.getContext('2d'), {
+                trajChart = window.wbUpsertChart(trajChart, cEl, () => ({
                     type: 'line',
                     data: {
                         labels,
@@ -890,6 +902,7 @@
                         ]
                     },
                     options: {
+                        animation: false,
                         responsive: true,
                         maintainAspectRatio: false,
                         interaction: { mode: 'index', intersect: false },
@@ -899,14 +912,13 @@
                             y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8', font: { size: 10 } } }
                         }
                     }
-                });
+                }));
             }
 
             // Draw 6-Bracket Battle Stats Histogram
             const bEl = document.getElementById('wb-traj-stat-brackets-canvas');
             if (bEl) {
-                if (statBracketsChart) { try { statBracketsChart.destroy(); } catch (_) {} }
-                statBracketsChart = new Chart(bEl.getContext('2d'), {
+                statBracketsChart = window.wbUpsertChart(statBracketsChart, bEl, () => ({
                     type: 'bar',
                     data: {
                         labels: ['<5M', '5M–50M', '50M–250M', '250M–1B', '1B–5B', '5B+'],
@@ -916,6 +928,7 @@
                         ]
                     },
                     options: {
+                        animation: false,
                         responsive: true,
                         maintainAspectRatio: false,
                         plugins: { legend: { labels: { color: '#94a3b8', font: { size: 10 } } } },
@@ -924,15 +937,14 @@
                             y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#64748b', font: { size: 9 } } }
                         }
                     }
-                });
+                }));
             }
 
             // Draw Live Hourly Breakdown if present
             const hEl = document.getElementById('wb-traj-hourly-canvas');
             const hrs = room?.hourlyRespect || [];
             if (hEl && hrs.length > 0) {
-                if (hourlyChart) { try { hourlyChart.destroy(); } catch (_) {} }
-                hourlyChart = new Chart(hEl.getContext('2d'), {
+                hourlyChart = window.wbUpsertChart(hourlyChart, hEl, () => ({
                     type: 'bar',
                     data: {
                         labels: hrs.map(h => `${String(new Date(h.ts * 1000).getUTCHours()).padStart(2, '0')}:00`),
@@ -941,8 +953,8 @@
                             { label: 'Enemy Respect', data: hrs.map(h => h.theirRespect), backgroundColor: 'rgba(239,68,68,0.65)', borderRadius: 3 }
                         ]
                     },
-                    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8', font: { size: 10 } } } } }
-                });
+                    options: { animation: false, responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94a3b8', font: { size: 10 } } } } }
+                }));
             }
         }
     }

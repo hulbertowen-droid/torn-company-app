@@ -168,6 +168,37 @@
         if (btn) btn.textContent = next === 'compact' ? '☰ Compact' : '☷ Comfortable';
     };
 
+    // ─── Non-Destructive DOM & Chart Helpers ─────────────────────────────────
+    window.wbSetHtmlSmooth = function (el, html) {
+        if (!el) return false;
+        const str = String(html == null ? '' : html);
+        if (el._wbLastHtml === str) return false;
+        const prevScroll = el.scrollTop;
+        el._wbLastHtml = str;
+        el.innerHTML = str;
+        if (prevScroll > 0) el.scrollTop = prevScroll;
+        return true;
+    };
+
+    window.wbUpsertChart = function (prevChart, canvasEl, configBuilder) {
+        if (!canvasEl || typeof Chart === 'undefined') return null;
+        const cfg = typeof configBuilder === 'function' ? configBuilder() : configBuilder;
+        if (!cfg) return prevChart || null;
+        cfg.options = cfg.options || {};
+        cfg.options.animation = false;
+        if (prevChart && prevChart.canvas === canvasEl) {
+            prevChart.data.labels = cfg.data.labels;
+            prevChart.data.datasets = cfg.data.datasets;
+            prevChart.options.animation = false;
+            prevChart.update('none');
+            return prevChart;
+        }
+        if (prevChart) {
+            try { prevChart.destroy(); } catch (_) {}
+        }
+        return new Chart(canvasEl.getContext('2d'), cfg);
+    };
+
     // ─── WebSocket Real-Time Stream (/ws/warboard) ───────────────────────────
     let wsInstance = null;
     let wsReconnectTimer = null;
@@ -252,7 +283,7 @@
         if (!el) return;
         const enemies = Array.isArray(window.currentEnemyData) ? window.currentEnemyData : [];
         if (enemies.length === 0) {
-            el.innerHTML = '<div class="wb-empty-state">No enemy roster loaded yet. Connect your API key or toggle Sim War View in Trajectory.</div>';
+            window.wbSetHtmlSmooth(el, '<div class="wb-empty-state">No enemy roster loaded yet. Connect your API key or toggle Sim War View in Trajectory.</div>');
             return;
         }
         const now = Math.floor(Date.now() / 1000);
@@ -263,10 +294,10 @@
             const nextPop = hosp[0];
             let nextTxt = '';
             if (nextPop) {
-                const rem = Math.max(1, nextPop.until - now);
-                nextTxt = ` Next hospital exit: <strong>${nextPop.name}</strong> in <span class="wb-tnum">${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}</span>.`;
+                nextTxt = ` Next hospital exit: <strong>${nextPop.name}</strong> in <span class="wb-tnum" data-until="${nextPop.until}"></span>.`;
             }
-            el.innerHTML = `<div class="wb-empty-state">No enemy targets currently Okay in Torn.${nextTxt}</div>`;
+            window.wbSetHtmlSmooth(el, `<div class="wb-empty-state">No enemy targets currently Okay in Torn.${nextTxt}</div>`);
+            if (typeof window.tickCountdowns === 'function') window.tickCountdowns();
             return;
         }
 
@@ -280,13 +311,12 @@
             .sort((a, b) => b.sortScore - a.sortScore)
             .slice(0, 5);
 
-        el.innerHTML = scored.map(({ enemy: e, hitScoreObj, ff }) => {
+        const html = scored.map(({ enemy: e, hitScoreObj, ff }) => {
             const dotColor = e.onlineStatus === 'Online' ? 'var(--wb-good)' : (e.onlineStatus === 'Idle' ? 'var(--wb-caution)' : 'var(--wb-neutral)');
             const isOkay = e.state === 'Okay';
-            const rem = (!isOkay && e.until) ? Math.max(0, e.until - now) : 0;
             const statusHtml = isOkay
                 ? '<span style="color:var(--wb-good);font-weight:800;">🟢 OKAY NOW</span>'
-                : `<span data-until="${e.until}" style="color:var(--wb-caution);font-weight:800;">🏥 00:${String(rem).padStart(2, '0')}</span>`;
+                : `<span data-until="${e.until}" style="color:var(--wb-caution);font-weight:800;">🏥</span>`;
             const hsHtml = hitScoreObj
                 ? `<span class="wb-hit-score ${hitScoreObj.tier}" title="${hitScoreObj.tooltip}">⚡ ${hitScoreObj.score}</span>`
                 : '';
@@ -316,6 +346,8 @@
                 </div>
             `;
         }).join('');
+        window.wbSetHtmlSmooth(el, html);
+        if (typeof window.tickCountdowns === 'function') window.tickCountdowns();
     };
 
     // ─── Dossier Drawer Open/Close (Phase 1 upgrade over old modal) ──────────

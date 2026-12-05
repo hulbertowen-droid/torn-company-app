@@ -916,6 +916,8 @@ function getFactionWarState(facId) {
             liveOutsideDefendsWon: {},
             liveWarHitsTaken: {},
             liveOutsideHitsTaken: {},
+            liveWarRespectEarned: {},
+            liveWarRespectLeaked: {},
             syncStatus: { isSyncing: false, percent: 100, totalHitsLoaded: 0, page: 0, message: "Ready" },
             claims: {},
             backups: {},
@@ -923,6 +925,63 @@ function getFactionWarState(facId) {
         };
     }
     return factionWarState[sId];
+}
+
+function computeMemberWarFlight(memberId, warStart, warEndSec) {
+    if (!warStart || typeof warFlightArchive === 'undefined' || !warFlightArchive) {
+        return { warFlightSec: 0, warFlightTrips: 0 };
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const wStart = Number(warStart) || 0;
+    const wEnd = (Number(warEndSec) > wStart) ? Math.min(Number(warEndSec), nowSec) : nowSec;
+    if (wEnd <= wStart) return { warFlightSec: 0, warFlightTrips: 0 };
+
+    const raw = warFlightArchive[String(memberId)];
+    if (!Array.isArray(raw) || raw.length === 0) {
+        return { warFlightSec: 0, warFlightTrips: 0 };
+    }
+
+    const intervals = [];
+    for (const seg of raw) {
+        if (!seg) continue;
+        if (seg.dest && typeof isValidFlightDestination === 'function' && !isValidFlightDestination(seg.dest)) {
+            continue;
+        }
+        const s0 = Number(seg.start) || 0;
+        const e0 = Number(seg.end || seg.until) || nowSec;
+        if (s0 <= 0 || e0 <= s0) continue;
+        const a = Math.max(s0, wStart);
+        const b = Math.min(e0, wEnd);
+        if (b > a) intervals.push([a, b]);
+    }
+    if (intervals.length === 0) return { warFlightSec: 0, warFlightTrips: 0 };
+
+    intervals.sort((x, y) => x[0] - y[0]);
+    const mergedSec = [intervals[0].slice()];
+    const mergedTrips = [intervals[0].slice()];
+    for (let i = 1; i < intervals.length; i++) {
+        const iv = intervals[i];
+        const lastSec = mergedSec[mergedSec.length - 1];
+        if (iv[0] <= lastSec[1]) {
+            if (iv[1] > lastSec[1]) lastSec[1] = iv[1];
+        } else {
+            mergedSec.push(iv.slice());
+        }
+        const lastTrip = mergedTrips[mergedTrips.length - 1];
+        if (iv[0] <= lastTrip[1] + 420) {
+            if (iv[1] > lastTrip[1]) lastTrip[1] = iv[1];
+        } else {
+            mergedTrips.push(iv.slice());
+        }
+    }
+    let warFlightSec = 0;
+    for (const iv of mergedSec) {
+        warFlightSec += Math.max(0, iv[1] - iv[0]);
+    }
+    return {
+        warFlightSec: Math.round(warFlightSec),
+        warFlightTrips: mergedTrips.length
+    };
 }
 
 function getActiveRankedWar(data) {
@@ -2305,9 +2364,14 @@ function processWarAttack(atk, myFactionId, enemyFactionId, warStart, warEnd = 0
         if (atk.result === "Assist") {
             fState.liveAssists[aId] = (fState.liveAssists[aId] || 0) + 1;
         } else if (isWin) {
-            const isEnemyHit = (enFac && dFac === enFac) || (atk.modifiers && atk.modifiers.war) || (atk.ranked_war === 1) || (atk.modifiers && atk.modifiers.fair_fight && dFac !== myFac);
+            const isEnemyHit = (enFac && dFac === enFac) || (atk.modifiers && atk.modifiers.war) || (atk.ranked_war == 1) || (atk.modifiers && atk.modifiers.fair_fight && dFac !== myFac);
             if (isEnemyHit || (!enFac && dFac !== myFac && dFac !== "0")) {
                 fState.liveWarHits[aId] = (fState.liveWarHits[aId] || 0) + 1;
+                const respectGain = parseFloat(atk.respect_gain ?? atk.respect ?? 0) || 0;
+                if (respectGain > 0) {
+                    fState.liveWarRespectEarned = fState.liveWarRespectEarned || {};
+                    fState.liveWarRespectEarned[aId] = (fState.liveWarRespectEarned[aId] || 0) + respectGain;
+                }
             } else {
                 fState.liveOutsideHits[aId] = (fState.liveOutsideHits[aId] || 0) + 1;
             }
@@ -2317,16 +2381,21 @@ function processWarAttack(atk, myFactionId, enemyFactionId, warStart, warEnd = 0
     // Friendly member was defended against / attacked
     if (dId && myFac && dFac === myFac) {
         if (isDefendWin) {
-            const isEnemyDefend = (enFac && aFac === enFac) || (atk.modifiers && atk.modifiers.war);
-            if (isEnemyDefend || (!enFac && aFac !== myFac && aFac !== "0")) {
+            const isEnemyDefend = (enFac && aFac === enFac) || (atk.modifiers && atk.modifiers.war) || (atk.ranked_war == 1);
+            if (isEnemyDefend || (!enFac && aFac !== "0" && aFac !== myFac)) {
                 fState.liveWarDefendsWon[dId] = (fState.liveWarDefendsWon[dId] || 0) + 1;
             } else {
                 fState.liveOutsideDefendsWon[dId] = (fState.liveOutsideDefendsWon[dId] || 0) + 1;
             }
         } else if (isWin) {
-            const isEnemyAttack = (enFac && aFac === enFac) || (atk.modifiers && atk.modifiers.war);
-            if (isEnemyAttack || (!enFac && aFac !== myFac && aFac !== "0")) {
+            const isEnemyAttack = (enFac && aFac === enFac) || (atk.modifiers && atk.modifiers.war) || (atk.ranked_war == 1);
+            if (isEnemyAttack || (!enFac && aFac !== "0" && aFac !== myFac)) {
                 fState.liveWarHitsTaken[dId] = (fState.liveWarHitsTaken[dId] || 0) + 1;
+                const respectLost = parseFloat(atk.respect_gain ?? atk.respect ?? 0) || 0;
+                if (respectLost > 0) {
+                    fState.liveWarRespectLeaked = fState.liveWarRespectLeaked || {};
+                    fState.liveWarRespectLeaked[dId] = (fState.liveWarRespectLeaked[dId] || 0) + respectLost;
+                }
             } else {
                 fState.liveOutsideHitsTaken[dId] = (fState.liveOutsideHitsTaken[dId] || 0) + 1;
             }
@@ -2338,6 +2407,8 @@ async function backfillWarDefends(watchKey, watchFactionId, warStart, enemyFacti
     const fState = getFactionWarState(watchFactionId);
     if (fState.isBackfillingWar) return;
     fState.isBackfillingWar = true;
+    fState.activeWarId = warStart;
+    fState.activeWarEnd = warEnd;
     console.log(`[WarTracker:${watchFactionId}] Backfilling attacks from war start: ${warStart} (end: ${warEnd || 'ongoing'})...`);
 
     let toTimestamp = Math.floor(Date.now() / 1000);
@@ -2348,6 +2419,8 @@ async function backfillWarDefends(watchKey, watchFactionId, warStart, enemyFacti
     let keepScraping = true;
     let pageCount = 0;
     let totalProcessed = 0;
+    let activeKey = watchKey || (typeof discordConfig !== 'undefined' && discordConfig.apiKey) || (typeof getNextApiKey === 'function' ? getNextApiKey() : null);
+    let triedFallbackKey = false;
 
     fState.syncStatus = {
         isSyncing: true,
@@ -2359,10 +2432,19 @@ async function backfillWarDefends(watchKey, watchFactionId, warStart, enemyFacti
 
     while (keepScraping && pageCount < 150) { 
         try {
+            if (!activeKey) break;
             // Note: Torn API /faction/?selections=attacks MUST NOT include faction ID in path when using user's key
-            const res = await fetch(`https://api.torn.com/faction/?selections=attacks&to=${toTimestamp}&key=${watchKey}`);
+            const res = await fetch(`https://api.torn.com/faction/?selections=attacks&to=${toTimestamp}&key=${activeKey}`);
             const data = await res.json();
             if (data.error || !data.attacks) {
+                if (!triedFallbackKey) {
+                    const fbKey = (typeof discordConfig !== 'undefined' && discordConfig.apiKey) || (typeof getNextApiKey === 'function' ? getNextApiKey() : null);
+                    if (fbKey && fbKey !== activeKey) {
+                        triedFallbackKey = true;
+                        activeKey = fbKey;
+                        continue;
+                    }
+                }
                 console.error(`[WarTracker:${watchFactionId}] Backfill error:`, data.error?.error || "No attacks returned");
                 break;
             }
@@ -3046,8 +3128,9 @@ setInterval(async () => {
             currentEnemyFacId = facIds.find(id => id !== watchFactionId.toString()) || null;
             let warStart = ongoingWar.war.start;
             let warEnd = ongoingWar.war.end || 0;
+            const bgState = getFactionWarState(watchFactionId);
 
-            if (activeWarId !== warStart) {
+            if (activeWarId !== warStart || bgState.activeWarId !== warStart) {
                 activeWarId = warStart;
                 activeWarEnd = warEnd;
                 liveWarHits = {};
@@ -3063,8 +3146,21 @@ setInterval(async () => {
                 travelAlerts = {};
                 enemyMembersCache = {};
                 backgroundEnemyTrackingState = {};
+                bgState.activeWarId = warStart;
+                bgState.activeWarEnd = warEnd;
+                bgState.liveWarHits = {};
+                bgState.liveOutsideHits = {};
+                bgState.liveAssists = {};
+                bgState.liveWarDefendsWon = {};
+                bgState.liveOutsideDefendsWon = {};
+                bgState.liveWarHitsTaken = {};
+                bgState.liveOutsideHitsTaken = {};
+                bgState.liveWarRespectEarned = {};
+                bgState.liveWarRespectLeaked = {};
+                bgState.hasBackfilledWar = false;
+                bgState.processedAttackIds.clear();
                 backfillWarDefends(watchKey, watchFactionId, activeWarId, currentEnemyFacId, activeWarEnd);
-            } else if (!hasBackfilledWar && !isBackfillingWar) {
+            } else if ((!hasBackfilledWar && !isBackfillingWar) || (!bgState.hasBackfilledWar && !bgState.isBackfillingWar)) {
                 backfillWarDefends(watchKey, watchFactionId, activeWarId, currentEnemyFacId, activeWarEnd);
             }
         } else { 
@@ -11006,9 +11102,6 @@ function sendWarboardResponse(req, res, payload) {
         if (req.headers['if-none-match'] === etag) {
             return res.status(304).end();
         }
-        if (warboardBroadcaster && payload && !payload.error && payload.friendly) {
-            try { warboardBroadcaster.broadcast('warboard_update', payload); } catch(be) {}
-        }
         return res.type('application/json').send(jsonStr);
     } catch(e) {
         return res.json(payload);
@@ -11245,6 +11338,8 @@ app.get('/api/warboard', async (req, res) => {
                 fState.liveOutsideDefendsWon = {};
                 fState.liveWarHitsTaken = {};
                 fState.liveOutsideHitsTaken = {};
+                fState.liveWarRespectEarned = {};
+                fState.liveWarRespectLeaked = {};
                 fState.hasBackfilledWar = false;
                 fState.processedAttackIds.clear();
                 backfillWarDefends(userKey, myFacId, warStart, enemyId, warEnd);
@@ -11350,6 +11445,21 @@ app.get('/api/warboard', async (req, res) => {
                 let attacks = warAttacks + outsideAttacks;
                 let defends = defendsWon;
 
+                const warStartTs = activeWar?.war?.start || recentWarInfo?.start || 0;
+                const warEndTs = activeWar ? (activeWar?.war?.end || 0) : (recentWarInfo?.end || 0);
+                const rawEarned = activeWar
+                    ? (Number((fState.liveWarRespectEarned && fState.liveWarRespectEarned[id]) || 0) || ((warMemberData && typeof warMemberData.score === 'number' && warMemberData.score > 0) ? warMemberData.score : 0))
+                    : (auditMember ? Number(auditMember.respectEarned || 0) : ((warMemberData && typeof warMemberData.score === 'number') ? warMemberData.score : 0));
+                const rawLeaked = activeWar
+                    ? Number((fState.liveWarRespectLeaked && fState.liveWarRespectLeaked[id]) || 0)
+                    : (auditMember ? Number(auditMember.respectLeaked || auditMember.warRespectLeaked || 0) : 0);
+                const warRespectEarned = Math.round(rawEarned * 100) / 100;
+                const warRespectLeaked = Math.round(rawLeaked * 100) / 100;
+                const netWarRespect = Math.round((warRespectEarned - warRespectLeaked) * 100) / 100;
+                const flightStats = (!isEnemy && warStartTs > 0) ? computeMemberWarFlight(id, warStartTs, warEndTs) : { warFlightSec: 0, warFlightTrips: 0 };
+                const warFlightSec = (!isEnemy && flightStats.warFlightSec > 0) ? flightStats.warFlightSec : Number(auditMember?.warFlightSec || auditMember?.flightSec || 0);
+                const warFlightTrips = (!isEnemy && flightStats.warFlightTrips > 0) ? flightStats.warFlightTrips : Number(auditMember?.warFlightTrips || 0);
+
                 let timeline = activityCache[id]?.timeline || null; let timelineTime = activityCache[id]?.time || null;
 
                 const claimObj = isEnemy ? fState.claims[id] : null;
@@ -11401,6 +11511,11 @@ app.get('/api/warboard', async (req, res) => {
                     outsideHitsTaken,
                     score,
                     respect_earned,
+                    warRespectEarned,
+                    warRespectLeaked,
+                    netWarRespect,
+                    warFlightSec,
+                    warFlightTrips,
                     chainHits: chain_contributions,
                     chain_contributions,
                     attacks_made: warAttacks, 
@@ -34318,7 +34433,7 @@ async function refreshWarboardBackground(forceBoot = false) {
         }
 
         const fState = getFactionWarState(facId);
-        const ffKey = discordConfig.ffKey || null;
+        const ffKey = discordConfig.ffKey || (typeof getGlobalFFKey === 'function' ? getGlobalFFKey() : null) || null;
         const isPremium = (ffKey && ffKey !== "null" && ffKey.trim().length > 10);
 
         const parseBgMembers = (data, isEnemy = false) => {
@@ -34396,6 +34511,21 @@ async function refreshWarboardBackground(forceBoot = false) {
                 let attacks = warAttacks + outsideAttacks;
                 let defends = defendsWon;
 
+                const warStartTs = activeWar?.war?.start || recentWarInfo?.start || 0;
+                const warEndTs = activeWar ? (activeWar?.war?.end || 0) : (recentWarInfo?.end || 0);
+                const rawEarned = activeWar
+                    ? (Number((fState.liveWarRespectEarned && fState.liveWarRespectEarned[id]) || 0) || ((warMemberData && typeof warMemberData.score === 'number' && warMemberData.score > 0) ? warMemberData.score : 0))
+                    : (auditMember ? Number(auditMember.respectEarned || 0) : ((warMemberData && typeof warMemberData.score === 'number') ? warMemberData.score : 0));
+                const rawLeaked = activeWar
+                    ? Number((fState.liveWarRespectLeaked && fState.liveWarRespectLeaked[id]) || 0)
+                    : (auditMember ? Number(auditMember.respectLeaked || auditMember.warRespectLeaked || 0) : 0);
+                const warRespectEarned = Math.round(rawEarned * 100) / 100;
+                const warRespectLeaked = Math.round(rawLeaked * 100) / 100;
+                const netWarRespect = Math.round((warRespectEarned - warRespectLeaked) * 100) / 100;
+                const flightStats = (!isEnemy && warStartTs > 0) ? computeMemberWarFlight(id, warStartTs, warEndTs) : { warFlightSec: 0, warFlightTrips: 0 };
+                const warFlightSec = (!isEnemy && flightStats.warFlightSec > 0) ? flightStats.warFlightSec : Number(auditMember?.warFlightSec || auditMember?.flightSec || 0);
+                const warFlightTrips = (!isEnemy && flightStats.warFlightTrips > 0) ? flightStats.warFlightTrips : Number(auditMember?.warFlightTrips || 0);
+
                 let timeline = activityCache[id]?.timeline || null;
 
                 const claimObj = isEnemy ? fState.claims[id] : null;
@@ -34447,6 +34577,11 @@ async function refreshWarboardBackground(forceBoot = false) {
                     outsideHitsTaken,
                     score,
                     respect_earned,
+                    warRespectEarned,
+                    warRespectLeaked,
+                    netWarRespect,
+                    warFlightSec,
+                    warFlightTrips,
                     chainHits: chain_contributions,
                     chain_contributions,
                     attacks_made: warAttacks, 

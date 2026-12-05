@@ -323,7 +323,7 @@
         const unkCnt = Math.max(0, enemies.length - manualCnt - estCnt);
         const spyQueue = enemies.filter(e => !e.isManual && typeof e.estStats !== 'number').slice(0, 12);
 
-        root.innerHTML = `
+        const intelHtml = `
             <!-- Module 1 & 6: Enemy Threat Board + Enemy Chain Pressure -->
             <div class="wb-grid-2">
                 <div class="wb-card accent-enemy" data-card-id="intel-threats">
@@ -457,14 +457,14 @@
             </div>
         `;
 
-        window.wbInitCards();
+        const intelChanged = window.wbSetHtmlSmooth ? window.wbSetHtmlSmooth(root, intelHtml) : ((root.innerHTML = intelHtml), true);
+        if (intelChanged) window.wbInitCards();
         window.wbUpdateUpdatedStamps();
 
         if (typeof Chart !== 'undefined') {
             const pEl = document.getElementById('wb-dual-presence-canvas');
             if (pEl) {
-                if (dualPresChart) { try { dualPresChart.destroy(); } catch (_) {} }
-                dualPresChart = new Chart(pEl.getContext('2d'), {
+                dualPresChart = window.wbUpsertChart(dualPresChart, pEl, () => ({
                     type: 'line',
                     data: {
                         labels: Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}h`),
@@ -474,6 +474,7 @@
                         ]
                     },
                     options: {
+                        animation: false,
                         responsive: true,
                         maintainAspectRatio: false,
                         plugins: { legend: { labels: { color: '#94a3b8', font: { size: 10 } } } },
@@ -482,13 +483,12 @@
                             y: { beginAtZero: true, max: 100, grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#64748b', font: { size: 10 } } }
                         }
                     }
-                });
+                }));
             }
 
             const sEl = document.getElementById('wb-strength-dist-canvas');
             if (sEl) {
-                if (strengthDistChart) { try { strengthDistChart.destroy(); } catch (_) {} }
-                strengthDistChart = new Chart(sEl.getContext('2d'), {
+                strengthDistChart = window.wbUpsertChart(strengthDistChart, sEl, () => ({
                     type: 'bar',
                     data: {
                         labels: buckets,
@@ -498,6 +498,7 @@
                         ]
                     },
                     options: {
+                        animation: false,
                         responsive: true,
                         maintainAspectRatio: false,
                         plugins: { legend: { labels: { color: '#94a3b8', font: { size: 10 } } } },
@@ -506,7 +507,7 @@
                             y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#64748b', font: { size: 10 } } }
                         }
                     }
-                });
+                }));
             }
         }
     }
@@ -549,7 +550,7 @@
         const oursP = room.presence?.ours || [];
         const gapHours = oursP.filter(h => h.samples > 0 && h.avgOnlinePct < 15).map(h => `${String(h.hour).padStart(2, '0')}:00`);
 
-        root.innerHTML = `
+        const ourSideHtml = `
             <div class="wb-grid-2">
                 <div class="wb-card accent-caution" data-card-id="ourside-exposure">
                     <div class="wb-card-header">
@@ -620,14 +621,14 @@
             </div>
         `;
 
-        window.wbInitCards();
+        const ourSideChanged = window.wbSetHtmlSmooth ? window.wbSetHtmlSmooth(root, ourSideHtml) : ((root.innerHTML = ourSideHtml), true);
+        if (ourSideChanged) window.wbInitCards();
         window.wbUpdateUpdatedStamps();
 
         if (typeof Chart !== 'undefined') {
             const cEl = document.getElementById('wb-coverage-hours-canvas');
             if (cEl) {
-                if (coverageChart) { try { coverageChart.destroy(); } catch (_) {} }
-                coverageChart = new Chart(cEl.getContext('2d'), {
+                coverageChart = window.wbUpsertChart(coverageChart, cEl, () => ({
                     type: 'bar',
                     data: {
                         labels: Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}h`),
@@ -639,6 +640,7 @@
                         }]
                     },
                     options: {
+                        animation: false,
                         responsive: true,
                         maintainAspectRatio: false,
                         plugins: { legend: { display: false } },
@@ -647,7 +649,7 @@
                             y: { beginAtZero: true, max: 100, grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#64748b', font: { size: 10 } } }
                         }
                     }
-                });
+                }));
             }
         }
     }

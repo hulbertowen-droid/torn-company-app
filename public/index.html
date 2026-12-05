@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/global.css?v=4.4.0">
-    <link rel="stylesheet" href="/warboard.css?v=5.1.0">
+    <link rel="stylesheet" href="/warboard.css?v=5.2.0">
     
     <script>
     (function(){
@@ -58,11 +58,11 @@
     <script src="/friday-intro.js?v=1.0.0"></script>
     <script src="/friday-helper.js?v=4.5.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
-    <script src="/warboard-app.js?v=5.1.0"></script>
-    <script src="/warboard-modules.js?v=5.1.0"></script>
-    <script src="/warboard-strategy.js?v=5.1.0"></script>
-    <script src="/warboard-intel.js?v=5.1.0"></script>
-    <script src="/warboard-extras.js?v=5.1.0"></script>
+    <script src="/warboard-app.js?v=5.2.0"></script>
+    <script src="/warboard-modules.js?v=5.2.0"></script>
+    <script src="/warboard-strategy.js?v=5.2.0"></script>
+    <script src="/warboard-intel.js?v=5.2.0"></script>
+    <script src="/warboard-extras.js?v=5.2.0"></script>
 
     <style>
     /* ══════════════════════════════════════════════════════════════════════════
@@ -1317,11 +1317,12 @@
                                     <button id="fflt-m-exposed" class="btn-filter" onclick="setFriendlyFilter('exposed')">⚠️ EXPOSED</button>
                                 </div>
                             </div>
-                            <div class="table-dense-header wb-sticky-th" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.85fr) minmax(0, 0.95fr) minmax(0, 0.8fr);">
+                            <div class="table-dense-header wb-sticky-th" style="grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.8fr) minmax(0, 0.7fr) minmax(0, 0.85fr) minmax(0, 0.8fr);">
                                 <div>Member</div>
-                                <div>War Combat</div>
-                                <div>Defense Status</div>
-                                <div style="text-align:right;">Actions</div>
+                                <div>Hits Made</div>
+                                <div style="text-align:right;">Hits Taken</div>
+                                <div style="text-align:right;">Net Respect</div>
+                                <div style="text-align:right;">War Flying</div>
                             </div>
                             <div class="wb-card-body flush scrollable" style="max-height:560px;">
                                 <div id="friendly-list"><div class="empty-state">Connecting to Torn API...</div></div>
@@ -2330,12 +2331,12 @@ function renderWarboardPayload(data) {
     // 7. Render Main Combat Tables & Strike Now Panel
     renderEnemyTable();
     renderFriendlyTable();
+    if (typeof tickCountdowns === 'function') tickCountdowns();
     if (typeof window.wbRenderStrikeNow === 'function') window.wbRenderStrikeNow();
 
     // 8. Render Mini HUD & Charts
     renderMiniHud(data);
-    if (lastFriendlyPlayers.length > 0) renderChart(lastFriendlyPlayers);
-    else renderChart(currentFriendlyData);
+    renderChart(currentFriendlyData);
     renderHeatmap(currentEnemyData, data.premiumActive);
 
     // 9. Update timestamps & notify War Room controller
@@ -2826,46 +2827,56 @@ function renderFriendlyTable() {
         : `${list.length} / ${currentFriendlyData.length}`;
 
     if (list.length === 0) {
-        container.innerHTML = '<div class="empty-state" style="padding:24px;">No friendly members match filter.</div>';
+        if (typeof window.wbSetHtmlSmooth === 'function') window.wbSetHtmlSmooth(container, '<div class="empty-state" style="padding:24px;">No friendly members match filter.</div>');
+        else container.innerHTML = '<div class="empty-state" style="padding:24px;">No friendly members match filter.</div>';
         return;
     }
 
-    container.innerHTML = list.map(p => {
+    const fmtFlight = (sec) => {
+        const s = Math.max(0, Math.round(Number(sec) || 0));
+        if (s <= 0) return '0m';
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        return h > 0 ? `${h}h ${m}m` : `${m}m`;
+    };
+
+    const html = list.map(p => {
         const dotColor = p.onlineStatus === 'Online' ? 'var(--war-green)' : p.onlineStatus === 'Idle' ? 'var(--war-amber)' : 'var(--text-tertiary)';
         const isHosp = p.state === 'Hospital';
         const isFlying = checkIsFlying(p);
-        const isSafe = isHosp || isFlying;
-        const hits = p.warAttacks || p.attacks || 0;
-        const score = p.score || 0;
+        const hits = p.warAttacks ?? p.attacks ?? 0;
+        const score = Number(p.warRespectEarned ?? p.score ?? 0);
         const avg = hits > 0 ? (score / hits).toFixed(1) : '—';
+
+        const hitsTaken = Number(p.hitsTaken ?? ((p.warHitsTaken || 0) + (p.outsideHitsTaken || 0)));
+        const warTaken = Number(p.warHitsTaken ?? hitsTaken);
+        const outsideTaken = Number(p.outsideHitsTaken || 0);
+        const takenSub = outsideTaken > 0 ? `${warTaken} war • ${outsideTaken} out` : `${warTaken} war`;
+
+        const earned = Number(p.warRespectEarned ?? p.score ?? 0);
+        const leaked = Number(p.warRespectLeaked || 0);
+        const netRespect = (typeof p.netWarRespect === 'number') ? p.netWarRespect : (earned - leaked);
+        const netSign = netRespect > 0 ? '+' : netRespect < 0 ? '-' : '';
+        const netText = `${netSign}${Math.abs(netRespect).toFixed(2)}`;
+        const netColor = netRespect > 0 ? 'var(--war-green)' : netRespect < 0 ? 'var(--war-red)' : 'var(--text-secondary)';
+        const netSub = (earned > 0 || leaked > 0) ? `+${earned.toFixed(1)} / -${leaked.toFixed(1)}` : '—';
+
+        const flightSec = Number(p.warFlightSec || 0);
+        const flightTrips = Number(p.warFlightTrips || 0);
+        const flightText = fmtFlight(flightSec);
+        const flightSub = flightTrips > 0 ? `${flightTrips} trip${flightTrips === 1 ? '' : 's'}` : (isFlying ? 'In air now' : '0 trips');
 
         let statusText = '';
         if (isHosp && p.until) {
-            const rem = Math.max(0, p.until - now);
-            const m = Math.floor(rem / 60);
-            const s = rem % 60;
-            statusText = `<span data-until="${p.until}">🏥 ${m}m ${String(s).padStart(2,'0')}s</span>`;
+            statusText = `<span data-until="${p.until}">🏥</span>`;
         } else if (isFlying) {
             statusText = '<span style="color:var(--war-blue);">✈️ Flying</span>';
         } else {
             statusText = '<span style="color:var(--war-green);font-weight:700;">🟢 OKAY</span>';
         }
 
-        const isRealWar = !!(currentWarboardData && currentWarboardData.warInfo && currentWarboardData.warInfo.active);
-        const enemyChain = (currentWarboardData && currentWarboardData.warInfo && currentWarboardData.warInfo.enemyFaction && currentWarboardData.warInfo.enemyFaction.chain) || 0;
-        const inCombat = isRealWar || isWarSimulationActive || (enemyChain >= 10);
-
-        let defensePill = '';
-        if (isSafe) {
-            defensePill = '<span class="safe-shield-pill">🛡️ Safe</span>';
-        } else if (inCombat) {
-            defensePill = '<span class="exposed-warning-pill" title="Member is OKAY in Torn and vulnerable to enemy war hits — med out or hospitalize to prevent bleed">⚠️ Exposed</span>';
-        } else {
-            defensePill = '<span class="safe-shield-pill" style="background:rgba(16,185,129,0.12);color:var(--war-green);border:1px solid rgba(16,185,129,0.25);" title="Peacetime Standby — Ready for combat">🟢 Ready</span>';
-        }
-
         return `
-            <div class="table-dense-row" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.85fr) minmax(0, 0.95fr) minmax(0, 0.8fr);">
+            <div class="table-dense-row" style="grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.8fr) minmax(0, 0.7fr) minmax(0, 0.85fr) minmax(0, 0.8fr);">
                 <div>
                     <div style="display:flex;align-items:center;gap:6px;">
                         <span style="color:${dotColor};font-size:0.75rem;">●</span>
@@ -2879,20 +2890,29 @@ function renderFriendlyTable() {
 
                 <div>
                     <div style="font-weight:800;font-family:var(--font-mono);color:var(--war-green);">${hits} hits</div>
-                    <div style="font-size:0.72rem;color:var(--text-tertiary);">${score} pts (${avg} avg)</div>
+                    <div style="font-size:0.72rem;color:var(--text-tertiary);">${Math.round(score)} pts (${avg} avg)</div>
                 </div>
 
-                <div>
-                    ${defensePill}
+                <div style="text-align:right;">
+                    <div style="font-weight:800;font-family:var(--font-mono);color:${hitsTaken > 0 ? '#ec4899' : 'var(--text-tertiary)'};">${hitsTaken}</div>
+                    <div style="font-size:0.7rem;color:var(--text-tertiary);">${takenSub}</div>
                 </div>
 
-                <div style="display:flex;align-items:center;justify-content:flex-end;gap:5px;">
-                    ${isHosp ? `<a href="https://www.torn.com/profiles.php?XID=${p.id}" target="_blank" class="btn-filter" style="padding:3px 8px;font-size:0.72rem;color:var(--war-green);border-color:rgba(16,185,129,0.3);">➕ Revive</a>` : ''}
-                    <a href="https://www.torn.com/bounties.php?p=add&XID=${p.id}&amount=150000&reason=WAR" target="_blank" class="btn-filter" style="padding:3px 8px;font-size:0.72rem;" title="Place Bounty">🎯</a>
+                <div style="text-align:right;">
+                    <div style="font-weight:800;font-family:var(--font-mono);color:${netColor};">${netText}</div>
+                    <div style="font-size:0.7rem;color:var(--text-tertiary);font-family:var(--font-mono);">${netSub}</div>
+                </div>
+
+                <div style="text-align:right;">
+                    <div style="font-weight:800;font-family:var(--font-mono);color:${flightSec > 0 ? '#38bdf8' : 'var(--text-tertiary)'};">${flightText}</div>
+                    <div style="font-size:0.7rem;color:var(--text-tertiary);">${flightSub}</div>
                 </div>
             </div>
         `;
     }).join('');
+    if (typeof window.wbSetHtmlSmooth === 'function') window.wbSetHtmlSmooth(container, html);
+    else container.innerHTML = html;
+    if (typeof tickCountdowns === 'function') tickCountdowns();
 }
 
 // ─── Target Intel Modal (With Deduplicated Loadout Clues) ───────────────────
@@ -3055,6 +3075,7 @@ function renderHeatmap(enemies, premium) {
     });
 
     if (loaded === 0) {
+        if (activityChartInstance) return;
         if (statusEl) { statusEl.textContent = "📡 Scanning deep intelligence..."; statusEl.style.color = "var(--war-amber)"; }
         if (skeleton) skeleton.style.display = "flex";
         if (canvas) canvas.style.display = "none";
@@ -3110,6 +3131,7 @@ function renderHeatmap(enemies, premium) {
                 }]
             },
             options: {
+                animation: false,
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: { legend: { display: false } },
@@ -3129,7 +3151,7 @@ function renderChart(players) {
 
     let filtered = [...players];
     if (chartFilter === 'active') {
-        filtered = filtered.filter(p => (p.attacks || p.warAttacks || 0) > 0 || (p.assists || 0) > 0 || (p.defends || p.defendsWon || 0) > 0);
+        filtered = filtered.filter(p => (p.attacks || p.warAttacks || 0) > 0 || (p.assists || 0) > 0 || (p.defends || p.defendsWon || 0) > 0 || (p.hitsTaken || 0) > 0);
     }
 
     filtered.sort((a,b) => {
@@ -3137,7 +3159,7 @@ function renderChart(players) {
         if (chartSortBy === 'assists') return (b.assists || 0) - (a.assists || 0);
         if (chartSortBy === 'defends') return (b.defendsWon || b.defends || 0) - (a.defendsWon || a.defends || 0);
         if (chartSortBy === 'hits') return (b.hitsTaken || 0) - (a.hitsTaken || 0);
-        return ((b.warAttacks || b.attacks || 0) + (b.assists || 0)) - ((a.warAttacks || a.attacks || 0) + (a.assists || 0));
+        return ((b.warAttacks || b.attacks || 0) + (b.assists || 0) + (b.hitsTaken || 0)) - ((a.warAttacks || a.attacks || 0) + (a.assists || 0) + (a.hitsTaken || 0));
     });
 
     let totalWar = 0, totalAssists = 0, totalDefends = 0, totalHitsTaken = 0;
@@ -3162,33 +3184,51 @@ function renderChart(players) {
     const warHits = filtered.map(p => p.warAttacks || p.attacks || 0);
     const assists = filtered.map(p => p.assists || 0);
     const defends = filtered.map(p => p.defendsWon || p.defends || 0);
+    const hitsTakenArr = filtered.map(p => p.hitsTaken || 0);
 
     const canvas = document.getElementById('warChart');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
 
-    const datasets = [
-        { label: 'War Hits', data: warHits, backgroundColor: '#ef4444', borderRadius: 3 },
-        { label: 'Assists', data: assists, backgroundColor: '#06b6d4', borderRadius: 3 },
-        { label: 'Defends Won', data: defends, backgroundColor: '#f59e0b', borderRadius: 3 }
-    ];
+    let datasets;
+    if (chartSortBy === 'hits') {
+        datasets = [
+            { label: 'Hits Taken', data: hitsTakenArr, backgroundColor: '#ec4899', borderRadius: 3 }
+        ];
+    } else if (chartSortBy === 'total') {
+        datasets = [
+            { label: 'War Hits', data: warHits, backgroundColor: '#ef4444', borderRadius: 3 },
+            { label: 'Assists', data: assists, backgroundColor: '#06b6d4', borderRadius: 3 },
+            { label: 'Defends Won', data: defends, backgroundColor: '#f59e0b', borderRadius: 3 },
+            { label: 'Hits Taken', data: hitsTakenArr, backgroundColor: '#ec4899', borderRadius: 3 }
+        ];
+    } else {
+        datasets = [
+            { label: 'War Hits', data: warHits, backgroundColor: '#ef4444', borderRadius: 3 },
+            { label: 'Assists', data: assists, backgroundColor: '#06b6d4', borderRadius: 3 },
+            { label: 'Defends Won', data: defends, backgroundColor: '#f59e0b', borderRadius: 3 }
+        ];
+    }
 
+    const stacked = (chartSortBy === 'hits') ? false : (chartViewMode === 'stacked');
     if (warChartInstance) {
         warChartInstance.data.labels = names;
         warChartInstance.data.datasets = datasets;
-        warChartInstance.options.scales.x.stacked = (chartViewMode === 'stacked');
-        warChartInstance.options.scales.y.stacked = (chartViewMode === 'stacked');
-        warChartInstance.update();
+        warChartInstance.options.animation = false;
+        warChartInstance.options.scales.x.stacked = stacked;
+        warChartInstance.options.scales.y.stacked = stacked;
+        warChartInstance.update('none');
     } else {
         warChartInstance = new Chart(ctx, {
             type: 'bar',
             data: { labels: names, datasets },
             options: {
+                animation: false,
                 responsive: true,
                 maintainAspectRatio: false,
                 scales: {
-                    x: { stacked: true, grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 10 }, maxRotation: 45 } },
-                    y: { stacked: true, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8', font: { size: 10 } } }
+                    x: { stacked, grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 10 }, maxRotation: 45 } },
+                    y: { stacked, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94a3b8', font: { size: 10 } } }
                 },
                 plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } }
             }

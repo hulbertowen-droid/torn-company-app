@@ -265,7 +265,7 @@
         const mult = calcEffFF * (ffCalcState.chainMult || 1) * (ffCalcState.war2x ? 2.0 : 1.0) * (ffCalcState.retal ? 1.5 : 1.0) * (ffCalcState.abroad ? 1.25 : 1.0);
         const calcRespect = Number((baseRes * mult).toFixed(2));
 
-        root.innerHTML = `
+        const stratHtml = `
             <!-- Slot for Phase 5: 3AM Command Extras -->
             <div id="wb-extras-section"></div>
 
@@ -475,9 +475,12 @@
             </div>
         `;
 
-        window.wbInitCards();
+        const stratChanged = window.wbSetHtmlSmooth ? window.wbSetHtmlSmooth(root, stratHtml) : ((root.innerHTML = stratHtml), true);
+        if (stratChanged) {
+            window.wbInitCards();
+            if (typeof window.wbRenderExtras === 'function') window.wbRenderExtras();
+        }
         window.wbUpdateUpdatedStamps();
-        if (typeof window.wbRenderExtras === 'function') window.wbRenderExtras();
     }
 
     window.wbRenderStrategyLab = renderStrategyLabHtml;
@@ -552,6 +555,7 @@
     function renderOrdersRail() {
         const el = document.getElementById('wb-right-rail-orders');
         if (!el) return;
+        if (document.activeElement && document.activeElement.id === 'wb-new-order-input') return;
         const wi = window.currentWarboardData?.warInfo || {};
         const deep = window.wbDeepMatchup || {};
         const mu = deep.matchup || {};
@@ -560,7 +564,7 @@
         const { waves } = detectHospitalWaves(enemies);
         const okayTop = enemies.filter(e => e.state === 'Okay').map(e => ({ e, hs: window.wbComputeHitScore(e) })).sort((a, b) => b.hs.score - a.hs.score).slice(0, 3);
 
-        el.innerHTML = `
+        const ordersHtml = `
             <div class="wb-card accent-caution" data-card-id="rail-orders">
                 <div class="wb-card-header">
                     <div class="wb-card-head-left">
@@ -603,6 +607,8 @@
                 </div>
             </div>
         `;
+        if (typeof window.wbSetHtmlSmooth === 'function') window.wbSetHtmlSmooth(el, ordersHtml);
+        else el.innerHTML = ordersHtml;
     }
 
     window.wbRenderOrdersRail = renderOrdersRail;
@@ -704,7 +710,7 @@
         if (!el) return;
         const prefs = getAlertPrefs();
         const hist = window.wbState.alertHistory || [];
-        el.innerHTML = `
+        const alertsHtml = `
             <div class="wb-card accent-friendly" data-card-id="rail-alerts">
                 <div class="wb-card-header">
                     <div class="wb-card-head-left">
@@ -743,6 +749,8 @@
                 </div>
             </div>
         `;
+        if (typeof window.wbSetHtmlSmooth === 'function') window.wbSetHtmlSmooth(el, alertsHtml);
+        else el.innerHTML = alertsHtml;
     }
 
     window.wbToggleAlertPref = function (k, val) {
