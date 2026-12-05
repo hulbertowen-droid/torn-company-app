@@ -59,7 +59,7 @@
     <script src="/friday-helper.js?v=4.5.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
     <script src="/warboard-app.js?v=5.2.0"></script>
-    <script src="/warboard-modules.js?v=5.2.0"></script>
+    <script src="/warboard-modules.js?v=5.3.0"></script>
     <script src="/warboard-strategy.js?v=5.2.0"></script>
     <script src="/warboard-intel.js?v=5.2.0"></script>
     <script src="/warboard-extras.js?v=5.2.0"></script>
@@ -491,6 +491,91 @@
     .wb-th-sort.active .wb-sort-arrow {
         opacity: 1;
         color: var(--war-blue);
+    }
+    .wb-multiwar-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding-top: 6px;
+        border-top: 1px dashed rgba(255,255,255,0.08);
+    }
+    .wb-multiwar-label {
+        font-size: 0.68rem;
+        font-weight: 800;
+        letter-spacing: 0.5px;
+        color: var(--text-tertiary);
+        text-transform: uppercase;
+        margin-right: 2px;
+    }
+    .wb-war-picker-drawer {
+        display: none;
+        margin-top: 8px;
+        padding: 10px;
+        background: rgba(15, 23, 42, 0.72);
+        border: 1px solid var(--border-subtle);
+        border-radius: 8px;
+    }
+    .wb-war-picker-drawer.open {
+        display: block;
+    }
+    .wb-war-picker-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+    }
+    .wb-war-picker-list {
+        max-height: 220px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding-right: 2px;
+    }
+    .wb-war-check-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 5px 8px;
+        border-radius: 6px;
+        background: rgba(255,255,255,0.025);
+        border: 1px solid rgba(255,255,255,0.05);
+        font-size: 0.74rem;
+        cursor: pointer;
+    }
+    .wb-war-check-row:hover {
+        background: rgba(59,130,246,0.08);
+        border-color: rgba(59,130,246,0.28);
+    }
+    .wb-war-check-row.selected {
+        background: rgba(59,130,246,0.12);
+        border-color: rgba(59,130,246,0.45);
+    }
+    .wb-multiwar-summary {
+        display: none;
+        padding: 8px 12px;
+        background: rgba(59,130,246,0.08);
+        border-bottom: 1px solid rgba(59,130,246,0.25);
+        font-size: 0.74rem;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+    }
+    .wb-multiwar-summary.visible {
+        display: flex;
+    }
+    .wb-former-badge {
+        font-size: 0.62rem;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgba(148,163,184,0.16);
+        color: var(--text-tertiary);
+        font-weight: 700;
     }
     .table-dense-row:hover { background: var(--bg-hover); }
     .table-dense-row.hosp-imminent {
@@ -1347,7 +1432,31 @@
                                     <button id="fflt-m-travel" class="btn-filter" onclick="setFriendlyFilter('travel')">✈️ TRAVELING</button>
                                     <button id="fflt-m-exposed" class="btn-filter" onclick="setFriendlyFilter('exposed')">⚠️ EXPOSED</button>
                                 </div>
+                                <div class="wb-multiwar-bar" id="wb-multiwar-bar">
+                                    <span class="wb-multiwar-label">Timeline:</span>
+                                    <button type="button" id="wb-wm-live" class="btn-filter active" onclick="setFriendlyWarPreset('live')">⚡ Live War</button>
+                                    <button type="button" id="wb-wm-plus1" class="btn-filter" onclick="setFriendlyWarPreset('plus1')" title="Combine current war with last war">➕ + Last War</button>
+                                    <button type="button" id="wb-wm-last3" class="btn-filter" onclick="setFriendlyWarPreset('last3')" title="Combine most recent 3 wars">Last 3 Wars</button>
+                                    <button type="button" id="wb-wm-last5" class="btn-filter" onclick="setFriendlyWarPreset('last5')" title="Combine most recent 5 wars">Last 5 Wars</button>
+                                    <button type="button" id="wb-wm-picker-btn" class="btn-filter" onclick="toggleWarPickerDrawer()">📚 Select Wars <span id="wb-wm-count-badge"></span></button>
+                                </div>
+                                <div class="wb-war-picker-drawer" id="wb-war-picker-drawer">
+                                    <div class="wb-war-picker-toolbar">
+                                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                            <input type="text" id="wb-war-search-input" class="scouter-search" placeholder="Search opponent or war #..." oninput="filterWarPicker(this.value)" style="max-width:190px;font-size:0.74rem;padding:4px 8px;">
+                                            <button type="button" class="btn-filter" style="font-size:0.7rem;" onclick="selectRecentWarsPreset(10)">Recent 10</button>
+                                            <button type="button" class="btn-filter" style="font-size:0.7rem;" onclick="setFriendlyWarPreset('live')">Reset to Live</button>
+                                        </div>
+                                        <label style="display:inline-flex;align-items:center;gap:5px;font-size:0.72rem;color:var(--text-secondary);cursor:pointer;">
+                                            <input type="checkbox" id="wb-include-former-chk" onchange="toggleIncludeFormerMembers(this.checked)"> Include Former Members
+                                        </label>
+                                    </div>
+                                    <div class="wb-war-picker-list" id="wb-war-picker-list">
+                                        <div style="color:var(--text-tertiary);font-size:0.74rem;padding:8px;">Loading faction war history...</div>
+                                    </div>
+                                </div>
                             </div>
+                            <div class="wb-multiwar-summary" id="wb-multiwar-summary"></div>
                             <div class="table-dense-header wb-sticky-th" id="friendly-table-header" style="grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.8fr) minmax(0, 0.7fr) minmax(0, 0.85fr) minmax(0, 0.8fr);">
                                 <div id="fth-member" class="wb-th-sort" role="button" tabindex="0" onclick="toggleFriendlySort('member')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFriendlySort('member');}"><span>Member</span><span class="wb-sort-arrow">⇅</span></div>
                                 <div id="fth-hits" class="wb-th-sort active" role="button" tabindex="0" onclick="toggleFriendlySort('hits')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleFriendlySort('hits');}"><span>Hits Made</span><span class="wb-sort-arrow">▼</span></div>
@@ -1590,6 +1699,21 @@ let enemySearchTerm = '';
 let friendlySearchTerm = '';
 let friendlySortField = localStorage.getItem('wb_friendly_sort_field') || 'hits';
 let friendlySortDir = localStorage.getItem('wb_friendly_sort_dir') || 'desc';
+let wbAvailableWars = [];
+let wbWarsLoading = false;
+let wbPastWarSummaries = {};
+let wbLoadingWars = false;
+let wbSelectedWarIds = (() => {
+    try {
+        const raw = JSON.parse(localStorage.getItem('wb_selected_war_ids') || '[]');
+        return Array.isArray(raw) ? raw.map(String) : [];
+    } catch (_) { return []; }
+})();
+let wbWarPreset = localStorage.getItem('wb_war_preset') || 'live';
+let wbIncludeFormerMembers = localStorage.getItem('wb_include_former') === 'true';
+let wbWarPickerSearch = '';
+let wbWarPickerOpen = false;
+let wbSimPrevActive = null;
 let enemySortCriteria = 'hit_score';
 let isWarSimulationActive = false;
 let audioAlertsEnabled = localStorage.getItem('warboard_audio_alerts') !== 'false';
@@ -2085,6 +2209,16 @@ function renderWarboardPayload(data) {
     window.currentWarboardData = currentWarboardData;
     window.currentFriendlyData = currentFriendlyData;
     window.currentEnemyData = currentEnemyData;
+    const isSimNow = Boolean(data._isSim || isWarSimulationActive);
+    if (wbSimPrevActive !== null && wbSimPrevActive !== isSimNow) {
+        wbAvailableWars = [];
+        wbPastWarSummaries = {};
+        if (wbWarPreset === 'custom') {
+            wbSelectedWarIds = [];
+            wbWarPreset = 'live';
+        }
+    }
+    wbSimPrevActive = isSimNow;
     const now = Math.floor(Date.now() / 1000);
 
     const isRealWarActive = !!(data.warInfo && data.warInfo.active);
@@ -2378,7 +2512,7 @@ function renderWarboardPayload(data) {
 
     // 8. Render Mini HUD & Charts
     renderMiniHud(data);
-    renderChart(currentFriendlyData);
+    renderChart(getEffectiveFriendlyData());
     renderHeatmap(currentEnemyData, data.premiumActive);
 
     // 9. Update timestamps & notify War Room controller
@@ -2832,6 +2966,434 @@ function setFriendlyFilter(filter) {
     renderFriendlyTable();
 }
 
+function buildWarboardReqHeaders() {
+    const k = typeof getApiKey === 'function' ? getApiKey() : (localStorage.getItem("warboard_apikey") || "");
+    const f = typeof getFFScouterKey === 'function' ? getFFScouterKey() : (localStorage.getItem("warboard_ffkey") || "");
+    const h = {};
+    if (k) h['x-api-key'] = k;
+    if (f) h['x-ff-key'] = f;
+    const fac = typeof getMyCurrentFactionId === 'function' ? getMyCurrentFactionId() : '';
+    if (fac && fac !== '52355') {
+        h['x-faction-id'] = fac;
+    } else if (localStorage.getItem("warboard_myFactionId")) {
+        h['x-faction-id'] = localStorage.getItem("warboard_myFactionId");
+    }
+    return h;
+}
+
+function getLiveWarIdFromData() {
+    if (currentWarboardData?.warInfo?.active && currentWarboardData?.warInfo?.warId) {
+        return String(currentWarboardData.warInfo.warId);
+    }
+    const ongoing = wbAvailableWars.find(w => w.isOngoing);
+    return ongoing ? String(ongoing.id) : null;
+}
+
+function resolveWarsForPreset(preset) {
+    if (!wbAvailableWars || wbAvailableWars.length === 0) return [];
+    const liveId = getLiveWarIdFromData();
+    if (preset === 'live') {
+        return liveId ? [liveId] : [];
+    }
+    if (preset === 'plus1') {
+        const past = wbAvailableWars.find(w => !w.isOngoing && String(w.id) !== liveId);
+        const ids = [];
+        if (liveId) ids.push(liveId);
+        if (past) ids.push(String(past.id));
+        return ids.length > 0 ? ids : wbAvailableWars.slice(0, 2).map(w => String(w.id));
+    }
+    if (preset === 'last3') return wbAvailableWars.slice(0, 3).map(w => String(w.id));
+    if (preset === 'last5') return wbAvailableWars.slice(0, 5).map(w => String(w.id));
+    return wbSelectedWarIds;
+}
+
+function persistMultiWarPrefs() {
+    try {
+        localStorage.setItem('wb_war_preset', wbWarPreset);
+        localStorage.setItem('wb_selected_war_ids', JSON.stringify(wbSelectedWarIds));
+        localStorage.setItem('wb_include_former', wbIncludeFormerMembers ? 'true' : 'false');
+    } catch (_) {}
+}
+
+function updateMultiWarButtons() {
+    const map = { live: 'wb-wm-live', plus1: 'wb-wm-plus1', last3: 'wb-wm-last3', last5: 'wb-wm-last5' };
+    Object.entries(map).forEach(([k, id]) => {
+        const el = document.getElementById(id);
+        if (el) el.className = (wbWarPreset === k) ? 'btn-filter active' : 'btn-filter';
+    });
+    const pBtn = document.getElementById('wb-wm-picker-btn');
+    if (pBtn) pBtn.className = (wbWarPickerOpen || wbWarPreset === 'custom') ? 'btn-filter active' : 'btn-filter';
+    const badge = document.getElementById('wb-wm-count-badge');
+    const liveId = getLiveWarIdFromData();
+    const isMulti = wbSelectedWarIds.length > 1 || (wbSelectedWarIds.length === 1 && wbSelectedWarIds[0] !== liveId);
+    if (badge) badge.textContent = isMulti ? `(${wbSelectedWarIds.length})` : '';
+    const fChk = document.getElementById('wb-include-former-chk');
+    if (fChk) fChk.checked = wbIncludeFormerMembers;
+}
+
+function renderWarPickerList() {
+    const listEl = document.getElementById('wb-war-picker-list');
+    if (!listEl) return;
+    if (wbWarsLoading && wbAvailableWars.length === 0) {
+        window.wbSetHtmlSmooth?.(listEl, '<div style="color:var(--text-tertiary);font-size:0.74rem;padding:8px;">Loading faction war history...</div>');
+        return;
+    }
+    if (!wbAvailableWars || wbAvailableWars.length === 0) {
+        window.wbSetHtmlSmooth?.(listEl, '<div style="color:var(--text-tertiary);font-size:0.74rem;padding:8px;">No past ranked wars found.</div>');
+        return;
+    }
+    const q = wbWarPickerSearch.toLowerCase().trim();
+    const filtered = q
+        ? wbAvailableWars.filter(w => (w.enemyName || '').toLowerCase().includes(q) || String(w.id).includes(q))
+        : wbAvailableWars;
+
+    const rowsHtml = filtered.map(w => {
+        const sid = String(w.id);
+        const checked = wbSelectedWarIds.includes(sid);
+        const dtStr = w.start ? new Date(w.start * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit', timeZone: 'UTC' }) : '';
+        const statusBadge = w.isOngoing
+            ? '<span class="wb-badge enemy" style="font-size:0.64rem;">⚡ LIVE</span>'
+            : (w.isWon ? '<span class="wb-badge good" style="font-size:0.64rem;">🏆 W</span>' : '<span class="wb-badge neutral" style="font-size:0.64rem;">💀 L</span>');
+        const cacheTag = (!w.isOngoing && (wbPastWarSummaries[sid]?.members || w.cached))
+            ? '<span style="color:var(--war-green);font-size:0.65rem;" title="Instant cached summary">⚡</span>'
+            : '';
+        return `
+            <label class="wb-war-check-row ${checked ? 'selected' : ''}">
+                <span style="display:flex;align-items:center;gap:7px;min-width:0;">
+                    <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleWarSelection('${sid}', this.checked)">
+                    ${statusBadge}
+                    <strong style="color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">vs ${w.enemyName}</strong>
+                    <span style="color:var(--text-tertiary);font-family:var(--font-mono);font-size:0.68rem;">#${sid}</span>
+                </span>
+                <span style="display:flex;align-items:center;gap:8px;flex-shrink:0;font-family:var(--font-mono);font-size:0.7rem;color:var(--text-secondary);">
+                    <span>${Number(w.ourScore || 0).toLocaleString()}–${Number(w.theirScore || 0).toLocaleString()}</span>
+                    <span style="color:var(--text-tertiary);">${dtStr}</span>
+                    ${cacheTag}
+                </span>
+            </label>
+        `;
+    }).join('');
+    if (typeof window.wbSetHtmlSmooth === 'function') window.wbSetHtmlSmooth(listEl, rowsHtml);
+    else listEl.innerHTML = rowsHtml;
+}
+
+async function ensureAvailableWarsLoaded(force = false) {
+    if (isWarSimulationActive && typeof window.wbGetSimWarHistory === 'function') {
+        const simHist = window.wbGetSimWarHistory();
+        wbAvailableWars = simHist.wars || [];
+        Object.assign(wbPastWarSummaries, simHist.summaries || {});
+        if (wbWarPreset !== 'custom') {
+            wbSelectedWarIds = resolveWarsForPreset(wbWarPreset);
+        }
+        updateMultiWarButtons();
+        renderWarPickerList();
+        return;
+    }
+    if (wbWarsLoading || (wbAvailableWars.length > 0 && !force)) return;
+    wbWarsLoading = true;
+    renderWarPickerList();
+    try {
+        const res = await fetch('/api/warboard/wars', { headers: buildWarboardReqHeaders(), signal: AbortSignal.timeout(10000) });
+        if (res.ok) {
+            const json = await res.json();
+            if (json && json.success && Array.isArray(json.wars)) {
+                wbAvailableWars = json.wars;
+                if (wbWarPreset !== 'custom') {
+                    wbSelectedWarIds = resolveWarsForPreset(wbWarPreset);
+                    persistMultiWarPrefs();
+                }
+            }
+        }
+    } catch (_) {}
+    wbWarsLoading = false;
+    updateMultiWarButtons();
+    renderWarPickerList();
+    await ensureSelectedWarSummariesLoaded();
+}
+
+async function ensureSelectedWarSummariesLoaded() {
+    const liveId = getLiveWarIdFromData();
+    const isMulti = wbSelectedWarIds.length > 1 || (wbSelectedWarIds.length === 1 && wbSelectedWarIds[0] !== liveId);
+    if (!isMulti) {
+        updateMultiWarButtons();
+        renderMultiWarSummary(currentFriendlyData);
+        return;
+    }
+    if (isWarSimulationActive && typeof window.wbGetSimWarHistory === 'function') {
+        const simHist = window.wbGetSimWarHistory();
+        Object.assign(wbPastWarSummaries, simHist.summaries || {});
+        renderWarPickerList();
+        renderFriendlyTable();
+        renderChart(getEffectiveFriendlyData());
+        return;
+    }
+
+    let missing = wbSelectedWarIds.filter(id => id !== liveId && (!wbPastWarSummaries[id] || wbPastWarSummaries[id].pending));
+    if (missing.length === 0) {
+        updateMultiWarButtons();
+        renderMultiWarSummary(getEffectiveFriendlyData());
+        return;
+    }
+
+    wbLoadingWars = true;
+    renderMultiWarSummary(getEffectiveFriendlyData());
+    try {
+        let safety = 0;
+        while (missing.length > 0 && safety < 4) {
+            safety++;
+            const batch = missing.slice(0, 12);
+            const res = await fetch(`/api/warboard/war-summaries?warIds=${encodeURIComponent(batch.join(','))}`, {
+                headers: buildWarboardReqHeaders(),
+                signal: AbortSignal.timeout(25000)
+            });
+            if (!res.ok) break;
+            const json = await res.json();
+            if (!json || !json.success || !json.summaries) break;
+            let madeProgress = false;
+            for (const [k, sum] of Object.entries(json.summaries)) {
+                if (sum && !sum.pending && sum.members) {
+                    wbPastWarSummaries[String(k)] = sum;
+                    madeProgress = true;
+                }
+            }
+            missing = wbSelectedWarIds.filter(id => id !== liveId && (!wbPastWarSummaries[id] || wbPastWarSummaries[id].pending));
+            if (!madeProgress) break;
+        }
+    } catch (_) {}
+    wbLoadingWars = false;
+    updateMultiWarButtons();
+    renderWarPickerList();
+    renderFriendlyTable();
+    renderChart(getEffectiveFriendlyData());
+}
+
+function getEffectiveFriendlyData() {
+    const liveId = getLiveWarIdFromData();
+    const sel = wbSelectedWarIds.filter(Boolean);
+    if (sel.length === 0 || (liveId && sel.length === 1 && sel[0] === liveId)) {
+        return currentFriendlyData;
+    }
+
+    const includeLive = liveId && sel.includes(liveId);
+    const pastIds = sel.filter(id => id !== liveId);
+    const map = new Map();
+
+    const makeEmpty = (base) => ({
+        ...base,
+        warAttacks: 0,
+        outsideAttacks: 0,
+        attacks: 0,
+        assists: 0,
+        defendsWon: 0,
+        defends: 0,
+        warDefendsWon: 0,
+        outsideDefendsWon: 0,
+        hitsTaken: 0,
+        warHitsTaken: 0,
+        outsideHitsTaken: 0,
+        warRespectEarned: 0,
+        warRespectLeaked: 0,
+        netWarRespect: 0,
+        score: 0,
+        warFlightSec: 0,
+        warFlightTrips: 0,
+        warsIncludedCount: 0
+    });
+
+    for (const m of currentFriendlyData) {
+        const sid = String(m.id);
+        const rec = makeEmpty(m);
+        if (includeLive) {
+            rec.warAttacks += Number(m.warAttacks ?? m.attacks ?? 0);
+            rec.outsideAttacks += Number(m.outsideAttacks || 0);
+            rec.attacks += Number(m.attacks ?? m.warAttacks ?? 0);
+            rec.assists += Number(m.assists || 0);
+            rec.defendsWon += Number(m.defendsWon ?? m.defends ?? 0);
+            rec.defends += Number(m.defends ?? m.defendsWon ?? 0);
+            rec.warDefendsWon += Number(m.warDefendsWon ?? m.defendsWon ?? 0);
+            rec.outsideDefendsWon += Number(m.outsideDefendsWon || 0);
+            rec.hitsTaken += Number(m.hitsTaken ?? ((m.warHitsTaken || 0) + (m.outsideHitsTaken || 0)));
+            rec.warHitsTaken += Number(m.warHitsTaken ?? m.hitsTaken ?? 0);
+            rec.outsideHitsTaken += Number(m.outsideHitsTaken || 0);
+            rec.warRespectEarned += Number(m.warRespectEarned ?? m.score ?? 0);
+            rec.warRespectLeaked += Number(m.warRespectLeaked || 0);
+            rec.warFlightSec += Number(m.warFlightSec || 0);
+            rec.warFlightTrips += Number(m.warFlightTrips || 0);
+            rec.warsIncludedCount += 1;
+        }
+        map.set(sid, rec);
+    }
+
+    for (const wId of pastIds) {
+        const sum = wbPastWarSummaries[wId];
+        if (!sum || !sum.members) continue;
+        for (const [mId, pm] of Object.entries(sum.members)) {
+            const sid = String(mId);
+            let rec = map.get(sid);
+            if (!rec) {
+                if (!wbIncludeFormerMembers) continue;
+                rec = makeEmpty({
+                    id: sid,
+                    name: pm.name || `Member #${sid}`,
+                    level: pm.level || '—',
+                    onlineStatus: 'Offline',
+                    lastActionRelative: 'Past War',
+                    state: 'Former',
+                    until: 0,
+                    isFormerMember: true
+                });
+                map.set(sid, rec);
+            }
+            rec.warAttacks += Number(pm.warAttacks || 0);
+            rec.outsideAttacks += Number(pm.outsideAttacks || 0);
+            rec.attacks += Number(pm.warAttacks || 0) + Number(pm.outsideAttacks || 0);
+            rec.assists += Number(pm.assists || 0);
+            rec.defendsWon += Number(pm.defendsWon || 0);
+            rec.defends += Number(pm.defendsWon || 0);
+            rec.warDefendsWon += Number(pm.warDefendsWon || pm.defendsWon || 0);
+            rec.outsideDefendsWon += Number(pm.outsideDefendsWon || 0);
+            rec.hitsTaken += Number(pm.hitsTaken ?? ((pm.warHitsTaken || 0) + (pm.outsideHitsTaken || 0)));
+            rec.warHitsTaken += Number(pm.warHitsTaken ?? pm.hitsTaken ?? 0);
+            rec.outsideHitsTaken += Number(pm.outsideHitsTaken || 0);
+            rec.warRespectEarned += Number(pm.warRespectEarned || 0);
+            rec.warRespectLeaked += Number(pm.warRespectLeaked || 0);
+            rec.warFlightSec += Number(pm.warFlightSec || 0);
+            rec.warFlightTrips += Number(pm.warFlightTrips || 0);
+            rec.warsIncludedCount += 1;
+        }
+    }
+
+    const out = [];
+    for (const rec of map.values()) {
+        rec.warRespectEarned = Math.round(rec.warRespectEarned * 100) / 100;
+        rec.warRespectLeaked = Math.round(rec.warRespectLeaked * 100) / 100;
+        rec.netWarRespect = Math.round((rec.warRespectEarned - rec.warRespectLeaked) * 100) / 100;
+        rec.score = Math.round(rec.warRespectEarned);
+        out.push(rec);
+    }
+    return out;
+}
+
+function renderMultiWarSummary(players) {
+    const el = document.getElementById('wb-multiwar-summary');
+    if (!el) return;
+    const liveId = getLiveWarIdFromData();
+    const isMulti = wbSelectedWarIds.length > 1 || (wbSelectedWarIds.length === 1 && wbSelectedWarIds[0] !== liveId);
+    if (!isMulti) {
+        el.classList.remove('visible');
+        return;
+    }
+    el.classList.add('visible');
+
+    const fmtFlightTotal = (sec) => {
+        const s = Math.max(0, Math.round(Number(sec) || 0));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        return h > 0 ? `${h}h ${m}m` : `${m}m`;
+    };
+
+    let totMade = 0, totTaken = 0, totEarned = 0, totLeaked = 0, totFlight = 0;
+    (players || []).forEach(p => {
+        totMade += Number(p.warAttacks ?? p.attacks ?? 0);
+        totTaken += Number(p.hitsTaken ?? ((p.warHitsTaken || 0) + (p.outsideHitsTaken || 0)));
+        totEarned += Number(p.warRespectEarned ?? p.score ?? 0);
+        totLeaked += Number(p.warRespectLeaked || 0);
+        totFlight += Number(p.warFlightSec || 0);
+    });
+    const totNet = totEarned - totLeaked;
+    const netSign = totNet > 0 ? '+' : totNet < 0 ? '-' : '';
+    const netColor = totNet > 0 ? 'var(--war-green)' : totNet < 0 ? 'var(--war-red)' : 'var(--text-secondary)';
+    const warNames = wbSelectedWarIds.map(id => {
+        const w = wbAvailableWars.find(x => String(x.id) === String(id));
+        if (!w) return `#${id}`;
+        return w.isOngoing ? `⚡ Live vs ${w.enemyName}` : `#${w.id} vs ${w.enemyName}`;
+    });
+    const summaryLabel = warNames.length <= 2 ? warNames.join(' + ') : `${wbSelectedWarIds.length} Wars Combined (${warNames.slice(0, 2).join(', ')} +${warNames.length - 2})`;
+    const loadingChip = wbLoadingWars ? `<span style="color:var(--war-amber);font-weight:700;">⏳ Scanning Torn logs...</span>` : '';
+
+    const html = `
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="color:var(--war-blue);">📊 ${summaryLabel}</strong>
+            ${loadingChip}
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-family:var(--font-mono);font-weight:700;">
+            <span>Made: <strong style="color:var(--war-green);">${totMade.toLocaleString()}</strong></span>
+            <span>Taken: <strong style="color:#ec4899;">${totTaken.toLocaleString()}</strong></span>
+            <span>Net: <strong style="color:${netColor};">${netSign}${Math.abs(totNet).toFixed(2)}</strong></span>
+            <span>Flight: <strong style="color:#38bdf8;">${fmtFlightTotal(totFlight)}</strong></span>
+            <button type="button" class="btn-filter" style="padding:2px 7px;font-size:0.68rem;" onclick="setFriendlyWarPreset('live')">✕ Reset</button>
+        </div>
+    `;
+    if (typeof window.wbSetHtmlSmooth === 'function') window.wbSetHtmlSmooth(el, html);
+    else el.innerHTML = html;
+}
+
+async function setFriendlyWarPreset(preset) {
+    wbWarPreset = preset;
+    if (wbAvailableWars.length === 0) {
+        await ensureAvailableWarsLoaded(true);
+    }
+    wbSelectedWarIds = resolveWarsForPreset(preset);
+    persistMultiWarPrefs();
+    updateMultiWarButtons();
+    renderWarPickerList();
+    await ensureSelectedWarSummariesLoaded();
+    renderFriendlyTable();
+    renderChart(getEffectiveFriendlyData());
+}
+
+function toggleWarPickerDrawer() {
+    wbWarPickerOpen = !wbWarPickerOpen;
+    const drawer = document.getElementById('wb-war-picker-drawer');
+    if (drawer) drawer.classList.toggle('open', wbWarPickerOpen);
+    updateMultiWarButtons();
+    if (wbWarPickerOpen && wbAvailableWars.length === 0) {
+        ensureAvailableWarsLoaded(true);
+    } else if (wbWarPickerOpen) {
+        renderWarPickerList();
+    }
+}
+
+function filterWarPicker(val) {
+    wbWarPickerSearch = val || '';
+    renderWarPickerList();
+}
+
+async function toggleWarSelection(warId, isChecked) {
+    const sid = String(warId);
+    wbWarPreset = 'custom';
+    if (isChecked) {
+        if (!wbSelectedWarIds.includes(sid)) wbSelectedWarIds = [...wbSelectedWarIds, sid];
+    } else {
+        wbSelectedWarIds = wbSelectedWarIds.filter(id => id !== sid);
+    }
+    persistMultiWarPrefs();
+    updateMultiWarButtons();
+    renderWarPickerList();
+    await ensureSelectedWarSummariesLoaded();
+    renderFriendlyTable();
+    renderChart(getEffectiveFriendlyData());
+}
+
+async function selectRecentWarsPreset(count) {
+    if (wbAvailableWars.length === 0) await ensureAvailableWarsLoaded(true);
+    wbWarPreset = 'custom';
+    wbSelectedWarIds = wbAvailableWars.slice(0, count).map(w => String(w.id));
+    persistMultiWarPrefs();
+    updateMultiWarButtons();
+    renderWarPickerList();
+    await ensureSelectedWarSummariesLoaded();
+    renderFriendlyTable();
+    renderChart(getEffectiveFriendlyData());
+}
+
+function toggleIncludeFormerMembers(checked) {
+    wbIncludeFormerMembers = !!checked;
+    persistMultiWarPrefs();
+    renderFriendlyTable();
+    renderChart(getEffectiveFriendlyData());
+}
+
 function updateFriendlySortHeaders() {
     const fields = ['member', 'hits', 'taken', 'net', 'flying'];
     fields.forEach(f => {
@@ -2865,9 +3427,15 @@ function renderFriendlyTable() {
     const container = document.getElementById('friendly-list');
     if (!container) return;
     updateFriendlySortHeaders();
+    updateMultiWarButtons();
+    if (wbAvailableWars.length === 0 && !wbWarsLoading && currentFriendlyData.length > 0) {
+        ensureAvailableWarsLoaded();
+    }
     const now = Math.floor(Date.now() / 1000);
 
-    let list = [...currentFriendlyData];
+    const sourceData = getEffectiveFriendlyData();
+    renderMultiWarSummary(sourceData);
+    let list = [...sourceData];
 
     if (friendlySearchTerm) {
         list = list.filter(p => (p.name || '').toLowerCase().includes(friendlySearchTerm) || String(p.id).includes(friendlySearchTerm));
@@ -2908,9 +3476,9 @@ function renderFriendlyTable() {
         return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
     });
 
-    document.getElementById('friendly-count').textContent = list.length === currentFriendlyData.length
-        ? `${currentFriendlyData.length}`
-        : `${list.length} / ${currentFriendlyData.length}`;
+    document.getElementById('friendly-count').textContent = list.length === sourceData.length
+        ? `${sourceData.length}`
+        : `${list.length} / ${sourceData.length}`;
 
     if (list.length === 0) {
         if (typeof window.wbSetHtmlSmooth === 'function') window.wbSetHtmlSmooth(container, '<div class="empty-state" style="padding:24px;">No friendly members match filter.</div>');
@@ -2951,9 +3519,12 @@ function renderFriendlyTable() {
         const flightTrips = Number(p.warFlightTrips || 0);
         const flightText = fmtFlight(flightSec);
         const flightSub = flightTrips > 0 ? `${flightTrips} trip${flightTrips === 1 ? '' : 's'}` : (isFlying ? 'In air now' : '0 trips');
+        const warSpanSuffix = wbSelectedWarIds.length > 1 ? ` • ${p.warsIncludedCount || 0}/${wbSelectedWarIds.length}w` : '';
 
         let statusText = '';
-        if (isHosp && p.until) {
+        if (p.isFormerMember) {
+            statusText = '<span class="wb-former-badge">Former Member</span>';
+        } else if (isHosp && p.until) {
             statusText = `<span data-until="${p.until}">🏥</span>`;
         } else if (isFlying) {
             statusText = '<span style="color:var(--war-blue);">✈️ Flying</span>';
@@ -2976,7 +3547,7 @@ function renderFriendlyTable() {
 
                 <div>
                     <div style="font-weight:800;font-family:var(--font-mono);color:var(--war-green);">${hits} hits</div>
-                    <div style="font-size:0.72rem;color:var(--text-tertiary);">${Math.round(score)} pts (${avg} avg)</div>
+                    <div style="font-size:0.72rem;color:var(--text-tertiary);">${Math.round(score)} pts (${avg} avg)${warSpanSuffix}</div>
                 </div>
 
                 <div style="text-align:right;">

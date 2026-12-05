@@ -34734,6 +34734,426 @@ app.get('/api/warboard/deep-matchup', async (req, res) => {
     }
 });
 
+// ── Live Warboard Multi-War Timeline & Cached Summaries ──
+const WB_PAST_WAR_CACHE_FILE = path.join(__dirname, 'data', 'warboard_past_war_summaries.json');
+let wbPastWarCache = {};
+try {
+    if (fs.existsSync(WB_PAST_WAR_CACHE_FILE)) {
+        wbPastWarCache = JSON.parse(fs.readFileSync(WB_PAST_WAR_CACHE_FILE, 'utf8')) || {};
+    }
+} catch (_) {
+    wbPastWarCache = {};
+}
+function saveWbPastWarCache() {
+    try {
+        fs.promises.writeFile(WB_PAST_WAR_CACHE_FILE, JSON.stringify(wbPastWarCache)).catch(() => {});
+    } catch (_) {}
+}
+const wbWarSummaryInFlight = new Map();
+
+async function getOrBuildPastWarSummary(fid, warId, apiKey, knownWarMeta = null) {
+    const sFid = String(fid);
+    const sWarId = String(warId);
+    const cacheKey = `${sFid}:${sWarId}`;
+    if (wbPastWarCache[cacheKey] && !wbPastWarCache[cacheKey].isOngoing) {
+        return wbPastWarCache[cacheKey];
+    }
+
+    const hostFacId = String(discordConfig.factionId || dynamicFactionId || '52355');
+    const arch = warAuditArchive && warAuditArchive[sWarId];
+    if (arch && Number(arch.v || 0) >= 6 && !arch.war?.isOngoing && Array.isArray(arch.members) && sFid === hostFacId) {
+        const wStart = Number(arch.war?.start || knownWarMeta?.start || 0);
+        const wEnd = Number(arch.war?.end || knownWarMeta?.end || 0);
+        const members = {};
+        for (const m of arch.members) {
+            const mId = String(m.id);
+            const flight = computeMemberWarFlight(mId, wStart, wEnd);
+            const warFlightSec = Math.max(Number(flight.warFlightSec || 0), Number(m.flightSec || 0));
+            const warFlightTrips = Math.max(Number(flight.warFlightTrips || 0), Number(m.flightTrips || 0));
+            const earned = Math.round(Number(m.respectEarned || 0) * 100) / 100;
+            const leaked = Math.round(Number(m.respectLeaked || 0) * 100) / 100;
+            const net = Math.round((earned - leaked) * 100) / 100;
+            const warTaken = Number(m.warHitsTaken ?? m.timesHit ?? 0);
+            const outTaken = Number(m.outsideHitsTaken || 0);
+            members[mId] = {
+                id: mId,
+                name: m.name || `Member #${mId}`,
+                level: m.level || 0,
+                warAttacks: Number(m.hitsMade || 0),
+                outsideAttacks: 0,
+                assists: Number(m.assists || 0),
+                defendsWon: Number(m.timesDefended || 0),
+                warDefendsWon: Number(m.timesDefended || 0),
+                outsideDefendsWon: 0,
+                hitsTaken: warTaken + outTaken,
+                warHitsTaken: warTaken,
+                outsideHitsTaken: outTaken,
+                warRespectEarned: earned,
+                warRespectLeaked: leaked,
+                netWarRespect: net,
+                warFlightSec,
+                warFlightTrips
+            };
+        }
+        const summary = {
+            id: sWarId,
+            enemyName: arch.war?.enemyName || knownWarMeta?.enemyName || 'Enemy Faction',
+            enemyId: arch.war?.enemyId || knownWarMeta?.enemyId || null,
+            ourScore: Number(arch.war?.ourScore ?? knownWarMeta?.ourScore ?? 0),
+            theirScore: Number(arch.war?.theirScore ?? knownWarMeta?.theirScore ?? 0),
+            start: wStart,
+            end: wEnd,
+            winner: Number(arch.war?.winner || knownWarMeta?.winner || 0),
+            isWon: Number(arch.war?.winner || 0) === Number(sFid) || Number(arch.war?.ourScore || 0) > Number(arch.war?.theirScore || 0),
+            isOngoing: false,
+            hasAttackLogs: true,
+            members
+        };
+        if (wEnd > 0 && summary.winner > 0) {
+            wbPastWarCache[cacheKey] = summary;
+            saveWbPastWarCache();
+        }
+        return summary;
+    }
+
+    if (wbWarSummaryInFlight.has(cacheKey)) {
+        return wbWarSummaryInFlight.get(cacheKey);
+    }
+
+    const workPromise = (async () => {
+        try {
+            const repKey = (sFid === hostFacId ? (getNextApiKey() || discordConfig.apiKey) : null) || apiKey;
+            let rep = null;
+            if (repKey) {
+                try {
+                    const repRes = await fetch(`https://api.torn.com/torn/${encodeURIComponent(sWarId)}?selections=rankedwarreport&key=${repKey}`, { signal: AbortSignal.timeout(8000) });
+                    const repData = await repRes.json();
+                    if (!repData.error && repData.rankedwarreport) rep = repData.rankedwarreport;
+                } catch (_) {}
+            }
+
+            const wStart = Number(rep?.war?.start || knownWarMeta?.start || 0);
+            const wEnd = Number(rep?.war?.end || knownWarMeta?.end || 0);
+            const winner = Number(rep?.war?.winner || knownWarMeta?.winner || 0);
+            const ourFac = rep?.factions?.[sFid] || {};
+            const enemyId = rep?.factions ? (Object.keys(rep.factions).find(k => String(k) !== sFid) || knownWarMeta?.enemyId || null) : (knownWarMeta?.enemyId || null);
+            const enemyFac = (enemyId && rep?.factions?.[enemyId]) ? rep.factions[enemyId] : {};
+
+            const mMap = {};
+            const ensureMember = (id, name, level) => {
+                const sid = String(id);
+                if (!mMap[sid]) {
+                    mMap[sid] = {
+                        id: sid,
+                        name: name || playerNameCache[sid] || `Member #${sid}`,
+                        level: level || 0,
+                        officialAttacks: 0,
+                        officialScore: 0,
+                        liveWarHits: 0,
+                        outsideAttacks: 0,
+                        assists: 0,
+                        warDefendsWon: 0,
+                        outsideDefendsWon: 0,
+                        warHitsTaken: 0,
+                        outsideHitsTaken: 0,
+                        liveEarned: 0,
+                        liveLeaked: 0
+                    };
+                }
+                return mMap[sid];
+            };
+
+            for (const [mId, rM] of Object.entries(ourFac.members || {})) {
+                const st = ensureMember(mId, rM.name, rM.level);
+                st.officialAttacks = Number(rM.attacks || 0);
+                st.officialScore = Number(rM.score || 0);
+            }
+
+            let pagesScanned = 0;
+            let atkKey = (sFid === hostFacId ? (discordConfig.apiKey || getNextApiKey()) : null) || apiKey;
+            if (atkKey && wStart > 0 && wEnd > wStart) {
+                let fromTs = wStart;
+                const seenAtk = new Set();
+                const MAX_PAGES = 25;
+                let triedFb = false;
+                while (fromTs < wEnd && pagesScanned < MAX_PAGES) {
+                    try {
+                        const atkRes = await fetch(`https://api.torn.com/faction/?selections=attacks&from=${fromTs}&to=${wEnd}&key=${atkKey}`, { signal: AbortSignal.timeout(8000) });
+                        const atkData = await atkRes.json();
+                        if (atkData.error || !atkData.attacks) {
+                            if (!triedFb) {
+                                const fb = (sFid === hostFacId ? (getNextApiKey() || discordConfig.apiKey) : null) || apiKey;
+                                if (fb && fb !== atkKey) {
+                                    triedFb = true;
+                                    atkKey = fb;
+                                    continue;
+                                }
+                            }
+                            break;
+                        }
+                        const atks = Object.entries(atkData.attacks || {});
+                        if (atks.length === 0) break;
+                        pagesScanned++;
+
+                        let maxTs = fromTs;
+                        let newCount = 0;
+                        for (const [aCode, atk] of atks) {
+                            const uid = atk.code || aCode || `${atk.attacker_id}_${atk.defender_id}_${atk.timestamp_ended}`;
+                            const ts = Number(atk.timestamp_ended || atk.timestamp_started || 0);
+                            if (ts > maxTs) maxTs = ts;
+                            if (seenAtk.has(uid)) continue;
+                            seenAtk.add(uid);
+                            newCount++;
+                            if (ts < wStart || ts > wEnd) continue;
+
+                            const aId = atk.attacker_id ? String(atk.attacker_id) : null;
+                            const dId = atk.defender_id ? String(atk.defender_id) : null;
+                            const aFac = atk.attacker_faction ? String(atk.attacker_faction) : '0';
+                            const dFac = atk.defender_faction ? String(atk.defender_faction) : '0';
+                            const isWin = ["Hospitalized", "Mugged", "Arrested", "Looted", "Assist", "Attacked", "Special"].includes(atk.result);
+                            const isDefendWin = ["Lost", "Draw", "Escape", "Stalemate", "Timeout", "Interrupted"].includes(atk.result);
+
+                            if (aId && aFac === sFid) {
+                                const st = ensureMember(aId, atk.attacker_name, 0);
+                                if (atk.result === 'Assist') {
+                                    st.assists++;
+                                } else if (isWin) {
+                                    const isEnemyHit = (enemyId && dFac === String(enemyId)) || (atk.modifiers && atk.modifiers.war) || (atk.ranked_war == 1);
+                                    if (isEnemyHit) {
+                                        st.liveWarHits++;
+                                        st.liveEarned += parseFloat(atk.respect_gain ?? atk.respect ?? 0) || 0;
+                                    } else {
+                                        st.outsideAttacks++;
+                                    }
+                                }
+                            }
+                            if (dId && dFac === sFid) {
+                                const st = ensureMember(dId, atk.defender_name, 0);
+                                if (isDefendWin) {
+                                    const isEnemyDef = (enemyId && aFac === String(enemyId)) || (atk.modifiers && atk.modifiers.war) || (atk.ranked_war == 1);
+                                    if (isEnemyDef) st.warDefendsWon++;
+                                    else st.outsideDefendsWon++;
+                                } else if (isWin) {
+                                    const isEnemyAtk = (enemyId && aFac === String(enemyId)) || (atk.modifiers && atk.modifiers.war) || (atk.ranked_war == 1);
+                                    if (isEnemyAtk) {
+                                        st.warHitsTaken++;
+                                        st.liveLeaked += parseFloat(atk.respect_gain ?? atk.respect ?? 0) || 0;
+                                    } else {
+                                        st.outsideHitsTaken++;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (atks.length < 95 || maxTs >= wEnd) break;
+                        fromTs = newCount > 0 ? maxTs : (maxTs + 1);
+                        await new Promise(r => setTimeout(r, 150));
+                    } catch (_) {
+                        break;
+                    }
+                }
+            }
+
+            const members = {};
+            for (const [mId, st] of Object.entries(mMap)) {
+                const warAttacks = Math.max(st.officialAttacks, st.liveWarHits);
+                const warRespectEarned = Math.round((st.liveEarned > 0 ? st.liveEarned : st.officialScore) * 100) / 100;
+                const warRespectLeaked = Math.round(st.liveLeaked * 100) / 100;
+                const netWarRespect = Math.round((warRespectEarned - warRespectLeaked) * 100) / 100;
+                const flight = (wStart > 0 && wEnd > wStart) ? computeMemberWarFlight(mId, wStart, wEnd) : { warFlightSec: 0, warFlightTrips: 0 };
+                members[mId] = {
+                    id: mId,
+                    name: st.name,
+                    level: st.level,
+                    warAttacks,
+                    outsideAttacks: st.outsideAttacks,
+                    assists: st.assists,
+                    defendsWon: st.warDefendsWon + st.outsideDefendsWon,
+                    warDefendsWon: st.warDefendsWon,
+                    outsideDefendsWon: st.outsideDefendsWon,
+                    hitsTaken: st.warHitsTaken + st.outsideHitsTaken,
+                    warHitsTaken: st.warHitsTaken,
+                    outsideHitsTaken: st.outsideHitsTaken,
+                    warRespectEarned,
+                    warRespectLeaked,
+                    netWarRespect,
+                    warFlightSec: flight.warFlightSec,
+                    warFlightTrips: flight.warFlightTrips
+                };
+            }
+
+            const ourScore = Number(ourFac.score ?? knownWarMeta?.ourScore ?? 0);
+            const theirScore = Number(enemyFac.score ?? knownWarMeta?.theirScore ?? 0);
+            const summary = {
+                id: sWarId,
+                enemyName: enemyFac.name || knownWarMeta?.enemyName || 'Enemy Faction',
+                enemyId: enemyId ? String(enemyId) : null,
+                ourScore,
+                theirScore,
+                start: wStart,
+                end: wEnd,
+                winner,
+                isWon: winner > 0 ? (winner === Number(sFid) || ourScore > theirScore) : (ourScore > theirScore),
+                isOngoing: false,
+                hasAttackLogs: pagesScanned > 0,
+                members
+            };
+            if (wEnd > 0 && winner > 0) {
+                wbPastWarCache[cacheKey] = summary;
+                saveWbPastWarCache();
+            }
+            return summary;
+        } finally {
+            wbWarSummaryInFlight.delete(cacheKey);
+        }
+    })();
+
+    wbWarSummaryInFlight.set(cacheKey, workPromise);
+    return workPromise;
+}
+
+app.get('/api/warboard/wars', async (req, res) => {
+    try {
+        const fid = String(resolveFactionId(req) || discordConfig.factionId || dynamicFactionId || '52355');
+        const hostFacId = String(discordConfig.factionId || dynamicFactionId || '52355');
+        const apiKey = req.userTornKey || req.headers['x-api-key'] || getFactionDiscordConfig(fid)?.apiKey || (fid === hostFacId ? (discordConfig.apiKey || TORN_API_KEY || getNextApiKey()) : null) || getNextApiKey();
+        if (!apiKey) return res.status(401).json({ success: false, error: 'Missing Torn API Key' });
+
+        let facData = await cachedTornFetch(`https://api.torn.com/faction/${encodeURIComponent(fid)}?selections=basic,rankedwars&key=${apiKey}`, `wb_wars_${fid}`, 30000);
+        if (facData && facData.error && facData.error.code === 6) {
+            facData = await cachedTornFetch(`https://api.torn.com/faction/?selections=basic,rankedwars&key=${apiKey}`, `wb_wars_${fid}_self`, 30000);
+        }
+        if (!facData || facData.error) {
+            return res.status(400).json({ success: false, error: facData?.error?.error || 'Failed to load faction wars' });
+        }
+
+        const resolvedFid = String(facData.ID || fid);
+        const nowSec = Math.floor(Date.now() / 1000);
+        const wars = [];
+        for (const [wId, wInfo] of Object.entries(facData.rankedwars || {})) {
+            if (!wInfo || !wInfo.war) continue;
+            const wStart = Number(wInfo.war.start || 0);
+            const wEnd = Number(wInfo.war.end || 0);
+            const winner = Number(wInfo.war.winner || 0);
+            const isOngoing = winner === 0 && wEnd === 0;
+            if (isOngoing && wStart > nowSec) continue; // skip unstarted future war
+
+            let enemyName = 'Unknown Faction';
+            let enemyId = null;
+            let ourScore = 0;
+            let theirScore = 0;
+            for (const [fId, fObj] of Object.entries(wInfo.factions || {})) {
+                if (String(fId) === resolvedFid) {
+                    ourScore = Number(fObj.score || 0);
+                } else {
+                    enemyId = String(fId);
+                    enemyName = fObj.name || 'Enemy Faction';
+                    theirScore = Number(fObj.score || 0);
+                }
+            }
+            const isCached = isOngoing || Boolean(wbPastWarCache[`${resolvedFid}:${wId}`] || (resolvedFid === hostFacId && warAuditArchive[wId] && Number(warAuditArchive[wId].v || 0) >= 6));
+            wars.push({
+                id: String(wId),
+                enemyName,
+                enemyId,
+                ourScore,
+                theirScore,
+                isOngoing,
+                isWon: !isOngoing && (winner === Number(resolvedFid) || ourScore > theirScore),
+                start: wStart,
+                end: isOngoing ? nowSec : wEnd,
+                winner,
+                cached: isCached
+            });
+        }
+        wars.sort((a, b) => (b.start || 0) - (a.start || 0));
+
+        // Non-blocking warmup of the most recent completed war for instant "+ Last War" toggle
+        const firstPast = wars.find(w => !w.isOngoing && !w.cached);
+        if (firstPast) {
+            getOrBuildPastWarSummary(resolvedFid, firstPast.id, apiKey, firstPast).catch(() => {});
+        }
+
+        res.json({ success: true, factionId: resolvedFid, wars });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.get('/api/warboard/war-summaries', async (req, res) => {
+    try {
+        const fid = String(resolveFactionId(req) || discordConfig.factionId || dynamicFactionId || '52355');
+        const hostFacId = String(discordConfig.factionId || dynamicFactionId || '52355');
+        const apiKey = req.userTornKey || req.headers['x-api-key'] || getFactionDiscordConfig(fid)?.apiKey || (fid === hostFacId ? (discordConfig.apiKey || TORN_API_KEY || getNextApiKey()) : null) || getNextApiKey();
+        const warIds = String(req.query.warIds || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 25);
+
+        const livePayload = lastGoodWarboardByFaction[fid] || (fid === hostFacId ? lastGoodWarboardPayload : null);
+        const liveWarId = (livePayload?.warInfo?.active && livePayload?.warInfo?.warId) ? String(livePayload.warInfo.warId) : null;
+
+        const summaries = {};
+        let uncachedBuilt = 0;
+        const MAX_UNCACHED_PER_REQ = 8;
+
+        for (const wId of warIds) {
+            if (liveWarId && wId === liveWarId && Array.isArray(livePayload.friendly)) {
+                const members = {};
+                for (const m of livePayload.friendly) {
+                    const mId = String(m.id);
+                    members[mId] = {
+                        id: mId,
+                        name: m.name,
+                        level: m.level || 0,
+                        warAttacks: Number(m.warAttacks ?? m.attacks ?? 0),
+                        outsideAttacks: Number(m.outsideAttacks || 0),
+                        assists: Number(m.assists || 0),
+                        defendsWon: Number(m.defendsWon ?? m.defends ?? 0),
+                        warDefendsWon: Number(m.warDefendsWon ?? m.defendsWon ?? 0),
+                        outsideDefendsWon: Number(m.outsideDefendsWon || 0),
+                        hitsTaken: Number(m.hitsTaken ?? ((m.warHitsTaken || 0) + (m.outsideHitsTaken || 0))),
+                        warHitsTaken: Number(m.warHitsTaken ?? m.hitsTaken ?? 0),
+                        outsideHitsTaken: Number(m.outsideHitsTaken || 0),
+                        warRespectEarned: Number(m.warRespectEarned ?? m.score ?? 0),
+                        warRespectLeaked: Number(m.warRespectLeaked || 0),
+                        netWarRespect: Number(m.netWarRespect ?? (Number(m.warRespectEarned ?? m.score ?? 0) - Number(m.warRespectLeaked || 0))),
+                        warFlightSec: Number(m.warFlightSec || 0),
+                        warFlightTrips: Number(m.warFlightTrips || 0)
+                    };
+                }
+                summaries[wId] = {
+                    id: wId,
+                    enemyName: livePayload.warInfo?.enemyFaction?.name || 'Opponent',
+                    enemyId: livePayload.warInfo?.enemyFaction?.id || null,
+                    ourScore: Number(livePayload.warInfo?.myFaction?.score || 0),
+                    theirScore: Number(livePayload.warInfo?.enemyFaction?.score || 0),
+                    start: Number(livePayload.warInfo?.start || 0),
+                    end: 0,
+                    isOngoing: true,
+                    hasAttackLogs: true,
+                    members
+                };
+                continue;
+            }
+
+            const cacheKey = `${fid}:${wId}`;
+            const alreadyCached = Boolean(wbPastWarCache[cacheKey] || (fid === hostFacId && warAuditArchive[wId] && Number(warAuditArchive[wId].v || 0) >= 6));
+            if (!alreadyCached && uncachedBuilt >= MAX_UNCACHED_PER_REQ) {
+                summaries[wId] = { id: wId, pending: true };
+                continue;
+            }
+            if (!alreadyCached) uncachedBuilt++;
+            if (!apiKey && !alreadyCached) {
+                summaries[wId] = { id: wId, error: 'Missing Torn API Key' };
+                continue;
+            }
+            summaries[wId] = await getOrBuildPastWarSummary(fid, wId, apiKey);
+        }
+
+        res.json({ success: true, factionId: fid, summaries });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 // ── Catch-All JSON Responders for /api/* (Guarantees valid JSON, never HTML) ──
 app.use('/api', (req, res) => {
     res.status(404).json({ success: false, error: `Endpoint not found: ${req.method} ${req.originalUrl}` });

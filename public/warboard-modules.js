@@ -337,6 +337,94 @@
 
     window.wbBuildSimWarboardPayload = function () { return generateSimWorld().payload; };
 
+    window.wbGetSimWarHistory = function () {
+        const sim = generateSimWorld();
+        const now = Math.floor(Date.now() / 1000);
+        const wi = sim.payload?.warInfo || {};
+        const us = wi.myFaction || {};
+        const them = wi.enemyFaction || {};
+        const pastSpecs = [
+            { id: 'sim_53521', enemyName: 'The Gambino Family', enemyId: '49012', ourScore: 7233, theirScore: 2716, isWon: true, daysAgo: 9 },
+            { id: 'sim_52111', enemyName: 'The Ravens', enemyId: '48201', ourScore: 5149, theirScore: 1195, isWon: true, daysAgo: 28 },
+            { id: 'sim_51235', enemyName: 'Run It Industries', enemyId: '55051', ourScore: 5738, theirScore: 1931, isWon: true, daysAgo: 49 },
+            { id: 'sim_50844', enemyName: 'The Hideout', enemyId: '47112', ourScore: 6439, theirScore: 1649, isWon: true, daysAgo: 56 }
+        ];
+        const wars = [
+            {
+                id: String(wi.warId || '99001'),
+                enemyName: them.name || 'Hydra Syndicate',
+                enemyId: them.id || '55051',
+                ourScore: Number(us.score || 0),
+                theirScore: Number(them.score || 0),
+                isOngoing: true,
+                isWon: false,
+                start: Number(wi.start || (now - 10800)),
+                end: now,
+                cached: true
+            },
+            ...pastSpecs.map(s => ({
+                id: s.id,
+                enemyName: s.enemyName,
+                enemyId: s.enemyId,
+                ourScore: s.ourScore,
+                theirScore: s.theirScore,
+                isOngoing: false,
+                isWon: s.isWon,
+                start: now - s.daysAgo * 86400,
+                end: now - (s.daysAgo - 1) * 86400,
+                cached: true
+            }))
+        ];
+        const summaries = {};
+        pastSpecs.forEach((sp, wIdx) => {
+            const members = {};
+            (sim.payload.friendly || []).forEach((m, idx) => {
+                const seed = ((idx + 3) * (wIdx + 5)) % 19;
+                const warAttacks = Math.max(0, Math.round((m.warAttacks || 10) * (0.65 + (seed % 7) * 0.1)));
+                const warHitsTaken = Math.max(0, (m.warHitsTaken ?? m.hitsTaken ?? 3) + (seed % 5) - 1);
+                const assists = Math.max(0, (m.assists || 0) + (seed % 3));
+                const defendsWon = Math.max(0, (m.defendsWon || 0) + (seed % 2));
+                const warRespectEarned = Math.round(warAttacks * (4.4 + (seed % 4) * 0.25) * 100) / 100;
+                const warRespectLeaked = Math.round(warHitsTaken * (3.9 + (seed % 3) * 0.35) * 100) / 100;
+                const netWarRespect = Math.round((warRespectEarned - warRespectLeaked) * 100) / 100;
+                const warFlightSec = (seed % 3 === 0) ? (1800 + (seed + idx) * 320) : 0;
+                const warFlightTrips = warFlightSec > 0 ? (1 + (seed % 3)) : 0;
+                members[String(m.id)] = {
+                    id: String(m.id),
+                    name: m.name,
+                    level: m.level,
+                    warAttacks,
+                    outsideAttacks: 0,
+                    assists,
+                    defendsWon,
+                    warDefendsWon: defendsWon,
+                    outsideDefendsWon: 0,
+                    hitsTaken: warHitsTaken,
+                    warHitsTaken,
+                    outsideHitsTaken: 0,
+                    warRespectEarned,
+                    warRespectLeaked,
+                    netWarRespect,
+                    warFlightSec,
+                    warFlightTrips
+                };
+            });
+            summaries[sp.id] = {
+                id: sp.id,
+                enemyName: sp.enemyName,
+                enemyId: sp.enemyId,
+                ourScore: sp.ourScore,
+                theirScore: sp.theirScore,
+                start: now - sp.daysAgo * 86400,
+                end: now - (sp.daysAgo - 1) * 86400,
+                isOngoing: false,
+                hasAttackLogs: true,
+                members
+            };
+        });
+        return { wars, summaries };
+    };
+
     // ─── Fetch Room & Deep Matchup Automatically ───────────────────────────────
     async function fetchRoomData(force = false) {
         if (window.wbIsSimActive || window.isWarSimulationActive) {
