@@ -10485,144 +10485,591 @@ app.post('/api/generate-recruit-msg', async (req, res) => {
 
 
 
+// ─── War Payouts Progress Tracker, Persistent Audit Cache & Full Data Engine ───
+const payoutLoadProgress = new Map(); // warId -> { warId, stage, pct, label, detail, updatedAt }
+function setPayoutProgress(warId, stage, pct, label, detail = '') {
+    if (!warId) return;
+    const key = String(warId).trim();
+    payoutLoadProgress.set(key, {
+        warId: key,
+        stage: String(stage || 'working'),
+        pct: Math.max(0, Math.min(100, Math.round(Number(pct) || 0))),
+        label: String(label || 'Loading war data...'),
+        detail: String(detail || ''),
+        updatedAt: Date.now()
+    });
+}
+
+app.get('/api/payout/load-progress', (req, res) => {
+    const warId = String(req.query.warId || req.query.reportId || '').trim();
+    if (!warId) {
+        return res.json({ success: true, progress: { stage: 'idle', pct: 0, label: 'Waiting for war selection...', detail: '' } });
+    }
+    const prog = payoutLoadProgress.get(warId) || { warId, stage: 'idle', pct: 0, label: 'Initializing war load...', detail: '' };
+    res.json({ success: true, progress: prog });
+});
+
+const PAYOUT_AUDIT_SCHEMA_VERSION = 4;
+const WAR_PAYOUT_AUDITS_FILE = path.join(__dirname, 'data', 'war_payout_audits.json');
+let payoutAuditsDiskCache = null;
+function loadPayoutAuditsDisk() {
+    if (payoutAuditsDiskCache) return payoutAuditsDiskCache;
+    try {
+        if (fs.existsSync(WAR_PAYOUT_AUDITS_FILE)) {
+            const parsed = JSON.parse(fs.readFileSync(WAR_PAYOUT_AUDITS_FILE, 'utf8'));
+            if (parsed && typeof parsed === 'object') {
+                payoutAuditsDiskCache = {
+                    combat: parsed.combat && typeof parsed.combat === 'object' ? parsed.combat : {},
+                    bounties: parsed.bounties && typeof parsed.bounties === 'object' ? parsed.bounties : {}
+                };
+                return payoutAuditsDiskCache;
+            }
+        }
+    } catch (e) {
+        console.warn('[WarPayouts] Failed loading disk audit cache:', e.message);
+    }
+    payoutAuditsDiskCache = { combat: {}, bounties: {} };
+    return payoutAuditsDiskCache;
+}
+function savePayoutAuditsDisk() {
+    try {
+        if (!payoutAuditsDiskCache) return;
+        const dir = path.dirname(WAR_PAYOUT_AUDITS_FILE);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(WAR_PAYOUT_AUDITS_FILE, JSON.stringify(payoutAuditsDiskCache), 'utf8');
+    } catch (e) {
+        console.warn('[WarPayouts] Failed saving disk audit cache:', e.message);
+    }
+}
+
+let payoutItemsCache = { ts: 0, items: null };
+async function getCachedTornItems(apiKey, fallbackKeys = []) {
+    const now = Date.now();
+    if (payoutItemsCache.items && (now - payoutItemsCache.ts) < 3600 * 1000) {
+        return payoutItemsCache.items;
+    }
+    const keysToTry = [...new Set([apiKey, ...fallbackKeys].filter(Boolean))];
+    for (const k of keysToTry) {
+        try {
+            const r = await fetch(`https://api.torn.com/torn/?selections=items&key=${k}`, { signal: AbortSignal.timeout(10000) });
+            const d = await r.json();
+            if (!d.error && d.items) {
+                payoutItemsCache = { ts: now, items: d.items };
+                return d.items;
+            }
+        } catch (_) {}
+    }
+    return payoutItemsCache.items || {};
+}
+
+function resolvePayoutApiContext(req) {
+    const targetFacIdHint = String(
+        req.query?.factionId ||
+        req.headers?.['x-faction-id'] ||
+        req.userSession?.factionId ||
+        discordConfig.factionId ||
+        dynamicFactionId ||
+        ''
+    ).trim();
+    const facCfg = targetFacIdHint ? getFactionDiscordConfig(targetFacIdHint) : null;
+    const rawUserKey = req.userTornKey || req.headers?.['x-api-key'] || req.query?.apiKey;
+    let apiKey = (rawUserKey && rawUserKey !== 'null' && rawUserKey !== 'undefined' && String(rawUserKey).trim() !== '')
+        ? String(rawUserKey).trim()
+        : null;
+    if (!apiKey && req.userSession) {
+        apiKey = facCfg?.apiKey || discordConfig.apiKey || null;
+    }
+    const fallbackKeys = [...new Set([
+        facCfg?.apiKey,
+        discordConfig.apiKey,
+        typeof getNextApiKey === 'function' ? getNextApiKey() : null
+    ].filter(k => k && typeof k === 'string' && k.trim() !== ''))];
+    return { targetFacIdHint, apiKey, fallbackKeys };
+}
+
+async function fetchTornJsonWithFallback(urlBuilder, primaryKey, fallbackKeys = [], timeoutMs = 9000) {
+    const keys = [...new Set([primaryKey, ...fallbackKeys].filter(Boolean))];
+    let lastData = null;
+    for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        try {
+            const res = await fetch(urlBuilder(k), { signal: AbortSignal.timeout(timeoutMs) });
+            const data = await res.json();
+            lastData = data;
+            if (!data.error) return { data, usedKey: k };
+            if ([2, 5, 6, 7, 8, 9, 14, 16].includes(Number(data.error.code))) {
+                if (Number(data.error.code) === 5) await new Promise(r => setTimeout(r, 350));
+                continue;
+            }
+            return { data, usedKey: k };
+        } catch (err) {
+            lastData = { error: { code: -1, error: err.message } };
+        }
+    }
+    return { data: lastData || { error: { code: -1, error: 'Torn API request failed' } }, usedKey: primaryKey };
+}
+
+function enrichShowcaseWar51235(showcaseData) {
+    if (!showcaseData || typeof showcaseData !== 'object') return showcaseData;
+    const members = Array.isArray(showcaseData.members) ? showcaseData.members : [];
+    let totalWarHits = 0, totalScore = 0, totalAssists = 0, totalOutsideHits = 0;
+    const normalizedMembers = members.map(m => {
+        const hits = Array.isArray(m.hits) ? m.hits : [];
+        let warAssists = 0, outsideHits = 0, retals = 0, overseasHits = 0;
+        for (const h of hits) {
+            if (h.r === 'Assist' && h.tgt) warAssists++;
+            else if (!h.tgt && h.r !== 'Assist') outsideHits++;
+            if (Number(h.ret || 1) > 1) retals++;
+            if (Number(h.os || 1) > 1) overseasHits++;
+        }
+        const officialWarHits = Number(m.attacks || 0);
+        const score = Number(m.score || 0);
+        totalWarHits += officialWarHits;
+        totalScore += score;
+        totalAssists += warAssists;
+        totalOutsideHits += outsideHits;
+        return {
+            ...m,
+            combat: m.combat || {
+                officialWarHits,
+                scrapedWarHits: hits.filter(h => h.tgt && h.r !== 'Assist').length,
+                warAssists,
+                outsideAssists: 0,
+                outsideHits,
+                retals,
+                overseasHits,
+                timesHit: 0,
+                warHitsTaken: 0,
+                outsideHitsTaken: 0,
+                enemyAssistsTaken: 0,
+                defendsWon: 0,
+                warDefendsWon: 0,
+                outsideDefendsWon: 0,
+                respectLeaked: 0
+            }
+        };
+    });
+    return {
+        ...showcaseData,
+        war: {
+            id: '51235',
+            ...(showcaseData.war || {}),
+            factionName: showcaseData.war?.factionName || 'Spider-Verse',
+            ourScore: showcaseData.war?.ourScore || 5738,
+            theirScore: showcaseData.war?.theirScore || 1931,
+            winner: showcaseData.war?.winner || 52355,
+            isOngoing: false
+        },
+        warTotals: showcaseData.warTotals || {
+            totalWarHits,
+            totalScore: Math.round(totalScore * 100) / 100,
+            totalAssists,
+            totalOutsideHits,
+            totalTimesHit: 0,
+            totalWarHitsTaken: 0,
+            totalOutsideHitsTaken: 0,
+            totalDefendsWon: 0,
+            totalRespectLeaked: 0,
+            attacksAudited: normalizedMembers.reduce((s, m) => s + (m.hits?.length || 0), 0)
+        },
+        members: normalizedMembers
+    };
+}
+
 app.get('/api/past-war', async (req, res) => {
-    const reportId = req.query.reportId;
-    if (String(reportId) === '51235') {
+    const reportId = String(req.query.reportId || '').trim();
+    const force = req.query.force === '1' || req.query.force === 'true';
+    if (!reportId) return res.status(400).json({ error: "Missing reportId parameter." });
+
+    if (reportId === '51235') {
         const showcasePath = path.join(__dirname, 'data', 'showcase_war_51235.json');
         if (fs.existsSync(showcasePath)) {
             try {
+                setPayoutProgress(reportId, 'combat_done', 58, 'Loaded Showcase War #51235 combat records', 'Instant showcase snapshot');
                 const showcaseData = JSON.parse(fs.readFileSync(showcasePath, 'utf8'));
-                return res.json(showcaseData);
-            } catch(e) {}
+                return res.json(enrichShowcaseWar51235(showcaseData));
+            } catch (e) {}
         }
     }
-    const apiKey = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey;
-    if (!apiKey) return res.status(401).json({ error: "No API Key provided. Please configure an API key in Settings." });
+
+    const { targetFacIdHint, apiKey, fallbackKeys } = resolvePayoutApiContext(req);
+    if (!apiKey) return res.status(401).json({ error: "No API Key provided. Please sign in or configure an API key in Settings." });
+
     try {
-        await verifySubscription(apiKey);
-        const [userRes, reportRes, itemsRes] = await Promise.all([
-            fetch(`https://api.torn.com/user/?selections=profile&key=${apiKey}`),
-            fetch(`https://api.torn.com/torn/${reportId}?selections=rankedwarreport&key=${apiKey}`),
-            fetch(`https://api.torn.com/torn/?selections=items&key=${apiKey}`)
+        setPayoutProgress(reportId, 'report', 8, 'Fetching Ranked War Report & Cache Rewards...', `War #${reportId}`);
+        if (!req.userSession) {
+            try { await verifySubscription(apiKey); } catch (_) {}
+        }
+
+        const [userWrap, reportWrap, facWrap, itemsMap] = await Promise.all([
+            fetchTornJsonWithFallback(k => `https://api.torn.com/user/?selections=profile&key=${k}`, apiKey, fallbackKeys, 7000),
+            fetchTornJsonWithFallback(k => `https://api.torn.com/torn/${reportId}?selections=rankedwarreport&key=${k}`, apiKey, fallbackKeys, 9000),
+            fetchTornJsonWithFallback(k => targetFacIdHint
+                ? `https://api.torn.com/faction/${targetFacIdHint}?selections=basic,rankedwars&key=${k}`
+                : `https://api.torn.com/faction/?selections=basic,rankedwars&key=${k}`, apiKey, fallbackKeys, 9000),
+            getCachedTornItems(apiKey, fallbackKeys)
         ]);
-        const userData = await userRes.json(); const reportData = await reportRes.json(); const itemsData = await itemsRes.json();
-        if (userData.error) return res.status(400).json({ error: "Invalid API Key." });
-        if (reportData.error) return res.status(400).json({ error: "Torn API Error: " + reportData.error.error });
+
+        const userData = userWrap.data || {};
+        const reportData = reportWrap.data || {};
+        const facData = facWrap.data || {};
+        const activeWorkingKey = reportWrap.usedKey || facWrap.usedKey || userWrap.usedKey || apiKey;
+
+        const hasReport = Boolean(reportData && !reportData.error && reportData.rankedwarreport && reportData.rankedwarreport.factions);
+        const rwFallback = (!hasReport && facData && !facData.error && facData.rankedwars)
+            ? facData.rankedwars[reportId]
+            : null;
+
+        if (!hasReport && !rwFallback) {
+            if (reportData?.error?.code === 2 && userData?.error?.code === 2) {
+                return res.status(400).json({ error: "Invalid API Key." });
+            }
+            const errMsg = reportData?.error?.error || facData?.error?.error || `Ranked War #${reportId} not found.`;
+            return res.status(400).json({ error: "Torn API Error: " + errMsg });
+        }
+
+        const myUserId = userData?.player_id ? String(userData.player_id) : null;
+        const userFacId = userData?.faction?.faction_id ? String(userData.faction.faction_id) : (facData?.ID ? String(facData.ID) : (targetFacIdHint || null));
+        const factionsObj = hasReport ? reportData.rankedwarreport.factions : (rwFallback.factions || {});
+        const warMetaObj = hasReport ? reportData.rankedwarreport.war : (rwFallback.war || {});
 
         let correctFacId = null;
         let enemyFacId = null;
-        const myUserId = userData.player_id.toString();
-
-        for (let [facId, facData] of Object.entries(reportData.rankedwarreport.factions)) {
-            if (facData.members && facData.members[myUserId]) { correctFacId = facId; } else { enemyFacId = facId; }
+        for (const [fId, fData] of Object.entries(factionsObj)) {
+            if (myUserId && fData.members && fData.members[myUserId]) {
+                correctFacId = String(fId);
+            }
         }
-
+        if (!correctFacId && userFacId && factionsObj[userFacId]) {
+            correctFacId = String(userFacId);
+        }
         if (!correctFacId) {
-            correctFacId = userData.faction?.faction_id ? userData.faction.faction_id.toString() : null;
-            if (correctFacId && reportData.rankedwarreport.factions[correctFacId]) {
-                enemyFacId = Object.keys(reportData.rankedwarreport.factions).find(id => id !== correctFacId);
-            }
+            const facKeys = Object.keys(factionsObj);
+            if (facKeys.length >= 1) correctFacId = String(facKeys[0]);
         }
+        enemyFacId = Object.keys(factionsObj).find(id => String(id) !== String(correctFacId)) || null;
 
-        let myFactionWarData = correctFacId ? reportData.rankedwarreport?.factions[correctFacId] : null;
-        if (!myFactionWarData) {
-            const facKeys = Object.keys(reportData.rankedwarreport?.factions || {});
-            if (facKeys.length >= 2) {
-                correctFacId = facKeys[0];
-                enemyFacId = facKeys[1];
-                myFactionWarData = reportData.rankedwarreport.factions[correctFacId];
-            }
-        }
+        const myFactionWarData = correctFacId ? factionsObj[correctFacId] : null;
+        const enemyFactionWarData = enemyFacId ? factionsObj[enemyFacId] : null;
         if (!myFactionWarData) return res.status(400).json({ error: "War Report factions data unavailable." });
 
-        let totalCacheValue = 0; let cachesWon = [];
+        const nowSec = Math.floor(Date.now() / 1000);
+        const isOngoing = !warMetaObj?.winner || Number(warMetaObj.winner) === 0;
+        const warStart = Number(warMetaObj?.start || 0);
+        const warEnd = isOngoing ? nowSec : Number(warMetaObj?.end || nowSec);
+        const ourScore = Number(myFactionWarData.score || 0);
+        const theirScore = Number(enemyFactionWarData?.score || 0);
+        const ourFactionName = myFactionWarData.name || facData?.name || "Our Faction";
+        const enemyFactionName = enemyFactionWarData?.name || "Enemy Faction";
+
+        let totalCacheValue = 0;
+        const cachesWon = [];
         if (myFactionWarData?.rewards?.items) {
-            for (let [itemId, itemInfo] of Object.entries(myFactionWarData.rewards.items)) {
-                const iv = itemsData.items?.[itemId]?.market_value || 0;
-                totalCacheValue += iv * itemInfo.quantity;
-                cachesWon.push({ name: itemInfo.name || "Cache", quantity: itemInfo.quantity, marketValue: iv, totalValue: iv * itemInfo.quantity });
+            for (const [itemId, itemInfo] of Object.entries(myFactionWarData.rewards.items)) {
+                const iv = Number(itemsMap?.[itemId]?.market_value || 0);
+                const qty = Number(itemInfo.quantity || 0);
+                totalCacheValue += iv * qty;
+                cachesWon.push({
+                    itemId,
+                    name: itemInfo.name || itemsMap?.[itemId]?.name || "Cache",
+                    quantity: qty,
+                    marketValue: iv,
+                    totalValue: iv * qty
+                });
             }
         }
 
-        const warStart = reportData.rankedwarreport?.war?.start || 0;
-        const warEnd = reportData.rankedwarreport?.war?.end || Math.floor(Date.now() / 1000);
+        const diskAudits = loadPayoutAuditsDisk();
+        const memKey = `combat_${reportId}`;
+        if (!force) {
+            if (!isOngoing && diskAudits.combat[reportId] && diskAudits.combat[reportId].v === PAYOUT_AUDIT_SCHEMA_VERSION) {
+                setPayoutProgress(reportId, 'combat_done', 58, 'Loaded verified war combat audit from cache', `${diskAudits.combat[reportId].data.warTotals?.attacksAudited || 0} combat logs verified`);
+                return res.json(diskAudits.combat[reportId].data);
+            }
+            if (warScrapeCache_v2[memKey] && warScrapeCache_v2[memKey].v === PAYOUT_AUDIT_SCHEMA_VERSION && (Date.now() - warScrapeCache_v2[memKey].ts) < 25000) {
+                setPayoutProgress(reportId, 'combat_done', 58, 'Loaded recent live combat snapshot', `${warScrapeCache_v2[memKey].data.warTotals?.attacksAudited || 0} combat logs`);
+                return res.json(warScrapeCache_v2[memKey].data);
+            }
+        }
 
-        let advancedStats = {};
-        if (warScrapeCache_v2[reportId]) {
-            advancedStats = warScrapeCache_v2[reportId];
-        } else {
-            let toTimestamp = warEnd;
-            let keepScraping = true;
-            let pageCount = 0;
-            
-            while (keepScraping && pageCount < 200) { 
-                const attackRes = await fetch(`https://api.torn.com/faction/?selections=attacks&to=${toTimestamp}&key=${apiKey}`);
-                const attackData = await attackRes.json();
-                
-                if (attackData.error || !attackData.attacks) break;
-                
-                let attacks = Object.values(attackData.attacks);
-                if (attacks.length === 0) break;
-                
-                let oldestTime = toTimestamp;
-                
-                for (let atk of attacks) {
-                    if (atk.timestamp_ended < oldestTime) oldestTime = atk.timestamp_ended;
-                    
-                    if (atk.timestamp_ended < warStart) { keepScraping = false; continue; }
-                    if (atk.timestamp_ended > warEnd) continue;
-                    
-                    let isWin = ["Hospitalized", "Mugged", "Arrested", "Looted", "Assist", "Attacked", "Special"].includes(atk.result);
-                    if (isWin && atk.attacker_faction && atk.attacker_faction.toString() === correctFacId) {
-                        let uId = atk.attacker_id.toString();
-                        if (!advancedStats[uId]) advancedStats[uId] = { hits: [] };
-                        
-                        let isEnemy = (atk.defender_faction !== undefined && atk.defender_faction.toString() === enemyFacId);
-                        advancedStats[uId].hits.push({
-                            t: atk.timestamp_ended,
-                            r: atk.result,
-                            ff: atk.modifiers?.fair_fight || 1.0,
-                            ret: atk.modifiers?.retaliation || 1.0,
-                            os: atk.modifiers?.overseas || 1.0,
-                            res: atk.respect || 0,
-                            tgt: isEnemy ? 1 : 0
-                        });
+        const reportMembers = hasReport ? (myFactionWarData.members || {}) : (facData?.members || {});
+        const enemyMembers = hasReport ? (enemyFactionWarData?.members || {}) : {};
+        const ourMemberIds = new Set(Object.keys(reportMembers).map(String));
+        if (facData && String(facData.ID || '') === String(correctFacId) && facData.members) {
+            for (const mId of Object.keys(facData.members)) ourMemberIds.add(String(mId));
+        }
+        const enemyMemberIds = new Set(Object.keys(enemyMembers).map(String));
+
+        const memberStats = {};
+        const ensureMember = (id, name = null, officialAttacks = 0, officialScore = 0) => {
+            const sid = String(id);
+            if (!memberStats[sid]) {
+                memberStats[sid] = {
+                    id: sid,
+                    name: name || reportMembers[sid]?.name || facData?.members?.[sid]?.name || `Member #${sid}`,
+                    officialAttacks: Number(officialAttacks || reportMembers[sid]?.attacks || 0),
+                    officialScore: Number(officialScore || reportMembers[sid]?.score || 0),
+                    hits: [],
+                    combat: {
+                        officialWarHits: Number(officialAttacks || reportMembers[sid]?.attacks || 0),
+                        scrapedWarHits: 0,
+                        scrapedWarScore: 0,
+                        warAssists: 0,
+                        outsideAssists: 0,
+                        outsideHits: 0,
+                        retals: 0,
+                        overseasHits: 0,
+                        timesHit: 0,
+                        warHitsTaken: 0,
+                        outsideHitsTaken: 0,
+                        enemyAssistsTaken: 0,
+                        defendsWon: 0,
+                        warDefendsWon: 0,
+                        outsideDefendsWon: 0,
+                        respectLeaked: 0
+                    }
+                };
+            } else if (name && memberStats[sid].name.startsWith('Member #')) {
+                memberStats[sid].name = name;
+            }
+            return memberStats[sid];
+        };
+
+        for (const [id, m] of Object.entries(reportMembers)) {
+            ensureMember(id, m.name, hasReport ? m.attacks : 0, hasReport ? m.score : 0);
+        }
+
+        const atkFallbackKeys = [...new Set([activeWorkingKey, ...fallbackKeys].filter(Boolean))];
+        const WIN_RESULTS = new Set(['Hospitalized', 'Mugged', 'Attacked', 'Arrested', 'Special', 'Looted']);
+        const DEFEND_WIN_RESULTS = new Set(['Lost', 'Stalemate', 'Escape', 'Timeout']);
+        const seenAttackIds = new Set();
+
+        let cursorTo = warEnd + 360;
+        let pageCount = 0;
+        const MAX_PAGES = 250;
+        const estDuration = Math.max(3600, warEnd - warStart);
+
+        setPayoutProgress(reportId, 'attacks', 12, 'Scanning war attacks, assists & hits taken...', 'Connecting to Torn faction attack logs');
+
+        while (cursorTo >= warStart && pageCount < MAX_PAGES) {
+            const pageUrl = (k) => `https://api.torn.com/faction/?selections=attacks&to=${cursorTo}&key=${k}`;
+            const atkWrap = await fetchTornJsonWithFallback(pageUrl, activeWorkingKey, atkFallbackKeys, 9000);
+            const attackData = atkWrap.data;
+            if (!attackData || attackData.error || !attackData.attacks) break;
+
+            const atkEntries = Object.entries(attackData.attacks);
+            if (atkEntries.length === 0) break;
+
+            pageCount++;
+            let minTs = cursorTo;
+            let newCount = 0;
+
+            for (const [atkKeyId, atk] of atkEntries) {
+                const ts = Number(atk.timestamp_ended || atk.timestamp_started || 0);
+                if (ts > 0 && ts < minTs) minTs = ts;
+
+                const uniqueAtkId = String(atkKeyId || atk.code || `${ts}_${atk.attacker_id}_${atk.defender_id}_${atk.result}`);
+                if (seenAttackIds.has(uniqueAtkId)) continue;
+                seenAttackIds.add(uniqueAtkId);
+                newCount++;
+
+                if (ts < warStart || ts > warEnd) continue;
+
+                const atkUid = atk.attacker_id ? String(atk.attacker_id) : '';
+                const defUid = atk.defender_id ? String(atk.defender_id) : '';
+                const atkFacStr = atk.attacker_faction !== undefined && atk.attacker_faction !== null ? String(atk.attacker_faction) : '';
+                const defFacStr = atk.defender_faction !== undefined && atk.defender_faction !== null ? String(atk.defender_faction) : '';
+                const isRankedWarFlag = (atk.ranked_war == 1 || atk.ranked_war === true);
+
+                const isOurAttacker = (atkFacStr === String(correctFacId)) ||
+                    (!atkFacStr && atkUid && ourMemberIds.has(atkUid) && defFacStr !== String(correctFacId));
+                const isOurDefender = (defFacStr === String(correctFacId)) ||
+                    (!defFacStr && defUid && Boolean(reportMembers[defUid]));
+                const isEnemyDefender = (defFacStr === String(enemyFacId)) ||
+                    (defUid && enemyMemberIds.has(defUid));
+                const isEnemyAttacker = (atkFacStr === String(enemyFacId)) ||
+                    (atkUid && enemyMemberIds.has(atkUid));
+
+                if (isOurAttacker && atkUid) {
+                    const ms = ensureMember(atkUid, atk.attacker_name || null);
+                    const resVal = Number(atk.respect_gain ?? atk.respect ?? 0);
+                    const ff = Number(atk.modifiers?.fair_fight || 1.0);
+                    const ret = Number(atk.modifiers?.retaliation || 1.0);
+                    const os = Number(atk.modifiers?.overseas || 1.0);
+                    const resultStr = String(atk.result || '');
+
+                    if (resultStr === 'Assist') {
+                        if (isEnemyDefender || isRankedWarFlag) {
+                            ms.combat.warAssists++;
+                            ms.hits.push({ t: ts, r: 'Assist', ff, ret, os, res: 0, tgt: 1, rw: 0 });
+                        } else {
+                            ms.combat.outsideAssists++;
+                        }
+                    } else if (WIN_RESULTS.has(resultStr)) {
+                        const isWarTargetHit = isRankedWarFlag || (!hasReport && isEnemyDefender);
+                        if (isWarTargetHit) {
+                            ms.combat.scrapedWarHits++;
+                            ms.combat.scrapedWarScore += resVal;
+                            if (ret > 1) ms.combat.retals++;
+                            if (os > 1) ms.combat.overseasHits++;
+                            ms.hits.push({ t: ts, r: resultStr, ff, ret, os, res: resVal, tgt: 1, rw: 1 });
+                        } else {
+                            ms.combat.outsideHits++;
+                            if (os > 1) ms.combat.overseasHits++;
+                            ms.hits.push({ t: ts, r: resultStr, ff, ret, os, res: resVal, tgt: 0, rw: 0 });
+                        }
                     }
                 }
-                toTimestamp = oldestTime - 1;
-                pageCount++;
-                await new Promise(r => setTimeout(r, 250)); 
+
+                if (isOurDefender && defUid) {
+                    const ms = ensureMember(defUid, atk.defender_name || null);
+                    const resultStr = String(atk.result || '');
+                    const isEnemyAttack = isRankedWarFlag || isEnemyAttacker;
+
+                    if (WIN_RESULTS.has(resultStr)) {
+                        ms.combat.timesHit++;
+                        if (isEnemyAttack) {
+                            ms.combat.warHitsTaken++;
+                            ms.combat.respectLeaked += Number(atk.respect_gain ?? atk.respect ?? 0);
+                        } else {
+                            ms.combat.outsideHitsTaken++;
+                        }
+                    } else if (resultStr === 'Assist') {
+                        ms.combat.enemyAssistsTaken++;
+                    } else if (DEFEND_WIN_RESULTS.has(resultStr) || /lost|stalemate|escape|timeout/i.test(resultStr)) {
+                        ms.combat.defendsWon++;
+                        if (isEnemyAttack) ms.combat.warDefendsWon++;
+                        else ms.combat.outsideDefendsWon++;
+                    }
+                }
             }
-            warScrapeCache_v2[reportId] = advancedStats;
+
+            const progressRatio = Math.min(1, Math.max(0, (warEnd - minTs) / estDuration));
+            const pct = Math.min(56, Math.round(14 + progressRatio * 42));
+            setPayoutProgress(
+                reportId,
+                'attacks',
+                pct,
+                'Scanning war attacks, assists & hits taken...',
+                `Page ${pageCount} · ${seenAttackIds.size.toLocaleString()} combat logs audited`
+            );
+
+            if (minTs < warStart || atkEntries.length < 95) break;
+            if (minTs < cursorTo && newCount > 0) {
+                cursorTo = minTs; // Preserve same-second boundary overlap; seenAttackIds dedups
+            } else {
+                cursorTo = minTs - 1;
+            }
+            await new Promise(r => setTimeout(r, 120));
         }
 
-        let formattedMembers = [];
-        const members = myFactionWarData.members || {};
-        for (let [id, m] of Object.entries(members)) {
-            let pStats = advancedStats[id] || { hits: [] };
+        let totalWarHits = 0;
+        let totalScore = 0;
+        let totalAssists = 0;
+        let totalOutsideHits = 0;
+        let totalTimesHit = 0;
+        let totalWarHitsTaken = 0;
+        let totalOutsideHitsTaken = 0;
+        let totalDefendsWon = 0;
+        let totalRespectLeaked = 0;
+
+        const formattedMembers = [];
+        const allIds = new Set([...Object.keys(reportMembers), ...Object.keys(memberStats)]);
+        for (const id of allIds) {
+            const rM = reportMembers[id];
+            const ms = ensureMember(id, rM?.name || memberStats[id]?.name);
+
+            const officialAttacks = (hasReport && rM) ? Number(rM.attacks || 0) : ms.combat.scrapedWarHits;
+            const officialScore = (hasReport && rM) ? Number(rM.score || 0) : (Math.round(ms.combat.scrapedWarScore * 100) / 100);
+
+            ms.combat.officialWarHits = officialAttacks;
+            ms.combat.respectLeaked = Math.round(ms.combat.respectLeaked * 100) / 100;
+
+            if (hasReport && ms.combat.scrapedWarHits < officialAttacks) {
+                const warOnly = ms.hits.filter(h => h.tgt && h.r !== 'Assist');
+                const avgFF = warOnly.length > 0
+                    ? Number((warOnly.reduce((s, h) => s + Number(h.ff || 1), 0) / warOnly.length).toFixed(2))
+                    : 1.0;
+                const missing = officialAttacks - ms.combat.scrapedWarHits;
+                for (let k = 0; k < missing; k++) {
+                    ms.hits.push({ t: warStart, r: 'Hospitalized', ff: avgFF, ret: 1.0, os: 1.0, res: 0, tgt: 1, rw: 1, synthetic: true });
+                }
+            }
+
+            const hasAnyActivity = officialAttacks > 0 || officialScore > 0 || ms.hits.length > 0 ||
+                ms.combat.timesHit > 0 || ms.combat.defendsWon > 0 || ms.combat.warAssists > 0 || Boolean(rM);
+            if (!hasAnyActivity) continue;
+
+            totalWarHits += officialAttacks;
+            totalScore += officialScore;
+            totalAssists += ms.combat.warAssists;
+            totalOutsideHits += ms.combat.outsideHits;
+            totalTimesHit += ms.combat.timesHit;
+            totalWarHitsTaken += ms.combat.warHitsTaken;
+            totalOutsideHitsTaken += ms.combat.outsideHitsTaken;
+            totalDefendsWon += ms.combat.defendsWon;
+            totalRespectLeaked += ms.combat.respectLeaked;
+
             formattedMembers.push({
-                id,
-                name: m.name,
-                attacks: m.attacks || 0,
-                score: m.score || 0,
-                hits: pStats.hits
+                id: String(id),
+                name: ms.name,
+                attacks: officialAttacks,
+                score: officialScore,
+                hits: ms.hits,
+                combat: ms.combat
             });
         }
 
-        const enemyFactionName = (enemyFacId && reportData.rankedwarreport?.factions?.[enemyFacId]?.name) || "Enemy Faction";
-        res.json({
+        const payload = {
             success: true,
             war: {
+                id: reportId,
                 start: warStart,
                 end: warEnd,
+                isOngoing,
+                winner: Number(warMetaObj?.winner || 0),
                 factionId: correctFacId,
+                factionName: ourFactionName,
+                ourScore,
                 enemyFactionId: enemyFacId,
-                enemyName: enemyFactionName
+                enemyName: enemyFactionName,
+                theirScore
+            },
+            warTotals: {
+                totalWarHits,
+                totalScore: Math.round(totalScore * 100) / 100,
+                totalAssists,
+                totalOutsideHits,
+                totalTimesHit,
+                totalWarHitsTaken,
+                totalOutsideHitsTaken,
+                totalDefendsWon,
+                totalRespectLeaked: Math.round(totalRespectLeaked * 100) / 100,
+                attacksAudited: seenAttackIds.size
             },
             members: formattedMembers,
-            rewards: { totalCacheValue, caches: cachesWon, points: myFactionWarData?.rewards?.points||0, respect: myFactionWarData?.rewards?.respect||0 }
-        });
-    } catch (err) { res.status(403).json({ error: err.message }); }
+            rewards: {
+                totalCacheValue,
+                caches: cachesWon,
+                points: Number(myFactionWarData?.rewards?.points || 0),
+                respect: Number(myFactionWarData?.rewards?.respect || 0)
+            }
+        };
+
+        if (!isOngoing) {
+            diskAudits.combat[reportId] = { v: PAYOUT_AUDIT_SCHEMA_VERSION, ts: Date.now(), data: payload };
+            savePayoutAuditsDisk();
+        } else {
+            warScrapeCache_v2[memKey] = { v: PAYOUT_AUDIT_SCHEMA_VERSION, ts: Date.now(), data: payload };
+        }
+
+        setPayoutProgress(reportId, 'combat_done', 58, 'Combat logs reconciled — auditing war bounties...', `${seenAttackIds.size.toLocaleString()} combat logs audited`);
+        res.json(payload);
+    } catch (err) {
+        console.error('[PastWar API] Error:', err);
+        setPayoutProgress(reportId, 'error', 0, 'Combat audit failed', err.message);
+        res.status(500).json({ error: err.message });
+    }
 });
 
 app.use(['/api/claims', '/api/claim', '/api/unclaim'], (req, res, next) => {
@@ -10707,194 +11154,373 @@ app.post('/api/update-stats', (req, res) => {
     res.json({ success: true, stats: totalStats });
 });
 
-// ── War Bounty Reimbursements Engine (Multi-Key Friendly War Bounty Tracker) ───
+// ── War Bounty Reimbursements Engine (PersonalStats + Multi-Page Event Audit) ───
 const warBountyReimbursementsCache = new Map(); // key -> { timestamp, data }
 const WAR_BOUNTY_REIMBURSE_TTL_MS = 30 * 1000;
 
 app.get('/api/war-bounty-reimbursements', async (req, res) => {
-    const apiKey = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey;
-    if (!apiKey || apiKey === 'null' || apiKey.trim() === '') return res.status(401).json({ error: 'Authentication required' });
     const reportId = req.query.reportId ? String(req.query.reportId).trim() : '';
     let warStart = req.query.warStart ? Number(req.query.warStart) : 0;
     let warEnd = req.query.warEnd ? Number(req.query.warEnd) : 0;
-    const force = req.query.force === 'true';
+    const force = req.query.force === '1' || req.query.force === 'true';
 
+    // Showcase War #51235 fast path
+    if (reportId === '51235') {
+        const sStart = 1792094400;
+        const sEnd = 1792213208;
+        const bh = loadWarBountiesHistory();
+        const showcasePlacers = [];
+        const placed = Object.values(bh.placed || {}).filter(e => e.timestamp >= sStart && e.timestamp <= sEnd);
+        if (placed.length > 0) {
+            const byP = {};
+            for (const p of placed) {
+                const match = (p.rawText || '').match(/profiles\.php\?XID=(\d+)[^>]*>([^<]+)<\/a>.*?\$([0-9,]+)/i);
+                const pid = match ? Number(match[1]) : 4460876;
+                const pname = match ? match[2] : (p.targetName || 'Essential_Salt');
+                const reward = match ? parseInt(match[3].replace(/,/g, ''), 10) : (p.amount || 201000);
+                const costWithFee = Math.round(reward * 1.5);
+                if (!byP[pid]) {
+                    byP[pid] = {
+                        placerId: pid, placerName: pname, hasLinkedKey: true,
+                        bountiesCount: 0, friendlyBountiesCount: 0, enemyBountiesCount: 0, unattributedBountiesCount: 0,
+                        totalSpent: 0, totalRewardFace: 0,
+                        friendlyCostWithFee: 0, friendlyRewardFace: 0,
+                        enemyCostWithFee: 0, enemyRewardFace: 0,
+                        targets: [], events: []
+                    };
+                }
+                byP[pid].bountiesCount++;
+                byP[pid].friendlyBountiesCount++;
+                byP[pid].totalSpent += costWithFee;
+                byP[pid].totalRewardFace += reward;
+                byP[pid].friendlyCostWithFee += costWithFee;
+                byP[pid].friendlyRewardFace += reward;
+                byP[pid].events.push({ targetId: pid, targetName: pname, amount: reward, costWithFee, timestamp: p.timestamp, status: 'Placed', rawText: p.rawText, scope: 'friendly' });
+            }
+            for (const obj of Object.values(byP)) showcasePlacers.push(obj);
+        }
+        setPayoutProgress('51235', 'done', 100, 'War Payout Audit Complete!', `${showcasePlacers.length} showcase bounty records loaded`);
+        return res.json({
+            success: true,
+            war: { reportId: '51235', start: sStart, end: sEnd, isOngoing: false, factionId: '52355', enemyName: 'Run It Industries' },
+            stats: {
+                totalMembersScanned: 35,
+                linkedKeysScanned: 29,
+                membersWithReimbursements: showcasePlacers.length,
+                totalBountiesCount: showcasePlacers.reduce((s, p) => s + p.bountiesCount, 0),
+                totalFriendlyBountiesCount: showcasePlacers.reduce((s, p) => s + p.friendlyBountiesCount, 0),
+                totalEnemyBountiesCount: 0,
+                totalReimbursementAmount: showcasePlacers.reduce((s, p) => s + p.totalSpent, 0),
+                totalRewardFaceAmount: showcasePlacers.reduce((s, p) => s + p.totalRewardFace, 0),
+                totalFriendlyCostWithFee: showcasePlacers.reduce((s, p) => s + p.friendlyCostWithFee, 0),
+                totalFriendlyRewardFace: showcasePlacers.reduce((s, p) => s + p.friendlyRewardFace, 0)
+            },
+            reimbursements: showcasePlacers
+        });
+    }
+
+    const { targetFacIdHint, apiKey, fallbackKeys } = resolvePayoutApiContext(req);
+    if (!apiKey) return res.status(401).json({ error: 'Authentication required' });
+
+    const progressWarKey = reportId || `win_${warStart}_${warEnd}`;
     const cacheKey = `reimburse_${reportId || 'active'}_${warStart}_${warEnd}`;
-    const cached = warBountyReimbursementsCache.get(cacheKey);
-    const now = Date.now();
-    if (!force && cached && (now - cached.timestamp < WAR_BOUNTY_REIMBURSE_TTL_MS)) {
-        return res.json(cached.data);
+    const diskAudits = loadPayoutAuditsDisk();
+    const cachedMem = warBountyReimbursementsCache.get(cacheKey);
+    const nowMs = Date.now();
+
+    if (!force) {
+        if (reportId && diskAudits.bounties[reportId] && diskAudits.bounties[reportId].v === PAYOUT_AUDIT_SCHEMA_VERSION) {
+            setPayoutProgress(progressWarKey, 'done', 100, 'War Payout Audit Complete!', 'Loaded verified bounty audit from cache');
+            return res.json(diskAudits.bounties[reportId].data);
+        }
+        if (cachedMem && (nowMs - cachedMem.timestamp < WAR_BOUNTY_REIMBURSE_TTL_MS)) {
+            setPayoutProgress(progressWarKey, 'done', 100, 'War Payout Audit Complete!', 'Loaded live bounty snapshot');
+            return res.json(cachedMem.data);
+        }
     }
 
     try {
         let correctFacId = null;
+        let enemyFacId = null;
         let enemyName = "Enemy Faction";
+        let isOngoing = false;
         const friendlyMemberIds = new Set();
+        const enemyMemberIds = new Set();
         const memberNames = {};
+        const enemyNames = {};
 
-        // 1. Resolve War Time Window and Friendly Roster
-        if (reportId) {
-            try {
-                const reportRes = await fetch(`https://api.torn.com/torn/${reportId}?selections=rankedwarreport&key=${apiKey}`, {
-                    signal: AbortSignal.timeout(8000)
-                });
-                const reportData = await reportRes.json();
-                if (reportData.rankedwarreport?.war) {
-                    if (!warStart) warStart = Number(reportData.rankedwarreport.war.start || 0);
-                    if (!warEnd) warEnd = Number(reportData.rankedwarreport.war.end || Math.floor(Date.now() / 1000));
+        setPayoutProgress(progressWarKey, 'bounties_init', 60, 'Resolving war rosters for bounty audit...', `War #${reportId || 'Current'}`);
+
+        const [userWrap, reportWrap, facWrap] = await Promise.all([
+            fetchTornJsonWithFallback(k => `https://api.torn.com/user/?selections=profile&key=${k}`, apiKey, fallbackKeys, 6000),
+            reportId ? fetchTornJsonWithFallback(k => `https://api.torn.com/torn/${reportId}?selections=rankedwarreport&key=${k}`, apiKey, fallbackKeys, 8000) : Promise.resolve({ data: null }),
+            fetchTornJsonWithFallback(k => targetFacIdHint
+                ? `https://api.torn.com/faction/${targetFacIdHint}?selections=basic,rankedwars&key=${k}`
+                : `https://api.torn.com/faction/?selections=basic,rankedwars&key=${k}`, apiKey, fallbackKeys, 8000)
+        ]);
+
+        const userData = userWrap.data || {};
+        const reportData = reportWrap.data || {};
+        const facData = facWrap.data || {};
+        const myUserId = userData?.player_id ? String(userData.player_id) : null;
+        const hasReport = Boolean(reportData && !reportData.error && reportData.rankedwarreport && reportData.rankedwarreport.factions);
+
+        if (hasReport) {
+            const rw = reportData.rankedwarreport.war || {};
+            if (!warStart) warStart = Number(rw.start || 0);
+            if (!warEnd) warEnd = Number(rw.end || Math.floor(Date.now() / 1000));
+            isOngoing = !rw.winner || Number(rw.winner) === 0;
+
+            const factions = reportData.rankedwarreport.factions;
+            for (const [fId, fData] of Object.entries(factions)) {
+                if (myUserId && fData.members && fData.members[myUserId]) correctFacId = String(fId);
+            }
+            if (!correctFacId && facData?.ID && factions[String(facData.ID)]) correctFacId = String(facData.ID);
+            if (!correctFacId && targetFacIdHint && factions[targetFacIdHint]) correctFacId = targetFacIdHint;
+            if (!correctFacId) correctFacId = Object.keys(factions)[0] || null;
+            enemyFacId = Object.keys(factions).find(id => String(id) !== String(correctFacId)) || null;
+
+            if (correctFacId && factions[correctFacId]) {
+                for (const [id, m] of Object.entries(factions[correctFacId].members || {})) {
+                    friendlyMemberIds.add(Number(id));
+                    memberNames[id] = m.name;
                 }
-
-                if (reportData.rankedwarreport?.factions) {
-                    const factions = reportData.rankedwarreport.factions;
-                    let myUserId = null;
-                    if (apiKey) {
-                        try {
-                            const uRes = await fetch(`https://api.torn.com/user/?selections=profile&key=${apiKey}`, { signal: AbortSignal.timeout(5000) });
-                            const uData = await uRes.json();
-                            if (uData.player_id) myUserId = String(uData.player_id);
-                        } catch (e) {}
-                    }
-                    for (const [fId, fData] of Object.entries(factions)) {
-                        if (myUserId && fData.members && fData.members[myUserId]) {
-                            correctFacId = fId;
-                        }
-                    }
-                    if (!correctFacId) {
-                        const fKeys = Object.keys(factions);
-                        correctFacId = fKeys[0] || null;
-                    }
-
-                    if (correctFacId && factions[correctFacId]) {
-                        const enemyEntry = Object.entries(factions).find(([fId]) => fId !== correctFacId);
-                        if (enemyEntry && enemyEntry[1]?.name) enemyName = enemyEntry[1].name;
-                        const mems = factions[correctFacId].members || {};
-                        for (const [id, m] of Object.entries(mems)) {
-                            friendlyMemberIds.add(Number(id));
-                            memberNames[id] = m.name;
-                        }
-                    }
+            }
+            if (enemyFacId && factions[enemyFacId]) {
+                enemyName = factions[enemyFacId].name || enemyName;
+                for (const [id, m] of Object.entries(factions[enemyFacId].members || {})) {
+                    enemyMemberIds.add(Number(id));
+                    enemyNames[id] = m.name;
                 }
-            } catch (err) {
-                console.warn('[WarBountyReimbursements] Failed to load war report:', err.message);
             }
         }
 
-        // If no war report or warStart still 0, fallback to faction ranked wars
-        if (!warStart || friendlyMemberIds.size === 0) {
-            try {
-                const facRes = await fetch(`https://api.torn.com/faction/?selections=basic,rankedwars&key=${apiKey}`, {
-                    signal: AbortSignal.timeout(8000)
-                });
-                const facData = await facRes.json();
-                if (facData.members) {
-                    for (const [id, m] of Object.entries(facData.members)) {
-                        friendlyMemberIds.add(Number(id));
-                        memberNames[id] = m.name;
-                    }
+        if (!facData.error && facData) {
+            if (!correctFacId && (facData.ID || facData.faction_id)) {
+                correctFacId = String(facData.ID || facData.faction_id);
+            }
+            if (facData.members && String(facData.ID || facData.faction_id || correctFacId) === String(correctFacId)) {
+                for (const [id, m] of Object.entries(facData.members)) {
+                    if (!hasReport) friendlyMemberIds.add(Number(id));
+                    if (!memberNames[id]) memberNames[id] = m.name;
                 }
-                if (facData.ID || facData.faction_id) {
-                    correctFacId = String(facData.ID || facData.faction_id);
-                }
-                if (!warStart && facData.rankedwars) {
-                    let targetWar = Object.values(facData.rankedwars).find(w => w.war && (w.war.winner === 0 || !w.war.end || w.war.end === 0));
+            }
+            if (facData.rankedwars) {
+                let targetWar = reportId ? facData.rankedwars[reportId] : null;
+                if (!targetWar) {
+                    targetWar = Object.values(facData.rankedwars).find(w => w.war && (w.war.winner === 0 || !w.war.end || w.war.end === 0));
                     if (!targetWar) {
-                        const sorted = Object.values(facData.rankedwars).filter(w => w.war?.start).sort((a, b) => (b.war.start || 0) - (a.war.start || 0));
-                        targetWar = sorted[0];
+                        targetWar = Object.values(facData.rankedwars).filter(w => w.war?.start).sort((a, b) => (b.war.start || 0) - (a.war.start || 0))[0];
                     }
-                    if (targetWar?.war) {
-                        warStart = Number(targetWar.war.start || 0);
-                        warEnd = Number(targetWar.war.end || Math.floor(Date.now() / 1000));
-                        if (targetWar.factions) {
-                            const enemyEntry = Object.entries(targetWar.factions).find(([fId]) => fId !== correctFacId);
-                            if (enemyEntry && enemyEntry[1]?.name) enemyName = enemyEntry[1].name;
+                }
+                if (targetWar?.war) {
+                    if (!warStart) warStart = Number(targetWar.war.start || 0);
+                    isOngoing = !targetWar.war.winner || Number(targetWar.war.winner) === 0;
+                    if (!warEnd) warEnd = isOngoing ? Math.floor(Date.now() / 1000) : Number(targetWar.war.end || Math.floor(Date.now() / 1000));
+                    if (targetWar.factions) {
+                        const enemyEntry = Object.entries(targetWar.factions).find(([fId]) => String(fId) !== String(correctFacId));
+                        if (enemyEntry) {
+                            enemyFacId = enemyFacId || String(enemyEntry[0]);
+                            enemyName = enemyEntry[1]?.name || enemyName;
                         }
                     }
                 }
-            } catch (err) {
-                console.warn('[WarBountyReimbursements] Failed to load faction data:', err.message);
             }
         }
 
-        if (!warStart) warStart = Math.floor(Date.now() / 1000) - (7 * 86400);
-        if (!warEnd) warEnd = Math.floor(Date.now() / 1000);
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (!warStart) warStart = nowSec - (7 * 86400);
+        if (!warEnd) warEnd = nowSec;
+        if (isOngoing && warEnd < nowSec) warEnd = nowSec;
 
-        // 2. Retrieve connected members from Discord bot vault
         const connectedMembers = (typeof userKeys !== 'undefined' && userKeys.getAllConnectedMembers)
             ? userKeys.getAllConnectedMembers()
             : [];
+        const connectedById = new Map();
+        for (const cm of connectedMembers) {
+            if (cm && cm.tornId && cm.key) connectedById.set(Number(cm.tornId), cm);
+        }
+        const factionConnected = connectedMembers.filter(cm => friendlyMemberIds.has(Number(cm.tornId)) && cm.key);
+        const scanMembers = factionConnected.length > 0 ? factionConnected : connectedMembers.filter(cm => cm && cm.key);
 
-        // Filter connected members: members belonging to this faction
-        const factionConnected = connectedMembers.filter(cm => friendlyMemberIds.has(Number(cm.tornId)));
-        const scanMembers = factionConnected.length > 0 ? factionConnected : connectedMembers;
+        const statsKeyPool = [...new Set([
+            ...scanMembers.map(cm => cm.key),
+            apiKey,
+            ...fallbackKeys
+        ].filter(Boolean))];
+        let sKeyIdx = 0;
+        const pickStatsKey = () => statsKeyPool[(sKeyIdx++) % statsKeyPool.length] || apiKey;
 
-        // 3. Scan each member concurrently in batches
-        const reimbursementsByPlacer = {};
-        const BATCH_SIZE = 5;
+        // Stage A (60% -> 78%): Authoritative personalstats deltas across ALL war members
+        const psByMember = {};
+        const allMemberList = Array.from(friendlyMemberIds);
+        const todayUtcMidnight = Math.floor(nowSec / 86400) * 86400;
+        const useLiveEnd = isOngoing || warEnd >= todayUtcMidnight;
+        const PS_BATCH = 6;
 
-        for (let i = 0; i < scanMembers.length; i += BATCH_SIZE) {
-            const batch = scanMembers.slice(i, i + BATCH_SIZE);
-            await Promise.all(batch.map(async (cm) => {
-                const placerId = Number(cm.tornId);
-                const placerName = cm.playerName || memberNames[placerId] || `Member #${placerId}`;
-
+        for (let i = 0; i < allMemberList.length; i += PS_BATCH) {
+            const batch = allMemberList.slice(i, i + PS_BATCH);
+            await Promise.all(batch.map(async (uid) => {
+                const cm = connectedById.get(uid);
+                const useKey = cm?.key || pickStatsKey();
                 try {
-                    // Fetch member events during war window
-                    let evList = [];
-                    try {
-                        const v2Url = `https://api.torn.com/v2/user/events?key=${cm.key}&to=${warEnd}`;
-                        const evRes = await fetch(v2Url, { signal: AbortSignal.timeout(6000) });
-                        const evData = await evRes.json();
-                        if (evData && Array.isArray(evData.events)) {
-                            evList = evData.events;
-                        }
-                    } catch (e) {}
+                    const startWrap = await fetchTornJsonWithFallback(
+                        k => `https://api.torn.com/user/${uid}?selections=personalstats&stat=bountiesplaced,totalbountyspent&timestamp=${warStart}&key=${k}`,
+                        useKey, statsKeyPool, 6500
+                    );
+                    const endWrap = useLiveEnd
+                        ? await fetchTornJsonWithFallback(
+                            k => `https://api.torn.com/user/${uid}?selections=personalstats&key=${k}`,
+                            useKey, statsKeyPool, 6500
+                        )
+                        : await fetchTornJsonWithFallback(
+                            k => `https://api.torn.com/user/${uid}?selections=personalstats&stat=bountiesplaced,totalbountyspent&timestamp=${warEnd + 86400}&key=${k}`,
+                            useKey, statsKeyPool, 6500
+                        );
 
-                    if (evList.length === 0) {
+                    const sPs = startWrap.data?.personalstats || {};
+                    const ePs = endWrap.data?.personalstats || {};
+                    const dPlaced = Math.max(0, Number(ePs.bountiesplaced || 0) - Number(sPs.bountiesplaced || 0));
+                    const dSpent = Math.max(0, Number(ePs.totalbountyspent || 0) - Number(sPs.totalbountyspent || 0));
+                    psByMember[uid] = { psPlaced: dPlaced, psSpentWithFee: dSpent };
+                } catch (_) {
+                    psByMember[uid] = { psPlaced: 0, psSpentWithFee: 0 };
+                }
+            }));
+
+            const doneCount = Math.min(allMemberList.length, i + PS_BATCH);
+            const pct = 60 + Math.round((doneCount / Math.max(1, allMemberList.length)) * 18);
+            setPayoutProgress(
+                progressWarKey,
+                'bounties_ps',
+                pct,
+                'Auditing member bounty counters via Torn stats...',
+                `${doneCount} / ${allMemberList.length} roster members verified`
+            );
+            if (i + PS_BATCH < allMemberList.length) await new Promise(r => setTimeout(r, 140));
+        }
+
+        // Stage B (78% -> 95%): Multi-page Event & Active Bounty audit across linked keys
+        const placerSlotMap = {};
+        const addSlotItem = (placerId, targetId, targetName, reward, isClaim, evObj) => {
+            if (!placerId || !targetId || reward <= 0) return;
+            if (!placerSlotMap[placerId]) placerSlotMap[placerId] = {};
+            const isFriendly = friendlyMemberIds.has(Number(targetId));
+            const isEnemy = enemyMemberIds.has(Number(targetId));
+            const scope = isFriendly ? 'friendly' : (isEnemy ? 'enemy' : 'other');
+            const slotKey = `${targetId}_${reward}`;
+            if (!placerSlotMap[placerId][slotKey]) {
+                placerSlotMap[placerId][slotKey] = {
+                    targetId: Number(targetId),
+                    targetName: memberNames[targetId] || enemyNames[targetId] || targetName || `Player #${targetId}`,
+                    reward: Number(reward),
+                    scope,
+                    claims: new Map(),
+                    placements: new Map()
+                };
+            }
+            const slot = placerSlotMap[placerId][slotKey];
+            const evUniqueId = String(evObj.id || `${evObj.timestamp}_${evObj.subIdx || 0}_${evObj.status}`);
+            if (isClaim) {
+                if (!slot.claims.has(evUniqueId)) slot.claims.set(evUniqueId, evObj);
+            } else {
+                if (!slot.placements.has(evUniqueId)) slot.placements.set(evUniqueId, evObj);
+            }
+        };
+
+        const EV_BATCH = 5;
+        const MAX_EVENT_PAGES = 5;
+        const checkActiveBounties = isOngoing || (nowSec - warEnd < 7 * 86400);
+
+        for (let i = 0; i < scanMembers.length; i += EV_BATCH) {
+            const batch = scanMembers.slice(i, i + EV_BATCH);
+            await Promise.all(batch.map(async (cm) => {
+                const ownerId = Number(cm.tornId);
+                try {
+                    const seenEvIds = new Set();
+                    const evList = [];
+                    let cursorTo = Math.min(nowSec, warEnd + 7200);
+                    let page = 0;
+
+                    while (page < MAX_EVENT_PAGES && cursorTo >= warStart) {
+                        let fetched = [];
                         try {
-                            const v1Url = `https://api.torn.com/user/?selections=events&key=${cm.key}`;
-                            const v1Res = await fetch(v1Url, { signal: AbortSignal.timeout(6000) });
-                            const v1Data = await v1Res.json();
-                            if (v1Data && v1Data.events) {
-                                evList = Object.entries(v1Data.events).map(([eId, ev]) => ({ id: eId, ...ev }));
-                            }
-                        } catch (e) {}
+                            const v2Res = await fetch(`https://api.torn.com/v2/user/events?key=${cm.key}&to=${cursorTo}`, { signal: AbortSignal.timeout(6500) });
+                            const v2Data = await v2Res.json();
+                            if (v2Data && Array.isArray(v2Data.events)) fetched = v2Data.events;
+                        } catch (_) {}
+
+                        if (page === 0 && fetched.length === 0) {
+                            try {
+                                const v1Res = await fetch(`https://api.torn.com/user/?selections=events&key=${cm.key}`, { signal: AbortSignal.timeout(6000) });
+                                const v1Data = await v1Res.json();
+                                if (v1Data && v1Data.events) {
+                                    fetched = Object.entries(v1Data.events).map(([eId, ev]) => ({ id: eId, ...ev }));
+                                }
+                            } catch (_) {}
+                        }
+
+                        if (!fetched.length) break;
+                        page++;
+
+                        let oldestTs = cursorTo;
+                        let newOnPage = 0;
+                        for (const ev of fetched) {
+                            const ts = Number(ev.timestamp || 0);
+                            if (ts > 0 && ts < oldestTs) oldestTs = ts;
+                            const eid = String(ev.id || `${ts}_${(ev.event || '').slice(0, 32)}`);
+                            if (seenEvIds.has(eid)) continue;
+                            seenEvIds.add(eid);
+                            newOnPage++;
+                            evList.push({ ...ev, id: eid });
+                        }
+
+                        if (oldestTs < warStart || fetched.length < 95 || newOnPage === 0) break;
+                        cursorTo = oldestTs - 1;
                     }
 
-                    // Also fetch live active bounties if available
-                    let activeBounties = [];
-                    try {
-                        const bRes = await fetch(`https://api.torn.com/v2/user/bounties?key=${cm.key}`, { signal: AbortSignal.timeout(4000) });
-                        const bData = await bRes.json();
-                        if (bData && Array.isArray(bData.bounties)) {
-                            activeBounties = bData.bounties;
-                        }
-                    } catch (e) {}
+                    if (checkActiveBounties) {
+                        try {
+                            const bRes = await fetch(`https://api.torn.com/v2/user/bounties?key=${cm.key}`, { signal: AbortSignal.timeout(4500) });
+                            const bData = await bRes.json();
+                            if (bData && Array.isArray(bData.bounties)) {
+                                bData.bounties.forEach((b, idx) => {
+                                    const postedTs = Number(b.posted || b.timestamp || 0);
+                                    if (postedTs && (postedTs < warStart || postedTs > warEnd)) return;
+                                    const tId = Number(b.target || b.target_id || 0);
+                                    const amt = Number(b.reward || b.bounty || 0);
+                                    const qty = Math.max(1, Number(b.quantity || 1));
+                                    const tName = b.target_name || b.name || memberNames[tId] || enemyNames[tId] || `Player #${tId}`;
+                                    for (let q = 0; q < qty; q++) {
+                                        addSlotItem(ownerId, tId, tName, amt, false, {
+                                            id: `live_${ownerId}_${tId}_${amt}_${postedTs}_${idx}_${q}`,
+                                            targetId: tId,
+                                            targetName: tName,
+                                            amount: amt,
+                                            timestamp: postedTs || warStart,
+                                            status: 'Active (Live)',
+                                            rawText: `Live active bounty on ${tName}`
+                                        });
+                                    }
+                                });
+                            }
+                        } catch (_) {}
+                    }
 
-                    // Track seen bounty instances to prevent double-counting placement vs claim
-                    const seenBounties = new Map();
-
-                    // A. Parse event logs for bounties placed on fellow faction members
                     for (const ev of evList) {
                         const text = ev.event || ev.message || ev.text || '';
-                        const ts = Number(ev.timestamp) || 0;
+                        const ts = Number(ev.timestamp || 0);
                         if (!text || ts < warStart || ts > warEnd) continue;
                         if (!/bount/i.test(text)) continue;
 
-                        const amountMatch = text.match(/\$([0-9,]+)/i);
-                        const amount = amountMatch ? parseInt(amountMatch[1].replace(/,/g, ''), 10) : 0;
-                        if (amount <= 0) continue;
-
                         const playerLinks = [...text.matchAll(/profiles\.php\?XID=(\d+)[^>]*>([^<]+)<\/a>/g)];
 
-                        const isClaim = /earned your.*bounty reward/i.test(text) || /collected.*bounty you placed/i.test(text) || /claimed.*bounty you placed/i.test(text);
-                        const isPlaced = /you placed a?\s*bounty/i.test(text) || /you placed a?\s*\$[0-9,]+\s+bounty/i.test(text) || (text.toLowerCase().includes('you placed') && text.toLowerCase().includes('bounty'));
-
-                        if (!isClaim && !isPlaced) continue;
-
-                        let targetId = null;
-                        let targetName = 'Unknown Teammate';
-
-                        if (isClaim) {
+                        const claimMatch = text.match(/(?:earned your|collected.*|claimed.*)\s*\$([0-9,]+)\s+bounty/i)
+                            || (text.includes('bounty reward') && text.match(/\$([0-9,]+)/i));
+                        if (claimMatch && (/earned your.*bounty reward/i.test(text) || /bounty you placed/i.test(text))) {
+                            const reward = parseInt(claimMatch[1].replace(/,/g, ''), 10) || 0;
+                            let targetId = null;
+                            let targetName = 'Target';
                             if (playerLinks.length >= 2) {
                                 targetId = Number(playerLinks[1][1]);
                                 targetName = playerLinks[1][2];
@@ -10902,107 +11528,211 @@ app.get('/api/war-bounty-reimbursements', async (req, res) => {
                                 targetId = Number(playerLinks[0][1]);
                                 targetName = playerLinks[0][2];
                             }
-                        } else if (isPlaced) {
-                            if (playerLinks.length > 0) {
-                                targetId = Number(playerLinks[playerLinks.length - 1][1]);
-                                targetName = playerLinks[playerLinks.length - 1][2];
+                            if (targetId && reward > 0) {
+                                addSlotItem(ownerId, targetId, targetName, reward, true, {
+                                    id: ev.id,
+                                    targetId,
+                                    targetName: memberNames[targetId] || enemyNames[targetId] || targetName,
+                                    amount: reward,
+                                    timestamp: ts,
+                                    status: 'Claimed',
+                                    rawText: text
+                                });
+                            }
+                            continue;
+                        }
+
+                        const recvPlacedMatch = text.match(/has placed (?:a|(\d+)) bount(?:y|ies) on you with a reward of \$([0-9,]+)/i);
+                        if (recvPlacedMatch) {
+                            const qty = Math.max(1, Number(recvPlacedMatch[1] || 1));
+                            const reward = parseInt(recvPlacedMatch[2].replace(/,/g, ''), 10) || 0;
+                            if (playerLinks.length >= 1 && !/someone has placed|anonymous/i.test(text)) {
+                                const placerId = Number(playerLinks[0][1]);
+                                if (friendlyMemberIds.has(placerId) && reward > 0) {
+                                    const tName = memberNames[ownerId] || cm.playerName || `Teammate #${ownerId}`;
+                                    for (let q = 0; q < qty; q++) {
+                                        addSlotItem(placerId, ownerId, tName, reward, false, {
+                                            id: `${ev.id}_q${q}`,
+                                            subIdx: q,
+                                            targetId: ownerId,
+                                            targetName: tName,
+                                            amount: reward,
+                                            timestamp: ts,
+                                            status: 'Placed',
+                                            rawText: text
+                                        });
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+
+                        if (/you placed/i.test(text)) {
+                            const amtMatch = text.match(/\$([0-9,]+)/i);
+                            const qtyMatch = text.match(/you placed (\d+)\s+bounties/i);
+                            const reward = amtMatch ? (parseInt(amtMatch[1].replace(/,/g, ''), 10) || 0) : 0;
+                            const qty = qtyMatch ? Math.max(1, Number(qtyMatch[1])) : 1;
+                            if (playerLinks.length > 0 && reward > 0) {
+                                const targetId = Number(playerLinks[playerLinks.length - 1][1]);
+                                const targetName = playerLinks[playerLinks.length - 1][2];
+                                for (let q = 0; q < qty; q++) {
+                                    addSlotItem(ownerId, targetId, targetName, reward, false, {
+                                        id: `${ev.id}_self_${q}`,
+                                        subIdx: q,
+                                        targetId,
+                                        targetName: memberNames[targetId] || enemyNames[targetId] || targetName,
+                                        amount: reward,
+                                        timestamp: ts,
+                                        status: 'Placed',
+                                        rawText: text
+                                    });
+                                }
                             }
                         }
-
-                        if (!targetId) continue;
-
-                        // CRITICAL: Must be a fellow faction member!
-                        if (!friendlyMemberIds.has(targetId)) continue;
-                        if (memberNames[targetId]) targetName = memberNames[targetId];
-
-                        // Deduplicate: key by targetId + amount + approximate time (within 36 hours)
-                        const dedupWindow = Math.floor(ts / (36 * 3600));
-                        const dedupKey = `${targetId}_${amount}_${dedupWindow}`;
-
-                        if (!seenBounties.has(dedupKey)) {
-                            seenBounties.set(dedupKey, {
-                                targetId,
-                                targetName,
-                                amount,
-                                timestamp: ts,
-                                status: isClaim ? 'Claimed' : 'Placed',
-                                rawText: text
-                            });
-                        } else if (isClaim) {
-                            const existing = seenBounties.get(dedupKey);
-                            existing.status = 'Claimed';
-                        }
-                    }
-
-                    // B. Parse active bounties for any still-live friendly bounties posted during war
-                    for (const b of activeBounties) {
-                        const postedTs = Number(b.posted || b.timestamp || 0);
-                        if (postedTs && (postedTs < warStart || postedTs > warEnd)) continue;
-
-                        const targetId = Number(b.target || b.target_id || 0);
-                        if (!targetId || !friendlyMemberIds.has(targetId)) continue;
-
-                        const amount = Number(b.reward || b.bounty || b.cost || 0);
-                        if (amount <= 0) continue;
-
-                        const targetName = b.target_name || b.name || memberNames[targetId] || `Teammate #${targetId}`;
-                        const dedupWindow = Math.floor((postedTs || warStart) / (36 * 3600));
-                        const dedupKey = `${targetId}_${amount}_${dedupWindow}`;
-
-                        if (!seenBounties.has(dedupKey)) {
-                            seenBounties.set(dedupKey, {
-                                targetId,
-                                targetName,
-                                amount,
-                                timestamp: postedTs || warStart,
-                                status: 'Active (Live)',
-                                rawText: `Live active bounty on ${targetName}`
-                            });
-                        }
-                    }
-
-                    // If member has friendly bounties to reimburse, store them
-                    if (seenBounties.size > 0) {
-                        const bountyList = Array.from(seenBounties.values());
-                        const totalSpent = bountyList.reduce((sum, b) => sum + b.amount, 0);
-
-                        // Group targets
-                        const targetMap = {};
-                        for (const b of bountyList) {
-                            if (!targetMap[b.targetId]) {
-                                targetMap[b.targetId] = {
-                                    targetId: b.targetId,
-                                    targetName: b.targetName,
-                                    count: 0,
-                                    spent: 0
-                                };
-                            }
-                            targetMap[b.targetId].count++;
-                            targetMap[b.targetId].spent += b.amount;
-                        }
-
-                        reimbursementsByPlacer[placerId] = {
-                            placerId,
-                            placerName,
-                            totalSpent,
-                            bountiesCount: bountyList.length,
-                            targets: Object.values(targetMap).sort((a, b) => b.spent - a.spent),
-                            events: bountyList.sort((a, b) => b.timestamp - a.timestamp)
-                        };
                     }
                 } catch (err) {
                     console.warn(`[WarBountyReimbursements] Error scanning member ${cm.tornId}:`, err.message);
                 }
             }));
 
-            if (i + BATCH_SIZE < scanMembers.length) {
-                await new Promise(r => setTimeout(r, 100));
-            }
+            const doneScan = Math.min(scanMembers.length, i + EV_BATCH);
+            const pct = 78 + Math.round((doneScan / Math.max(1, scanMembers.length)) * 17);
+            setPayoutProgress(
+                progressWarKey,
+                'bounties_events',
+                pct,
+                'Matching itemized war bounty targets...',
+                `${doneScan} / ${scanMembers.length} linked member vaults scanned`
+            );
+            if (i + EV_BATCH < scanMembers.length) await new Promise(r => setTimeout(r, 100));
         }
 
-        const placersList = Object.values(reimbursementsByPlacer).sort((a, b) => b.totalSpent - a.totalSpent);
-        const totalSpentOverall = placersList.reduce((sum, p) => sum + p.totalSpent, 0);
-        const totalBountiesOverall = placersList.reduce((sum, p) => sum + p.bountiesCount, 0);
+        // Stage C: Merge authoritative personalstats war deltas + itemized event slots
+        const allPlacerIds = new Set([
+            ...allMemberList.map(Number),
+            ...Object.keys(placerSlotMap).map(Number)
+        ]);
+
+        const reimbursements = [];
+        for (const placerId of allPlacerIds) {
+            const ps = psByMember[placerId] || { psPlaced: 0, psSpentWithFee: 0 };
+            const slots = Object.values(placerSlotMap[placerId] || {});
+            const placerName = connectedById.get(placerId)?.playerName || memberNames[placerId] || `Member #${placerId}`;
+            const hasLinkedKey = connectedById.has(placerId);
+
+            let friendlyCount = 0;
+            let friendlyReward = 0;
+            let friendlyCostWithFee = 0;
+            let enemyCount = 0;
+            let enemyReward = 0;
+            let enemyCostWithFee = 0;
+            let otherCount = 0;
+            let otherReward = 0;
+            let otherCostWithFee = 0;
+
+            const targetMap = {};
+            const itemizedEvents = [];
+
+            for (const slot of slots) {
+                const slotCount = Math.max(slot.claims.size, slot.placements.size);
+                if (slotCount <= 0) continue;
+
+                const slotRewardTotal = slotCount * slot.reward;
+                const slotCostWithFee = slotCount * Math.round(slot.reward * 1.5);
+
+                if (slot.scope === 'friendly') {
+                    friendlyCount += slotCount;
+                    friendlyReward += slotRewardTotal;
+                    friendlyCostWithFee += slotCostWithFee;
+                } else if (slot.scope === 'enemy') {
+                    enemyCount += slotCount;
+                    enemyReward += slotRewardTotal;
+                    enemyCostWithFee += slotCostWithFee;
+                } else {
+                    otherCount += slotCount;
+                    otherReward += slotRewardTotal;
+                    otherCostWithFee += slotCostWithFee;
+                }
+
+                if (!targetMap[slot.targetId]) {
+                    targetMap[slot.targetId] = {
+                        targetId: slot.targetId,
+                        targetName: slot.targetName,
+                        scope: slot.scope,
+                        count: 0,
+                        spent: 0,
+                        costWithFee: 0,
+                        rewardFace: 0
+                    };
+                }
+                targetMap[slot.targetId].count += slotCount;
+                targetMap[slot.targetId].spent += slotCostWithFee;
+                targetMap[slot.targetId].costWithFee += slotCostWithFee;
+                targetMap[slot.targetId].rewardFace += slotRewardTotal;
+
+                const chosenEvents = slot.claims.size >= slot.placements.size
+                    ? Array.from(slot.claims.values())
+                    : Array.from(slot.placements.values());
+                chosenEvents.forEach(ev => itemizedEvents.push({ ...ev, costWithFee: Math.round((ev.amount || slot.reward) * 1.5), scope: slot.scope }));
+            }
+
+            const verifiedEventCount = friendlyCount + enemyCount + otherCount;
+            const verifiedEventReward = friendlyReward + enemyReward + otherReward;
+            const verifiedEventCostWithFee = friendlyCostWithFee + enemyCostWithFee + otherCostWithFee;
+
+            const totalBountiesPlaced = Math.max(ps.psPlaced, verifiedEventCount);
+            const unattributedCount = Math.max(0, totalBountiesPlaced - verifiedEventCount);
+            const unattributedCostWithFee = unattributedCount > 0 ? Math.max(0, ps.psSpentWithFee - verifiedEventCostWithFee) : 0;
+            const unattributedReward = unattributedCostWithFee > 0 ? Math.round(unattributedCostWithFee / 1.5) : 0;
+
+            const totalCostWithFee = Math.max(ps.psSpentWithFee, verifiedEventCostWithFee);
+            const totalRewardFace = verifiedEventReward + unattributedReward;
+
+            if (totalBountiesPlaced <= 0 && totalCostWithFee <= 0) continue;
+
+            const targetsList = Object.values(targetMap).sort((a, b) => b.costWithFee - a.costWithFee);
+            if (unattributedCount > 0) {
+                targetsList.push({
+                    targetId: 0,
+                    targetName: 'Unattributed / War Bounties (Torn Stats)',
+                    scope: 'unattributed',
+                    count: unattributedCount,
+                    spent: unattributedCostWithFee,
+                    costWithFee: unattributedCostWithFee,
+                    rewardFace: unattributedReward
+                });
+            }
+
+            reimbursements.push({
+                placerId,
+                placerName,
+                hasLinkedKey,
+                bountiesCount: totalBountiesPlaced,
+                friendlyBountiesCount: friendlyCount,
+                enemyBountiesCount: enemyCount,
+                otherBountiesCount: otherCount,
+                unattributedBountiesCount: unattributedCount,
+                totalSpent: totalCostWithFee,
+                totalRewardFace,
+                friendlyCostWithFee,
+                friendlyRewardFace: friendlyReward,
+                enemyCostWithFee: enemyCostWithFee + otherCostWithFee,
+                enemyRewardFace: enemyReward + otherReward,
+                unattributedCostWithFee,
+                targets: targetsList,
+                events: itemizedEvents.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+            });
+        }
+
+        reimbursements.sort((a, b) => (b.totalSpent - a.totalSpent) || (b.bountiesCount - a.bountiesCount));
+
+        const totalBountiesCount = reimbursements.reduce((s, p) => s + p.bountiesCount, 0);
+        const totalFriendlyBountiesCount = reimbursements.reduce((s, p) => s + p.friendlyBountiesCount, 0);
+        const totalEnemyBountiesCount = reimbursements.reduce((s, p) => s + p.enemyBountiesCount, 0);
+        const totalReimbursementAmount = reimbursements.reduce((s, p) => s + p.totalSpent, 0);
+        const totalRewardFaceAmount = reimbursements.reduce((s, p) => s + p.totalRewardFace, 0);
+        const totalFriendlyCostWithFee = reimbursements.reduce((s, p) => s + p.friendlyCostWithFee, 0);
+        const totalFriendlyRewardFace = reimbursements.reduce((s, p) => s + p.friendlyRewardFace, 0);
 
         const responseData = {
             success: true,
@@ -11010,23 +11740,44 @@ app.get('/api/war-bounty-reimbursements', async (req, res) => {
                 reportId: reportId || null,
                 start: warStart,
                 end: warEnd,
+                isOngoing,
                 factionId: correctFacId,
                 enemyName
             },
             stats: {
-                totalMembersScanned: scanMembers.length,
-                membersWithReimbursements: placersList.length,
-                totalReimbursementAmount: totalSpentOverall,
-                totalBountiesCount: totalBountiesOverall
+                totalMembersScanned: allMemberList.length,
+                linkedKeysScanned: scanMembers.length,
+                membersWithReimbursements: reimbursements.length,
+                totalBountiesCount,
+                totalFriendlyBountiesCount,
+                totalEnemyBountiesCount,
+                totalReimbursementAmount,
+                totalRewardFaceAmount,
+                totalFriendlyCostWithFee,
+                totalFriendlyRewardFace
             },
-            reimbursements: placersList
+            reimbursements
         };
 
-        warBountyReimbursementsCache.set(cacheKey, { timestamp: now, data: responseData });
+        if (!isOngoing && reportId) {
+            diskAudits.bounties[reportId] = { v: PAYOUT_AUDIT_SCHEMA_VERSION, ts: Date.now(), data: responseData };
+            savePayoutAuditsDisk();
+        } else {
+            warBountyReimbursementsCache.set(cacheKey, { timestamp: Date.now(), data: responseData });
+        }
+
+        setPayoutProgress(
+            progressWarKey,
+            'done',
+            100,
+            'War Payout Audit Complete!',
+            `${reimbursements.length} placers · ${totalBountiesCount} bounties audited`
+        );
         res.json(responseData);
 
     } catch (err) {
         console.error('[WarBountyReimbursements] Endpoint error:', err);
+        setPayoutProgress(progressWarKey, 'error', 0, 'Bounty audit failed', err.message);
         res.status(500).json({ success: false, error: err.message });
     }
 });

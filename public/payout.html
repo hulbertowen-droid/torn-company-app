@@ -974,6 +974,356 @@
     @media (max-width: 650px) {
         .summary-strip { grid-template-columns: 1fr; }
     }
+
+    /* ─── Stage 1: War Selection Screen ─── */
+    .war-picker-hero {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        flex-wrap: wrap;
+        gap: 16px;
+        margin-bottom: 18px;
+        padding-bottom: 14px;
+        border-bottom: 1px solid var(--border-subtle);
+    }
+    .war-picker-hero h1 {
+        margin: 0 0 4px;
+        font-size: 1.35rem;
+        font-weight: 900;
+        color: var(--text-primary);
+        letter-spacing: -0.3px;
+    }
+    .war-picker-hero p {
+        margin: 0;
+        font-size: 0.85em;
+        color: var(--text-muted);
+    }
+    .war-picker-toolbar {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        padding: 12px 16px;
+        margin-bottom: 18px;
+    }
+    .war-picker-input {
+        background: var(--bg-elevated);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-primary);
+        padding: 8px 12px;
+        border-radius: var(--radius-sm);
+        font-size: 0.86em;
+        outline: none;
+        transition: border-color 0.15s;
+    }
+    .war-picker-input:focus { border-color: var(--accent-cobalt); }
+    .war-picker-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+        gap: 14px;
+    }
+    .war-card {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        padding: 16px 18px;
+        cursor: pointer;
+        transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        position: relative;
+        overflow: hidden;
+    }
+    .war-card::before {
+        content: '';
+        position: absolute;
+        top: 0; left: 0; right: 0;
+        height: 3px;
+        background: var(--border-subtle);
+    }
+    .war-card.win::before { background: var(--accent-emerald); }
+    .war-card.loss::before { background: var(--accent-crimson); }
+    .war-card.live::before { background: var(--accent-amber); }
+    .war-card:hover {
+        transform: translateY(-2px);
+        border-color: rgba(59, 130, 246, 0.55);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .war-card-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+    }
+    .war-outcome-pill {
+        font-size: 0.7em;
+        font-weight: 800;
+        letter-spacing: 0.8px;
+        text-transform: uppercase;
+        padding: 3px 9px;
+        border-radius: 999px;
+        white-space: nowrap;
+    }
+    .war-outcome-pill.win { background: rgba(16, 185, 129, 0.14); color: var(--accent-emerald); border: 1px solid rgba(16, 185, 129, 0.35); }
+    .war-outcome-pill.loss { background: rgba(239, 68, 68, 0.14); color: var(--accent-crimson); border: 1px solid rgba(239, 68, 68, 0.35); }
+    .war-outcome-pill.live { background: rgba(245, 158, 11, 0.16); color: var(--accent-amber); border: 1px solid rgba(245, 158, 11, 0.4); }
+    .war-id-tag {
+        font-family: var(--font-mono);
+        font-size: 0.76em;
+        font-weight: 700;
+        color: var(--text-muted);
+    }
+    .war-opponent {
+        font-size: 1.05em;
+        font-weight: 800;
+        color: var(--text-primary);
+        line-height: 1.25;
+    }
+    .war-score-row {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        font-family: var(--font-mono);
+        font-size: 0.96em;
+        font-weight: 800;
+    }
+    .war-card-footer {
+        margin-top: auto;
+        padding-top: 10px;
+        border-top: 1px solid rgba(255, 255, 255, 0.05);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.78em;
+        color: var(--text-muted);
+    }
+    .war-card-cta {
+        color: var(--accent-cobalt);
+        font-weight: 800;
+    }
+
+    /* ─── Stage 2: Full-Data Loading Screen with Progress Bar ─── */
+    .war-loader-wrap {
+        min-height: 62vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px 0;
+    }
+    .war-loader-panel {
+        width: 100%;
+        max-width: 620px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-default);
+        border-radius: var(--radius-lg);
+        padding: 28px 30px;
+        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    }
+    .war-loader-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 14px;
+    }
+    .war-loader-title {
+        font-size: 1.12em;
+        font-weight: 900;
+        color: var(--text-primary);
+    }
+    .war-loader-pct {
+        font-family: var(--font-mono);
+        font-size: 1.35em;
+        font-weight: 900;
+        color: var(--accent-emerald);
+    }
+    .war-progress-track {
+        width: 100%;
+        height: 12px;
+        background: var(--bg-elevated);
+        border: 1px solid var(--border-subtle);
+        border-radius: 999px;
+        overflow: hidden;
+        margin-bottom: 10px;
+    }
+    .war-progress-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, var(--accent-cobalt), var(--accent-emerald));
+        border-radius: 999px;
+        transition: width 0.28s ease;
+        box-shadow: 0 0 14px rgba(16, 185, 129, 0.45);
+    }
+    .war-loader-status {
+        font-size: 0.88em;
+        font-weight: 700;
+        color: var(--text-primary);
+        margin-bottom: 2px;
+    }
+    .war-loader-detail {
+        font-size: 0.78em;
+        font-family: var(--font-mono);
+        color: var(--text-muted);
+        margin-bottom: 18px;
+        min-height: 18px;
+    }
+    .war-load-steps {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        background: var(--bg-elevated);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        padding: 12px 14px;
+    }
+    .war-load-step {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 0.83em;
+        color: var(--text-muted);
+        font-weight: 600;
+    }
+    .war-load-step.active { color: var(--accent-cobalt); font-weight: 700; }
+    .war-load-step.done { color: var(--accent-emerald); font-weight: 700; }
+    .war-load-step.error { color: var(--accent-crimson); font-weight: 700; }
+
+    /* ─── Stage 3: Organized Workspace Header & Audit Strip ─── */
+    .war-context-bar {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        padding: 14px 18px;
+        margin-bottom: 16px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+    }
+    .war-context-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 12px;
+    }
+    .war-context-identity {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+    .war-audit-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .audit-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--bg-elevated);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+        padding: 5px 10px;
+        font-size: 0.78em;
+        color: var(--text-secondary);
+        white-space: nowrap;
+    }
+    .audit-chip strong {
+        font-family: var(--font-mono);
+        color: var(--text-primary);
+        font-weight: 800;
+    }
+
+    .expense-subgrid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        margin-top: 8px;
+    }
+    @media (max-width: 720px) {
+        .expense-subgrid { grid-template-columns: 1fr; }
+    }
+    .compact-field label {
+        display: block;
+        font-size: 0.72em;
+        font-weight: 700;
+        color: var(--text-muted);
+        margin-bottom: 4px;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+    }
+    .compact-field .money-input input { width: 100%; min-width: 0; }
+
+    details.payout-card > summary {
+        list-style: none;
+        cursor: pointer;
+        user-select: none;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.78em;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        color: var(--text-secondary);
+    }
+    details.payout-card > summary::-webkit-details-marker { display: none; }
+    details.payout-card[open] > summary {
+        margin-bottom: 14px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--border-subtle);
+        color: var(--text-primary);
+    }
+
+    th.sortable-th {
+        cursor: pointer;
+        user-select: none;
+        transition: color 0.15s, background 0.15s;
+    }
+    th.sortable-th:hover {
+        color: var(--text-primary);
+        background: rgba(255, 255, 255, 0.05);
+    }
+    th.sortable-th.sort-active {
+        color: var(--accent-amber);
+    }
+    .bounty-badge-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 5px;
+        font-size: 0.76em;
+        font-family: var(--font-mono);
+        font-weight: 800;
+        background: rgba(59, 130, 246, 0.12);
+        color: var(--accent-cobalt);
+        border: 1px solid rgba(59, 130, 246, 0.25);
+    }
+    .hit-taken-sub {
+        font-size: 0.74em;
+        font-family: var(--font-mono);
+        color: var(--text-muted);
+        margin-left: 4px;
+    }
+    .defend-badge-sm {
+        display: inline-block;
+        margin-left: 4px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: 0.7em;
+        font-family: var(--font-mono);
+        font-weight: 700;
+        background: rgba(16, 185, 129, 0.12);
+        color: var(--accent-emerald);
+        border: 1px solid rgba(16, 185, 129, 0.25);
+    }
     </style>
 </head>
 <body>
@@ -1034,582 +1384,568 @@
         </header>
 
         <main class="main-content">
-            <!-- 1. FETCH / LOAD REPORT BAR -->
-            <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 14px 18px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.2);">
-                <div style="font-weight: 800; color: var(--accent-amber); font-size: 0.82em; text-transform: uppercase; letter-spacing: 1px;">Load Report:</div>
-                <select class="select-input" id="war-selector" style="flex: 1; min-width: 260px; padding: 9px 12px; font-size: 0.88em; background: var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm);" onchange="if(this.value) fetchReport(this.value)">
-                    <option value="">Select a past war...</option>
-                    <option value="51235" selected>Spider-Verse vs. Run It Industries [5,738 - 1,931] (Showcase)</option>
-                </select>
-                <div style="font-weight: 800; color: var(--text-muted); font-size: 0.8em;">OR</div>
-                <input class="text-input" type="text" id="report-id" style="flex: 1; min-width: 180px; padding: 9px 12px; font-size: 0.88em; background: var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); border-radius:var(--radius-sm);" placeholder="Paste report ID (e.g. 51235)">
-                <button class="btn btn-action" style="padding: 9px 18px; font-size: 0.88em; font-weight:800;" onclick="fetchReport()">⚡ Fetch Data</button>
-                <button class="btn btn-secondary" style="padding: 9px 16px; font-size: 0.88em; font-weight:700;" onclick="fetchReport('51235')" title="Instant load Spider-Verse vs Run It Industries showcase">⚡ Load Last War</button>
-            </div>
-
-            <!-- 2. SUMMARY CARDS STRIP (Reactive immediately on any input change) -->
-            <div class="summary-strip">
-                <div class="kpi-card kpi-green">
-                    <div class="kpi-label">Cache Value</div>
-                    <div class="kpi-val green" id="kpi-cache">$0</div>
-                </div>
-                <div class="kpi-card kpi-red">
-                    <div class="kpi-label">Total Deductions</div>
-                    <div class="kpi-val red" id="kpi-deductions">$0</div>
-                </div>
-                <div class="kpi-card kpi-blue">
-                    <div class="kpi-label">Member Pool</div>
-                    <div class="kpi-val blue" id="kpi-pool">$0</div>
-                </div>
-                <div class="kpi-card kpi-gold">
-                    <div class="kpi-label">Total Adj. Hits</div>
-                    <div class="kpi-val gold" id="kpi-hits">—</div>
-                </div>
-                <div class="kpi-card kpi-green">
-                    <div class="kpi-label">Effective PPH</div>
-                    <div class="kpi-val green" id="kpi-pph">—</div>
-                </div>
-            </div>
-
-            <!-- 3. TOP CONFIGURATION SECTION (2-Column Balanced Subgrid) -->
-            <div class="config-grid">
-                <!-- COLUMN 1: Finances, Deductions & Cache Breakdown -->
-                <div class="config-col">
-                    <!-- FINANCES & DEDUCTIONS -->
-                    <div class="payout-card">
-                        <div class="payout-card-title">Finances & Deductions</div>
-
-                        <div class="field">
-                            <label>Cache Sales (or Auto-Fill below)</label>
-                            <div class="money-input"><span>$</span><input type="text" id="inp-cache" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
-                        </div>
-                        <div class="field">
-                            <label>Consumables / Meds</label>
-                            <div class="money-input"><span>$</span><input type="text" id="c-med" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
-                        </div>
-                        <div class="field">
-                            <label>Mercs / Spies</label>
-                            <div class="money-input"><span>$</span><input type="text" id="c-spy" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
-                        </div>
-                        <div class="field">
-                            <label style="color:var(--accent-emerald);">Teammate Bounties (Vault)</label>
-                            <div class="money-input" style="border-color:rgba(16, 185, 129, 0.4);"><span>$</span><input type="text" id="c-bounty" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
-                        </div>
-                        <div class="field">
-                            <label>Terms / Agreements</label>
-                            <div class="money-input"><span>$</span><input type="text" id="c-terms" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
-                        </div>
-                        <div class="field">
-                            <label>Other Costs</label>
-                            <div class="money-input"><span>$</span><input type="text" id="c-other" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
-                        </div>
-                        <div class="field" style="margin-bottom:0;">
-                            <label style="color:var(--accent-amber);">Manual Bonuses Pool</label>
-                            <div class="money-input" style="border-color:var(--accent-amber-border);"><span>$</span><input type="text" id="c-bonus" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
-                        </div>
+            <!-- VIEW 1: DEDICATED WAR SELECTION SCREEN (DEFAULT) -->
+            <section id="view-war-picker">
+                <div class="war-picker-hero">
+                    <div>
+                        <h1>💰 Ranked War Payouts</h1>
+                        <p>Select a war below to run a full combat &amp; bounty audit (hits made, assists, times hit, caches &amp; bounties placed).</p>
                     </div>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="loadWarPickerList(true)">↻ Refresh War List</button>
+                </div>
 
-                    <!-- 📦 RANKED WAR CACHE BREAKDOWN & MARKET CALCULATOR -->
-                    <div class="payout-card">
-                        <div class="payout-card-title">
-                            <span>📦 Ranked War Cache Breakdown</span>
-                        </div>
-                        <div style="font-size:0.75em; color:var(--text-muted); margin-bottom:10px;">
-                            Configure quantities won and unit prices to calculate total cache revenue automatically.
-                        </div>
+                <div class="war-picker-toolbar">
+                    <input type="text" id="war-picker-search" class="war-picker-input" style="flex: 2; min-width: 220px;" placeholder="🔍 Filter by enemy faction or war #ID..." oninput="renderWarPickerGrid()">
+                    <div style="color:var(--text-muted); font-size:0.78em; font-weight:800;">OR MANUAL ID:</div>
+                    <input type="text" id="report-id" class="war-picker-input" style="width: 170px;" placeholder="e.g. 54015" onkeydown="if(event.key==='Enter') selectAndLoadWar()">
+                    <button type="button" class="btn btn-action btn-sm" style="padding: 8px 16px; font-weight:800;" onclick="selectAndLoadWar()">⚡ Load War</button>
+                </div>
 
-                        <div class="table-wrap" style="width:100%; overflow-x:auto;">
-                        <table class="cache-breakdown-table">
-                            <thead>
-                                <tr>
-                                    <th>Cache Type</th>
-                                    <th style="text-align:center;">Qty</th>
-                                    <th style="text-align:right;">Unit Price</th>
-                                    <th style="text-align:right;">Subtotal</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <!-- Armor Cache -->
-                                <tr>
-                                    <td style="font-weight:700;">🛡️ Armor Cache</td>
-                                    <td style="text-align:center; white-space:nowrap;">
-                                        <button class="stepper-btn" onclick="stepCacheQty('armor', -1)">-</button>
-                                        <input class="stepper-input" type="text" id="cache-qty-armor" value="0" oninput="calcCacheBreakdown()">
-                                        <button class="stepper-btn" onclick="stepCacheQty('armor', 1)">+</button>
-                                    </td>
-                                    <td style="text-align:right;">
-                                        <input class="mult-input cache-price-input" type="text" id="cache-price-armor" value="338,260,909" oninput="calcCacheBreakdown()" onblur="onMoneyBlur(this)">
-                                    </td>
-                                    <td style="text-align:right; font-family:var(--font-mono); font-weight:800; color:var(--accent-emerald);" id="cache-subtotal-armor">$0</td>
-                                </tr>
-                                <!-- Melee Cache -->
-                                <tr>
-                                    <td style="font-weight:700;">🗡️ Melee Cache</td>
-                                    <td style="text-align:center; white-space:nowrap;">
-                                        <button class="stepper-btn" onclick="stepCacheQty('melee', -1)">-</button>
-                                        <input class="stepper-input" type="text" id="cache-qty-melee" value="0" oninput="calcCacheBreakdown()">
-                                        <button class="stepper-btn" onclick="stepCacheQty('melee', 1)">+</button>
-                                    </td>
-                                    <td style="text-align:right;">
-                                        <input class="mult-input cache-price-input" type="text" id="cache-price-melee" value="135,605,203" oninput="calcCacheBreakdown()" onblur="onMoneyBlur(this)">
-                                    </td>
-                                    <td style="text-align:right; font-family:var(--font-mono); font-weight:800; color:var(--accent-emerald);" id="cache-subtotal-melee">$0</td>
-                                </tr>
-                                <!-- Small Arms Cache -->
-                                <tr>
-                                    <td style="font-weight:700;">🔫 Small Arms Cache</td>
-                                    <td style="text-align:center; white-space:nowrap;">
-                                        <button class="stepper-btn" onclick="stepCacheQty('small', -1)">-</button>
-                                        <input class="stepper-input" type="text" id="cache-qty-small" value="0" oninput="calcCacheBreakdown()">
-                                        <button class="stepper-btn" onclick="stepCacheQty('small', 1)">+</button>
-                                    </td>
-                                    <td style="text-align:right;">
-                                        <input class="mult-input cache-price-input" type="text" id="cache-price-small" value="430,000,000" oninput="calcCacheBreakdown()" onblur="onMoneyBlur(this)">
-                                    </td>
-                                    <td style="text-align:right; font-family:var(--font-mono); font-weight:800; color:var(--accent-emerald);" id="cache-subtotal-small">$0</td>
-                                </tr>
-                                <!-- Medium Arms Cache -->
-                                <tr>
-                                    <td style="font-weight:700;">🎯 Medium Arms Cache</td>
-                                    <td style="text-align:center; white-space:nowrap;">
-                                        <button class="stepper-btn" onclick="stepCacheQty('medium', -1)">-</button>
-                                        <input class="stepper-input" type="text" id="cache-qty-medium" value="0" oninput="calcCacheBreakdown()">
-                                        <button class="stepper-btn" onclick="stepCacheQty('medium', 1)">+</button>
-                                    </td>
-                                    <td style="text-align:right;">
-                                        <input class="mult-input cache-price-input" type="text" id="cache-price-medium" value="420,000,000" oninput="calcCacheBreakdown()" onblur="onMoneyBlur(this)">
-                                    </td>
-                                    <td style="text-align:right; font-family:var(--font-mono); font-weight:800; color:var(--accent-emerald);" id="cache-subtotal-medium">$0</td>
-                                </tr>
-                                <!-- Heavy Arms Cache -->
-                                <tr>
-                                    <td style="font-weight:700;">🚀 Heavy Arms Cache</td>
-                                    <td style="text-align:center; white-space:nowrap;">
-                                        <button class="stepper-btn" onclick="stepCacheQty('heavy', -1)">-</button>
-                                        <input class="stepper-input" type="text" id="cache-qty-heavy" value="0" oninput="calcCacheBreakdown()">
-                                        <button class="stepper-btn" onclick="stepCacheQty('heavy', 1)">+</button>
-                                    </td>
-                                    <td style="text-align:right;">
-                                        <input class="mult-input cache-price-input" type="text" id="cache-price-heavy" value="460,000,000" oninput="calcCacheBreakdown()" onblur="onMoneyBlur(this)">
-                                    </td>
-                                    <td style="text-align:right; font-family:var(--font-mono); font-weight:800; color:var(--accent-emerald);" id="cache-subtotal-heavy">$0</td>
-                                </tr>
-                            </tbody>
-                        </table>
+                <div id="war-picker-grid" class="war-picker-grid">
+                    <div style="grid-column: 1 / -1; text-align:center; padding:42px; color:var(--text-muted); background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius-md);">
+                        <div style="font-size:1.8em; margin-bottom:8px;">⏳</div>
+                        <div style="font-weight:700;">Loading your faction's ranked wars...</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- VIEW 2: FULL-DATA LOADING SCREEN WITH PROGRESS BAR -->
+            <section id="view-war-loading" style="display:none;">
+                <div class="war-loader-wrap">
+                    <div class="war-loader-panel">
+                        <div class="war-loader-head">
+                            <div class="war-loader-title" id="war-load-title">Loading War Data...</div>
+                            <div class="war-loader-pct" id="war-load-pct">0%</div>
                         </div>
 
-                        <!-- Fee Toggle & Action Bar -->
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; padding-top:12px; border-top:1px solid var(--border-subtle); flex-wrap:wrap; gap:10px;">
-                            <div style="display:flex; align-items:center; gap:10px;">
-                                <span style="font-size:0.75em; color:var(--text-muted); font-weight:800; text-transform:uppercase;">Sales Fee:</span>
-                                <label class="radio-pill selected" id="pill-fee-0" onclick="setFeeMode(0)">
-                                    <input type="radio" name="cache-fee" value="0" checked> 0% Direct Trader
-                                </label>
-                                <label class="radio-pill" id="pill-fee-5" onclick="setFeeMode(5)">
-                                    <input type="radio" name="cache-fee" value="5"> 5% Item Market
-                                </label>
+                        <div class="war-progress-track">
+                            <div class="war-progress-fill" id="war-load-bar-fill"></div>
+                        </div>
+
+                        <div class="war-loader-status" id="war-load-label">Initializing full war payout audit...</div>
+                        <div class="war-loader-detail" id="war-load-detail">Connecting to Torn API...</div>
+
+                        <div class="war-load-steps">
+                            <div class="war-load-step active" id="load-step-1"><span class="step-ico">🔄</span><span>1. Ranked War Report &amp; Live Cache Market Rewards</span></div>
+                            <div class="war-load-step" id="load-step-2"><span class="step-ico">⏳</span><span>2. Full Combat Audit (War Hits, Assists, Outside Hits &amp; Times Hit)</span></div>
+                            <div class="war-load-step" id="load-step-3"><span class="step-ico">⏳</span><span>3. Faction-Wide Bounties Placed &amp; Cash Spend Audit</span></div>
+                            <div class="war-load-step" id="load-step-4"><span class="step-ico">⏳</span><span>4. Vault Reconciliation &amp; Payout Ledger Assembly</span></div>
+                        </div>
+
+                        <div id="war-load-error-box" style="display:none; margin-top:16px; padding:12px 14px; border-radius:var(--radius-sm); background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.35); color:var(--accent-crimson); font-size:0.85em; font-weight:700;">
+                            <div id="war-load-error-msg" style="margin-bottom:10px;">Error loading war</div>
+                            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                                <button type="button" class="btn btn-action btn-sm" onclick="retryLastLoad()">↻ Retry Load</button>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="backToWarPicker()">← Back to War Selection</button>
                             </div>
-                            <button class="btn btn-action" style="padding:6px 14px; font-size:0.78em; font-weight:800;" onclick="autoFillCacheSales()">
-                                📥 Auto-Fill Cache Sales
-                            </button>
-                        </div>
-                        <div style="display:flex; justify-content:space-between; margin-top:10px; font-size:0.82em; font-family:var(--font-mono); font-weight:700;">
-                            <span style="color:var(--text-muted);">Gross Total: <strong id="cache-gross-display" style="color:var(--text-primary);">$0</strong></span>
-                            <span style="color:var(--text-muted);">Net Total: <strong id="cache-net-display" style="color:var(--accent-emerald); font-size:1.1em;">$0</strong></span>
                         </div>
                     </div>
                 </div>
+            </section>
 
-                <!-- COLUMN 2: Models, Multipliers, Thresholds & Support Pools -->
-                <div class="config-col">
-                    <!-- CALCULATION MODE & 4 DISTRIBUTION MODELS -->
-                    <div class="payout-card">
-                        <div class="payout-card-title">Calculation Mode & Distribution Models</div>
-                        
-                        <!-- Cut vs Fixed PPH -->
-                        <div style="display:flex; gap:8px; margin-bottom:12px;">
-                            <label class="radio-pill selected" id="pill-cut" onclick="setCalcMode('cut')">
-                                <input type="radio" name="calc-mode" value="cut" checked> Faction Cut %
-                            </label>
-                            <label class="radio-pill" id="pill-pph" onclick="setCalcMode('pph')">
-                                <input type="radio" name="calc-mode" value="pph"> Fixed Pay Per Hit
-                            </label>
+            <!-- VIEW 3: ORGANIZED WAR PAYOUT WORKSPACE -->
+            <section id="view-war-workspace" style="display:none;">
+                <!-- Top War Context & Verified Audit Summary Bar -->
+                <div class="war-context-bar">
+                    <div class="war-context-top">
+                        <div class="war-context-identity">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="backToWarPicker()" style="font-weight:800;">← Change War</button>
+                            <span class="war-outcome-pill" id="ws-outcome-pill">COMPLETED</span>
+                            <div style="font-size:1.05em; font-weight:900; color:var(--text-primary);" id="ws-war-heading">War #—</div>
+                            <span style="font-family:var(--font-mono); font-size:0.86em; font-weight:800; color:var(--accent-amber);" id="ws-war-score">—</span>
+                            <span style="font-size:0.78em; color:var(--text-muted);" id="ws-war-dates">—</span>
                         </div>
-                        <div id="div-fac-cut" class="field">
-                            <label>Faction Cut</label>
-                            <div style="display:flex; align-items:center; gap:8px;">
-                                <div class="money-input"><input type="number" id="inp-cut-pct" value="25" min="0" max="100" oninput="recalc()"><span class="suffix">%</span></div>
-                                <span id="cut-dollar-display" style="font-size:0.82em; font-family:var(--font-mono); color:var(--accent-crimson); font-weight:700;">($0)</span>
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="selectAndLoadWar(window.currentReportId, window.currentWarSelectionMeta, true)" title="Force re-fetch fresh attack and bounty data from Torn API">↻ Re-Scan Data</button>
+                        </div>
+                    </div>
+                    <div class="war-audit-strip" id="ws-audit-strip">
+                        <div class="audit-chip">⚔️ War Hits: <strong id="aud-war-hits">0</strong></div>
+                        <div class="audit-chip">⭐ Score: <strong id="aud-war-score">0</strong></div>
+                        <div class="audit-chip">🤝 Assists: <strong id="aud-war-assists">0</strong></div>
+                        <div class="audit-chip">💥 Times Hit: <strong id="aud-times-hit">0</strong></div>
+                        <div class="audit-chip">🛡️ Defends Won: <strong id="aud-defends-won">0</strong></div>
+                        <div class="audit-chip">🎯 Bounties Placed: <strong id="aud-bounties">0 ($0)</strong></div>
+                    </div>
+                </div>
+
+                <!-- Summary KPI Strip -->
+                <div class="summary-strip">
+                    <div class="kpi-card kpi-green">
+                        <div class="kpi-label">Gross Revenue</div>
+                        <div class="kpi-val green" id="kpi-cache">$0</div>
+                    </div>
+                    <div class="kpi-card kpi-red">
+                        <div class="kpi-label">Pool Deductions</div>
+                        <div class="kpi-val red" id="kpi-deductions">$0</div>
+                    </div>
+                    <div class="kpi-card kpi-blue">
+                        <div class="kpi-label">Net Member Pool</div>
+                        <div class="kpi-val blue" id="kpi-pool">$0</div>
+                    </div>
+                    <div class="kpi-card kpi-gold">
+                        <div class="kpi-label">Payable Adj. Hits</div>
+                        <div class="kpi-val gold" id="kpi-hits">—</div>
+                    </div>
+                    <div class="kpi-card kpi-green">
+                        <div class="kpi-label">Effective Pay / Hit</div>
+                        <div class="kpi-val green" id="kpi-pph">—</div>
+                    </div>
+                </div>
+
+                <!-- 2-Column Organized Configuration Grid -->
+                <div class="config-grid">
+                    <!-- LEFT COLUMN: Won Caches & Pool Finances -->
+                    <div class="config-col">
+                        <!-- Won Caches & Valuation -->
+                        <div class="payout-card">
+                            <div class="payout-card-title"><span>1. Won Caches &amp; Valuation</span></div>
+                            <div style="font-size:0.75em; color:var(--text-muted); margin-bottom:8px;">
+                                Auto-populated from Torn Ranked War rewards &amp; live Item Market values. Changes sync to Gross Revenue.
                             </div>
-                        </div>
-                        <div id="div-pph" class="field" style="display:none;">
-                            <label>Pay Per Hit</label>
-                            <div class="money-input"><span>$</span><input type="text" id="inp-hard-pph" value="1,000,000" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
-                        </div>
-                        <div class="pph-display">
-                            <div class="lbl">Calculated Pay Per Hit</div>
-                            <div class="val" id="out-calc-pph">$0</div>
+                            <div class="table-wrap" style="width:100%; overflow-x:auto;">
+                                <table class="cache-breakdown-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Cache Type</th>
+                                            <th style="text-align:center;">Qty</th>
+                                            <th style="text-align:right;">Unit Price</th>
+                                            <th style="text-align:right;">Subtotal</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td style="font-weight:700;">🛡️ Armor Cache</td>
+                                            <td style="text-align:center; white-space:nowrap;">
+                                                <button type="button" class="stepper-btn" onclick="stepCacheQty('armor', -1)">-</button>
+                                                <input class="stepper-input" type="text" id="cache-qty-armor" value="0" oninput="calcCacheBreakdown(true)">
+                                                <button type="button" class="stepper-btn" onclick="stepCacheQty('armor', 1)">+</button>
+                                            </td>
+                                            <td style="text-align:right;"><input class="mult-input cache-price-input" type="text" id="cache-price-armor" value="338,260,909" oninput="calcCacheBreakdown(true)" onblur="onMoneyBlur(this)"></td>
+                                            <td style="text-align:right; font-family:var(--font-mono); font-weight:800; color:var(--accent-emerald);" id="cache-subtotal-armor">$0</td>
+                                        </tr>
+                                        <tr>
+                                            <td style="font-weight:700;">🗡️ Melee Cache</td>
+                                            <td style="text-align:center; white-space:nowrap;">
+                                                <button type="button" class="stepper-btn" onclick="stepCacheQty('melee', -1)">-</button>
+                                                <input class="stepper-input" type="text" id="cache-qty-melee" value="0" oninput="calcCacheBreakdown(true)">
+                                                <button type="button" class="stepper-btn" onclick="stepCacheQty('melee', 1)">+</button>
+                                            </td>
+                                            <td style="text-align:right;"><input class="mult-input cache-price-input" type="text" id="cache-price-melee" value="135,605,203" oninput="calcCacheBreakdown(true)" onblur="onMoneyBlur(this)"></td>
+                                            <td style="text-align:right; font-family:var(--font-mono); font-weight:800; color:var(--accent-emerald);" id="cache-subtotal-melee">$0</td>
+                                        </tr>
+                                        <tr>
+                                            <td style="font-weight:700;">🔫 Small Arms Cache</td>
+                                            <td style="text-align:center; white-space:nowrap;">
+                                                <button type="button" class="stepper-btn" onclick="stepCacheQty('small', -1)">-</button>
+                                                <input class="stepper-input" type="text" id="cache-qty-small" value="0" oninput="calcCacheBreakdown(true)">
+                                                <button type="button" class="stepper-btn" onclick="stepCacheQty('small', 1)">+</button>
+                                            </td>
+                                            <td style="text-align:right;"><input class="mult-input cache-price-input" type="text" id="cache-price-small" value="430,000,000" oninput="calcCacheBreakdown(true)" onblur="onMoneyBlur(this)"></td>
+                                            <td style="text-align:right; font-family:var(--font-mono); font-weight:800; color:var(--accent-emerald);" id="cache-subtotal-small">$0</td>
+                                        </tr>
+                                        <tr>
+                                            <td style="font-weight:700;">🎯 Medium Arms Cache</td>
+                                            <td style="text-align:center; white-space:nowrap;">
+                                                <button type="button" class="stepper-btn" onclick="stepCacheQty('medium', -1)">-</button>
+                                                <input class="stepper-input" type="text" id="cache-qty-medium" value="0" oninput="calcCacheBreakdown(true)">
+                                                <button type="button" class="stepper-btn" onclick="stepCacheQty('medium', 1)">+</button>
+                                            </td>
+                                            <td style="text-align:right;"><input class="mult-input cache-price-input" type="text" id="cache-price-medium" value="420,000,000" oninput="calcCacheBreakdown(true)" onblur="onMoneyBlur(this)"></td>
+                                            <td style="text-align:right; font-family:var(--font-mono); font-weight:800; color:var(--accent-emerald);" id="cache-subtotal-medium">$0</td>
+                                        </tr>
+                                        <tr>
+                                            <td style="font-weight:700;">🚀 Heavy Arms Cache</td>
+                                            <td style="text-align:center; white-space:nowrap;">
+                                                <button type="button" class="stepper-btn" onclick="stepCacheQty('heavy', -1)">-</button>
+                                                <input class="stepper-input" type="text" id="cache-qty-heavy" value="0" oninput="calcCacheBreakdown(true)">
+                                                <button type="button" class="stepper-btn" onclick="stepCacheQty('heavy', 1)">+</button>
+                                            </td>
+                                            <td style="text-align:right;"><input class="mult-input cache-price-input" type="text" id="cache-price-heavy" value="460,000,000" oninput="calcCacheBreakdown(true)" onblur="onMoneyBlur(this)"></td>
+                                            <td style="text-align:right; font-family:var(--font-mono); font-weight:800; color:var(--accent-emerald);" id="cache-subtotal-heavy">$0</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; padding-top:10px; border-top:1px solid var(--border-subtle); flex-wrap:wrap; gap:8px;">
+                                <div style="display:flex; align-items:center; gap:8px;">
+                                    <span style="font-size:0.72em; color:var(--text-muted); font-weight:800; text-transform:uppercase;">Fee:</span>
+                                    <label class="radio-pill selected" id="pill-fee-0" onclick="setFeeMode(0)"><input type="radio" name="cache-fee" value="0" checked> 0% Trader</label>
+                                    <label class="radio-pill" id="pill-fee-5" onclick="setFeeMode(5)"><input type="radio" name="cache-fee" value="5"> 5% Market</label>
+                                </div>
+                                <button type="button" class="btn btn-action btn-sm" onclick="autoFillCacheSales()" style="font-weight:800;">📥 Sync to Revenue</button>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; margin-top:8px; font-size:0.8em; font-family:var(--font-mono); font-weight:700;">
+                                <span style="color:var(--text-muted);">Gross: <strong id="cache-gross-display" style="color:var(--text-primary);">$0</strong></span>
+                                <span style="color:var(--text-muted);">Net Cache Value: <strong id="cache-net-display" style="color:var(--accent-emerald);">$0</strong></span>
+                            </div>
                         </div>
 
-                        <!-- 4 Payout Distribution Models -->
-                        <div class="divider"><span>Payout Distribution Model</span></div>
-                        <div class="model-option active" id="opt-model-ratio" onclick="setDistributionModel('ratio')">
-                            <input type="radio" name="pay-mode" value="ratio" checked onchange="recalc()">
-                            <div>
-                                <div class="model-title">🎯 Adjusted Hits Ratio (Default)</div>
-                                <div class="model-desc">Proportional to each member's adjusted hit count based on active multipliers.</div>
+                        <!-- Pool Revenue & Expenses -->
+                        <div class="payout-card">
+                            <div class="payout-card-title"><span>2. Pool Revenue &amp; Expenses</span></div>
+                            <div class="field">
+                                <label>Total Gross Revenue ($)</label>
+                                <div class="money-input"><span>$</span><input type="text" id="inp-cache" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
+                            </div>
+                            <div class="field">
+                                <label style="color:var(--accent-amber);">+ Bonus Vault Funding ($)</label>
+                                <div class="money-input" style="border-color:var(--accent-amber-border);"><span>$</span><input type="text" id="c-bonus" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
+                            </div>
+                            <div class="divider"><span>War Expenses Deducted From Gross</span></div>
+                            <div class="expense-subgrid">
+                                <div class="compact-field">
+                                    <label>Consumables / Meds</label>
+                                    <div class="money-input"><span>$</span><input type="text" id="c-med" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
+                                </div>
+                                <div class="compact-field">
+                                    <label>Spies / Mercs</label>
+                                    <div class="money-input"><span>$</span><input type="text" id="c-spy" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
+                                </div>
+                                <div class="compact-field">
+                                    <label style="color:var(--accent-emerald);">Bounty Reimb. Deduction</label>
+                                    <div class="money-input" style="border-color:rgba(16,185,129,0.35);"><span>$</span><input type="text" id="c-bounty" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
+                                </div>
+                                <div class="compact-field">
+                                    <label>Terms / Agreements</label>
+                                    <div class="money-input"><span>$</span><input type="text" id="c-terms" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
+                                </div>
+                            </div>
+                            <div class="field" style="margin-top:10px; margin-bottom:0;">
+                                <label>Other War Costs</label>
+                                <div class="money-input"><span>$</span><input type="text" id="c-other" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
                             </div>
                         </div>
-                        <div class="model-option" id="opt-model-score" onclick="setDistributionModel('score')">
-                            <input type="radio" name="pay-mode" value="score" onchange="recalc()">
-                            <div>
-                                <div class="model-title">⭐ War Score / Respect Weighted</div>
-                                <div class="model-desc">Proportional to total war score and respect earned. Heavily rewards hitting 3.00x FF targets over farming.</div>
+                    </div>
+
+                    <!-- RIGHT COLUMN: Distribution Rules, Bounties Paid-For Option & Advanced Rules -->
+                    <div class="config-col">
+                        <!-- Payout Mode & Distribution Model -->
+                        <div class="payout-card">
+                            <div class="payout-card-title"><span>3. Faction Cut &amp; Split Method</span></div>
+                            <div style="display:flex; gap:8px; margin-bottom:12px;">
+                                <label class="radio-pill selected" id="pill-cut" onclick="setCalcMode('cut')"><input type="radio" name="calc-mode" value="cut" checked> Faction Cut %</label>
+                                <label class="radio-pill" id="pill-pph" onclick="setCalcMode('pph')"><input type="radio" name="calc-mode" value="pph"> Fixed Pay Per Hit</label>
                             </div>
-                        </div>
-                        <div class="model-option" id="opt-model-hybrid" onclick="setDistributionModel('hybrid')">
-                            <input type="radio" name="pay-mode" value="hybrid" onchange="recalc()">
-                            <div style="width:100%;">
-                                <div class="model-title">🔀 Hybrid Split (Hits + Score Blend)</div>
-                                <div class="model-desc">Custom weighted blend of hit volume and total war score earned.</div>
-                                <div id="hybrid-slider-box" class="hybrid-slider-box" style="display:none;">
-                                    <div class="hybrid-slider-header">
-                                        <span id="lbl-hybrid-hits" style="color:var(--accent-cobalt);">50% Hits</span>
-                                        <span id="lbl-hybrid-score" style="color:var(--accent-amber);">50% Score</span>
+                            <div id="div-fac-cut" class="field">
+                                <label>Faction Cut</label>
+                                <div style="display:flex; align-items:center; gap:8px;">
+                                    <div class="money-input"><input type="number" id="inp-cut-pct" value="25" min="0" max="100" oninput="recalc()"><span class="suffix">%</span></div>
+                                    <span id="cut-dollar-display" style="font-size:0.82em; font-family:var(--font-mono); color:var(--accent-crimson); font-weight:700;">($0)</span>
+                                </div>
+                            </div>
+                            <div id="div-pph" class="field" style="display:none;">
+                                <label>Fixed Pay Per Hit</label>
+                                <div class="money-input"><span>$</span><input type="text" id="inp-hard-pph" value="1,000,000" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
+                            </div>
+                            <div class="pph-display">
+                                <div class="lbl">Calculated Base Pay / Hit</div>
+                                <div class="val" id="out-calc-pph">$0</div>
+                            </div>
+
+                            <div class="divider"><span>Distribution Model</span></div>
+                            <div class="model-option active" id="opt-model-ratio" onclick="setDistributionModel('ratio')">
+                                <input type="radio" name="pay-mode" value="ratio" checked onchange="recalc()">
+                                <div>
+                                    <div class="model-title">🎯 Adjusted Hits Ratio (Default)</div>
+                                    <div class="model-desc">Proportional to adjusted hits using your active multipliers.</div>
+                                </div>
+                            </div>
+                            <div class="model-option" id="opt-model-score" onclick="setDistributionModel('score')">
+                                <input type="radio" name="pay-mode" value="score" onchange="recalc()">
+                                <div>
+                                    <div class="model-title">⭐ War Score / Respect Weighted</div>
+                                    <div class="model-desc">Proportional to exact war score earned (rewards high Fair Fight).</div>
+                                </div>
+                            </div>
+                            <div class="model-option" id="opt-model-hybrid" onclick="setDistributionModel('hybrid')">
+                                <input type="radio" name="pay-mode" value="hybrid" onchange="recalc()">
+                                <div style="width:100%;">
+                                    <div class="model-title">🔀 Hybrid Split (Hits + Score Blend)</div>
+                                    <div class="model-desc">Weighted blend of adjusted hits and war score.</div>
+                                    <div id="hybrid-slider-box" class="hybrid-slider-box" style="display:none;">
+                                        <div class="hybrid-slider-header">
+                                            <span id="lbl-hybrid-hits" style="color:var(--accent-cobalt);">50% Hits</span>
+                                            <span id="lbl-hybrid-score" style="color:var(--accent-amber);">50% Score</span>
+                                        </div>
+                                        <input type="range" class="hybrid-slider" id="inp-hybrid-slider" min="0" max="100" value="50" oninput="updateHybridSlider(this.value)">
                                     </div>
-                                    <input type="range" class="hybrid-slider" id="inp-hybrid-slider" min="0" max="100" value="50" oninput="updateHybridSlider(this.value)">
+                                </div>
+                            </div>
+                            <div class="model-option" id="opt-model-equal" onclick="setDistributionModel('equal')">
+                                <input type="radio" name="pay-mode" value="equal" onchange="recalc()">
+                                <div>
+                                    <div class="model-title">⚖️ Equal Dividend Split</div>
+                                    <div class="model-desc">Equal share split across every member meeting minimum hit threshold.</div>
                                 </div>
                             </div>
                         </div>
-                        <div class="model-option" id="opt-model-equal" onclick="setDistributionModel('equal')">
-                            <input type="radio" name="pay-mode" value="equal" onchange="recalc()">
-                            <div>
-                                <div class="model-title">⚖️ Equal Split</div>
-                                <div class="model-desc">Equal dividend split for every member who meets the minimum hit threshold.</div>
-                            </div>
-                        </div>
-                    </div>
 
-                    <!-- ADVANCED HIT MULTIPLIERS & SURRENDER / SCORE CAP -->
-                    <div class="payout-card">
-                        <div class="payout-card-title">Advanced Hit Multipliers</div>
-                        <div class="toggle-row">
-                            <label><input type="checkbox" id="chk-assists" onchange="recalc()"> Pay Assists</label>
-                            <div class="mult-badge"><span>×</span><input class="mult-input" type="number" id="m-assist" value="0.25" step="0.05" oninput="recalc()"></div>
-                        </div>
-                        <div class="toggle-row">
-                            <label><input type="checkbox" id="chk-retal" onchange="recalc()"> Pay Retals (bonus on top)</label>
-                            <div class="mult-badge"><span>+</span><input class="mult-input" type="number" id="m-retal" value="0.50" step="0.10" oninput="recalc()"></div>
-                        </div>
-                        <div class="toggle-row">
-                            <label><input type="checkbox" id="chk-os" onchange="recalc()"> Pay Overseas (bonus on top)</label>
-                            <div class="mult-badge"><span>+</span><input class="mult-input" type="number" id="m-os" value="0.25" step="0.05" oninput="recalc()"></div>
-                        </div>
-                        <div class="toggle-row">
-                            <label><input type="checkbox" id="chk-out" onchange="recalc()"> Pay Outside Hits</label>
-                            <div class="mult-badge"><span>×</span><input class="mult-input" type="number" id="m-out" value="0.10" step="0.05" oninput="recalc()"></div>
-                        </div>
-                        <div class="toggle-row" style="margin-top:6px; border-top:1px solid var(--border-subtle); padding-top:10px;">
-                            <label><input type="checkbox" id="chk-ff" onchange="recalc()"> Filter Low Fair Fight Hits</label>
-                            <div class="mult-badge">Min FF <input class="mult-input" type="number" id="inp-ff-min" value="2.00" step="0.10" oninput="recalc()"></div>
+                        <!-- 4. War Bounties Placed & Paid-For Option (Already pre-loaded!) -->
+                        <div class="bounty-reimburse-card" id="bounty-reimburse-card" style="margin-bottom:0;">
+                            <div style="padding:14px 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--border-subtle); background:rgba(16, 185, 129, 0.03);">
+                                <div style="min-width:0;">
+                                    <div style="font-size:0.86em; font-weight:800; text-transform:uppercase; letter-spacing:0.8px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
+                                        <span>🎯 War Bounties Placed &amp; Reimbursement</span>
+                                    </div>
+                                    <div style="font-size:0.76em; color:var(--text-muted); margin-top:2px;">
+                                        Toggle ON to pay members back for war bounties placed. Counts always appear in the ledger below.
+                                    </div>
+                                </div>
+                                <div style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
+                                    <span style="font-size:0.72em; font-weight:800; text-transform:uppercase; letter-spacing:0.8px; color:var(--text-muted);" id="bounty-toggle-label">NOT PAID</span>
+                                    <label class="switch-toggle" title="Toggle paying members back for war bounties placed">
+                                        <input type="checkbox" id="chk-toggle-bounties" onchange="toggleBountyReimbursement(this.checked)">
+                                        <span class="switch-slider"></span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- Pre-loaded Bounty Summary KPIs (Always Visible) -->
+                            <div style="display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:8px; padding:12px 16px; background:rgba(0,0,0,0.12); border-bottom:1px solid var(--border-subtle);">
+                                <div style="text-align:center;">
+                                    <div style="font-size:0.68em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">Bounties Placed</div>
+                                    <div style="font-size:1.15em; font-weight:900; color:var(--accent-amber); font-family:var(--font-mono);" id="bounty-stat-bounties">0</div>
+                                </div>
+                                <div style="text-align:center;">
+                                    <div style="font-size:0.68em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">Placers</div>
+                                    <div style="font-size:1.15em; font-weight:900; color:var(--accent-cobalt); font-family:var(--font-mono);" id="bounty-stat-placers">0</div>
+                                </div>
+                                <div style="text-align:center;">
+                                    <div style="font-size:0.68em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">Cash Spent (1.5×)</div>
+                                    <div style="font-size:1.15em; font-weight:900; color:var(--accent-emerald); font-family:var(--font-mono);" id="bounty-stat-total">$0</div>
+                                </div>
+                                <div style="text-align:center;">
+                                    <div style="font-size:0.68em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">Roster Audited</div>
+                                    <div style="font-size:1.15em; font-weight:900; color:var(--text-primary); font-family:var(--font-mono);" id="bounty-stat-scanned">0</div>
+                                </div>
+                            </div>
+
+                            <!-- Active Bounty Payment Rules (Shown when Paid-For switch is ON) -->
+                            <div id="bounty-reimburse-panel" style="display:none; padding:12px 16px; border-bottom:1px solid var(--border-subtle); background:rgba(16,185,129,0.03);">
+                                <div class="toggle-row" style="padding:6px 0;">
+                                    <label><input type="checkbox" id="chk-deduct-bounty-pool" checked onchange="recalc()"> Deduct paid bounties from Gross Revenue before split</label>
+                                </div>
+                                <div class="toggle-row" style="padding:6px 0;">
+                                    <label><input type="checkbox" id="chk-bounty-inc-fee" checked onchange="recalc()"> Reimburse actual Torn cash spent (incl. 50% listing fee)</label>
+                                </div>
+                                <div class="toggle-row" style="padding:6px 0;">
+                                    <label><input type="checkbox" id="chk-bounty-all-war" checked onchange="recalc()"> Include all war-window bounties placed (Torn Stats + Events)</label>
+                                </div>
+                                <div class="toggle-row" style="padding:6px 0; border-bottom:none;">
+                                    <label><input type="checkbox" id="chk-apply-to-ledger" checked onchange="toggleApplyReimbursementToLedger(this.checked)"> Add reimbursement directly to each placer's Final Payout</label>
+                                </div>
+                            </div>
+
+                            <!-- Collapsible Itemized Placers & Targets Drawer -->
+                            <details style="padding:10px 16px;">
+                                <summary style="cursor:pointer; font-size:0.78em; font-weight:800; color:var(--accent-cobalt); user-select:none;">
+                                    ▸ View Itemized War Bounties by Placer &amp; Protected Targets
+                                </summary>
+                                <div class="table-wrap" style="max-height:260px; overflow-y:auto; margin-top:10px;">
+                                    <table style="min-width:560px;">
+                                        <thead>
+                                            <tr>
+                                                <th>Member (Placer)</th>
+                                                <th style="text-align:center;">Placed</th>
+                                                <th>Targets / Scope</th>
+                                                <th style="text-align:right;">Cash Spent</th>
+                                                <th style="text-align:right;">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="bounty-table-body">
+                                            <tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">No bounties recorded for this war.</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </details>
                         </div>
 
-                        <div class="divider"><span>Surrender & Score Cap</span></div>
-                        <div style="margin-bottom:10px;">
-                            <div style="font-size:0.75em; color:var(--text-muted); margin-bottom:5px;">Surrender Time (TCT/UTC) — hits after this are classed as termed:</div>
-                            <input type="datetime-local" id="surrender-time" onchange="recalc()">
-                        </div>
-                        <div class="toggle-row">
-                            <label><input type="checkbox" id="chk-real-war" onchange="recalc()"> Apply Real War Factor to pre-surrender hits</label>
-                            <div class="mult-badge"><span>×</span><input class="mult-input" type="number" id="inp-real-war" value="2.0" step="0.1" oninput="recalc()"></div>
-                        </div>
-                        <div class="toggle-row" style="align-items:flex-start; margin-top:8px;">
-                            <label style="flex:1;"><input type="checkbox" id="chk-cap" onchange="recalc()"> Stop paying after score cap reached:</label>
-                            <div class="money-input" style="width:130px;">
-                                <input type="text" id="inp-cap" placeholder="e.g. 50,000" oninput="recalc()" onblur="onMoneyBlur(this)" style="width:100%;">
-                            </div>
-                        </div>
-                    </div>
+                        <!-- 5. Collapsible Advanced Multipliers, Thresholds, Caps & Support Stipends -->
+                        <details class="payout-card" id="advanced-rules-accordion">
+                            <summary>
+                                <span>⚙️ Advanced Multipliers, Thresholds, Caps &amp; Support Pools</span>
+                                <span style="font-size:0.85em; color:var(--text-muted);">Click to expand ▾</span>
+                            </summary>
 
-                    <!-- HIT THRESHOLDS & SUPPORT ROLE BONUS POOLS -->
-                    <div class="payout-card">
-                        <div class="payout-card-title">Hit Thresholds & Support Role Pools</div>
-                        <div class="toggle-row" style="margin-bottom:8px;">
-                            <label style="font-weight:700; color:var(--accent-amber);"><input type="checkbox" id="chk-thresh" onchange="recalc()"> Enable Hit Thresholds</label>
-                        </div>
-                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
-                            <div>
-                                <div style="font-size:0.72em; color:var(--text-muted); margin-bottom:4px;">Min Hits (or $0)</div>
-                                <input class="mult-input" type="number" id="t-min" value="0" oninput="recalc()" style="width:100%;">
+                            <div class="payout-card-title" style="margin-top:4px;">Hit Multipliers &amp; Filters</div>
+                            <div class="toggle-row">
+                                <label><input type="checkbox" id="chk-assists" onchange="recalc()"> Pay War Assists</label>
+                                <div class="mult-badge"><span>×</span><input class="mult-input" type="number" id="m-assist" value="0.25" step="0.05" oninput="recalc()"></div>
                             </div>
-                            <div>
-                                <div style="font-size:0.72em; color:var(--text-muted); margin-bottom:4px;">Max Hits Cap</div>
-                                <input class="mult-input" type="number" id="t-max" value="50" oninput="recalc()" style="width:100%;">
+                            <div class="toggle-row">
+                                <label><input type="checkbox" id="chk-retal" onchange="recalc()"> Pay Retals (bonus on top)</label>
+                                <div class="mult-badge"><span>+</span><input class="mult-input" type="number" id="m-retal" value="0.50" step="0.10" oninput="recalc()"></div>
                             </div>
-                        </div>
-                        <div style="font-size:0.72em; color:var(--text-muted); margin-bottom:6px;">Include in qualification count:</div>
-                        <div style="display:flex; gap:12px; flex-wrap: wrap;">
-                            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.82em;"><input type="checkbox" id="inc-assist" onchange="recalc()"> Assists</label>
-                            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.82em;"><input type="checkbox" id="inc-out" onchange="recalc()"> Outside</label>
-                            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.82em;"><input type="checkbox" id="inc-term" onchange="recalc()"> Termed</label>
-                        </div>
+                            <div class="toggle-row">
+                                <label><input type="checkbox" id="chk-os" onchange="recalc()"> Pay Overseas (bonus on top)</label>
+                                <div class="mult-badge"><span>+</span><input class="mult-input" type="number" id="m-os" value="0.25" step="0.05" oninput="recalc()"></div>
+                            </div>
+                            <div class="toggle-row">
+                                <label><input type="checkbox" id="chk-out" onchange="recalc()"> Pay Outside Hits</label>
+                                <div class="mult-badge"><span>×</span><input class="mult-input" type="number" id="m-out" value="0.10" step="0.05" oninput="recalc()"></div>
+                            </div>
+                            <div class="toggle-row">
+                                <label><input type="checkbox" id="chk-ff" onchange="recalc()"> Filter Low Fair Fight Hits</label>
+                                <div class="mult-badge">Min FF <input class="mult-input" type="number" id="inp-ff-min" value="2.00" step="0.10" oninput="recalc()"></div>
+                            </div>
 
-                        <!-- Support Role Bonus Pools -->
-                        <div class="divider" style="margin-top:14px;"><span>Support Role Bonus Pool</span></div>
-                        <div style="font-size:0.75em; color:var(--text-muted); margin-bottom:8px;">
-                            Allocate flat support stipends deducted before member pool distribution:
-                        </div>
-                        <div class="support-pool-row">
-                            <span style="color:var(--text-secondary); font-weight:600;">👁️ Chain Watchers Pool</span>
-                            <div class="money-input" style="width:130px;"><span>$</span><input type="text" id="inp-sup-watcher" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
-                        </div>
-                        <div class="support-pool-row">
-                            <span style="color:var(--text-secondary); font-weight:600;">📢 War Callers Pool</span>
-                            <div class="money-input" style="width:130px;"><span>$</span><input type="text" id="inp-sup-caller" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
-                        </div>
-                        <div class="support-pool-row" style="border-bottom:none;">
-                            <span style="color:var(--text-secondary); font-weight:600;">💉 Friendly Revivers Pool</span>
-                            <div class="money-input" style="width:130px;"><span>$</span><input type="text" id="inp-sup-reviver" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
-                        </div>
-                        <div style="text-align:right; font-size:0.75em; color:var(--text-muted); font-family:var(--font-mono); margin-top:4px;">
-                            Total Support Deductions: <strong id="support-total-display" style="color:var(--accent-amber);">$0</strong>
-                        </div>
+                            <div class="divider"><span>Surrender &amp; Score Cap</span></div>
+                            <div style="margin-bottom:10px;">
+                                <div style="font-size:0.75em; color:var(--text-muted); margin-bottom:5px;">Surrender Time (TCT/UTC) — hits after this are classed as termed:</div>
+                                <input type="datetime-local" id="surrender-time" onchange="recalc()">
+                            </div>
+                            <div class="toggle-row">
+                                <label><input type="checkbox" id="chk-real-war" onchange="recalc()"> Apply Real War Factor to pre-surrender hits</label>
+                                <div class="mult-badge"><span>×</span><input class="mult-input" type="number" id="inp-real-war" value="2.0" step="0.1" oninput="recalc()"></div>
+                            </div>
+                            <div class="toggle-row" style="align-items:flex-start;">
+                                <label style="flex:1;"><input type="checkbox" id="chk-cap" onchange="recalc()"> Stop paying after score cap reached:</label>
+                                <div class="money-input" style="width:130px;"><input type="text" id="inp-cap" placeholder="e.g. 50,000" oninput="recalc()" onblur="onMoneyBlur(this)" style="width:100%;"></div>
+                            </div>
+
+                            <div class="divider"><span>Hit Thresholds</span></div>
+                            <div class="toggle-row" style="margin-bottom:8px;">
+                                <label style="font-weight:700; color:var(--accent-amber);"><input type="checkbox" id="chk-thresh" onchange="recalc()"> Enable Hit Thresholds</label>
+                            </div>
+                            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px;">
+                                <div>
+                                    <div style="font-size:0.72em; color:var(--text-muted); margin-bottom:4px;">Min Hits</div>
+                                    <input class="mult-input" type="number" id="t-min" value="0" oninput="recalc()" style="width:100% !important; max-width:none;">
+                                </div>
+                                <div>
+                                    <div style="font-size:0.72em; color:var(--text-muted); margin-bottom:4px;">Max Hits Cap</div>
+                                    <input class="mult-input" type="number" id="t-max" value="50" oninput="recalc()" style="width:100% !important; max-width:none;">
+                                </div>
+                            </div>
+                            <div style="font-size:0.72em; color:var(--text-muted); margin-bottom:6px;">Include in qualification count:</div>
+                            <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
+                                <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.82em;"><input type="checkbox" id="inc-assist" onchange="recalc()"> Assists</label>
+                                <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.82em;"><input type="checkbox" id="inc-out" onchange="recalc()"> Outside</label>
+                                <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.82em;"><input type="checkbox" id="inc-term" onchange="recalc()"> Termed</label>
+                            </div>
+
+                            <div class="divider"><span>Support Role Stipends</span></div>
+                            <div class="support-pool-row">
+                                <span style="color:var(--text-secondary); font-weight:600;">👁️ Chain Watchers Pool</span>
+                                <div class="money-input" style="width:130px;"><span>$</span><input type="text" id="inp-sup-watcher" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
+                            </div>
+                            <div class="support-pool-row">
+                                <span style="color:var(--text-secondary); font-weight:600;">📢 War Callers Pool</span>
+                                <div class="money-input" style="width:130px;"><span>$</span><input type="text" id="inp-sup-caller" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
+                            </div>
+                            <div class="support-pool-row" style="border-bottom:none;">
+                                <span style="color:var(--text-secondary); font-weight:600;">💉 Friendly Revivers Pool</span>
+                                <div class="money-input" style="width:130px;"><span>$</span><input type="text" id="inp-sup-reviver" value="0" oninput="recalc()" onblur="onMoneyBlur(this)"></div>
+                            </div>
+                            <div style="text-align:right; font-size:0.75em; color:var(--text-muted); font-family:var(--font-mono); margin-top:4px;">
+                                Total Support Deductions: <strong id="support-total-display" style="color:var(--accent-amber);">$0</strong>
+                            </div>
+                        </details>
                     </div>
                 </div>
-            </div>
 
-            <!-- 4. TEAMMATE WAR BOUNTY REIMBURSEMENTS DECK (Full Width) -->
-            <div class="bounty-reimburse-card" id="bounty-reimburse-card">
-                <!-- Top Header with Toggle Switch -->
-                <div style="padding: 16px 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-bottom:1px solid var(--border-subtle); background:rgba(16, 185, 129, 0.03);">
-                    <div style="display:flex; align-items:center; gap:12px; min-width:0;">
-                        <div style="font-size:1.6em; line-height:1;">🛡️</div>
-                        <div style="min-width:0;">
-                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                                <h3 style="font-size:0.88em; font-weight:800; text-transform:uppercase; letter-spacing:1px; color:var(--text-primary); margin:0;">
-                                    Teammate War Bounty Reimbursement
-                                </h3>
-                                <span style="font-size:0.68em; background:rgba(16,185,129,0.15); color:var(--accent-emerald); border:1px solid rgba(16,185,129,0.3); padding:2px 8px; border-radius:12px; font-weight:700;">
-                                    Multi-Key Discord Vault
-                                </span>
-                            </div>
-                            <div class="bounty-desc-text">
-                                Uses linked member API keys to track personal cash spent bountying fellow faction members strictly during this war.
+                <!-- MEMBER COMPENSATION LEDGER -->
+                <div class="table-card">
+                    <div class="table-head-bar">
+                        <h3 id="war-title">💰 Member Compensation Ledger</h3>
+                        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                            <input type="text" id="ledger-search" placeholder="🔍 Search member..." oninput="recalc()" style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); padding:6px 12px; border-radius:var(--radius-sm); font-size:0.82em; width:160px; outline:none;">
+                            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                                <button type="button" class="btn btn-primary btn-sm" id="btn-sync-fundsnews" onclick="syncFundsNewsPaid()" title="Check Torn faction fundsnews and auto-verify matching payouts">🔄 Sync Torn Paid</button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="btn-post-discord-payout" onclick="postPayoutsToDiscord()" title="Post finalized payout breakdown to Discord channel">📢 Post Discord</button>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="copyDiscordSummary()" title="Format for Discord channels with codeblocks">💬 Discord Copy</button>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="exportLedgerCSV()" title="Download full CSV spreadsheet">📊 CSV</button>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="copyBBCode()" title="Copy Torn Forum BBCode table">📝 BBCode</button>
+                                <button type="button" class="btn btn-action btn-sm" onclick="copyPayouts()" title="Copy tab-separated ledger">📋 TSV</button>
                             </div>
                         </div>
                     </div>
-                    <div style="display:flex; align-items:center; gap:12px; flex-shrink:0;">
-                        <span style="font-size:0.75em; font-weight:800; text-transform:uppercase; letter-spacing:1px; color:var(--text-muted);" id="bounty-toggle-label">INACTIVE</span>
-                        <label class="switch-toggle" title="Toggle Teammate War Bounty Reimbursements">
-                            <input type="checkbox" id="chk-toggle-bounties" onchange="toggleBountyReimbursement(this.checked)">
-                            <span class="switch-slider"></span>
-                        </label>
+
+                    <div class="banker-progress-strip">
+                        <div class="banker-metrics">
+                            <span>Banker Disbursal: <strong id="progress-paid-count" style="color:var(--accent-emerald);">0 / 0</strong> Members (<strong id="progress-paid-pct">0%</strong>)</span>
+                            <span>Disbursed: <strong id="progress-disbursed-amt" style="color:var(--accent-emerald); font-family:var(--font-mono);">$0</strong> &nbsp;•&nbsp; Remaining: <strong id="progress-remaining-amt" style="color:var(--accent-amber); font-family:var(--font-mono);">$0</strong></span>
+                        </div>
+                        <div class="banker-progress-track"><div class="banker-progress-fill" id="banker-progress-fill"></div></div>
+                    </div>
+
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th style="width:40px; text-align:center;">PAID</th>
+                                    <th class="sortable-th" onclick="sortLedgerBy('name')" data-sort="name">MEMBER</th>
+                                    <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('warH')" data-sort="warH">WAR HITS</th>
+                                    <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('score')" data-sort="score">SCORE</th>
+                                    <th class="sortable-th" onclick="sortLedgerBy('astH')" data-sort="astH">ASSISTS / OTHER</th>
+                                    <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('timesHit')" data-sort="timesHit" title="Times our member was hit during war (war hits taken / outside hits taken + defends won)">TIMES HIT</th>
+                                    <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('bountiesCount')" data-sort="bountiesCount" title="War bounties placed by member (and cash spent incl. 50% Torn fee)">BOUNTIES</th>
+                                    <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('adjH')" data-sort="adjH">ADJ. HITS</th>
+                                    <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('reimbursement')" data-sort="reimbursement">BOUNTY REIMB.</th>
+                                    <th style="text-align:right;">MANUAL ADJ.</th>
+                                    <th class="sortable-th sort-active" style="text-align:right;" onclick="sortLedgerBy('finalPayout')" data-sort="finalPayout">FINAL PAYOUT ▼</th>
+                                    <th style="text-align:right;">ACTION</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tb-body">
+                                <tr><td colspan="12" style="text-align:center; padding:42px; color:var(--text-muted);">No members loaded.</td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
 
-                <!-- Panel Container (Shown when toggled on) -->
-                <div id="bounty-reimburse-panel" style="display:none;">
-                    <!-- State A: Animated Radar Scanning Screen -->
-                    <div id="bounty-loading-screen" class="bounty-scanner-box">
-                        <div class="scanner-radar">
-                            <div class="radar-beam"></div>
-                            <div class="radar-center">🛡️</div>
-                        </div>
-                        <div class="scanner-title">QUERYING DISCORD BOT API VAULT</div>
-                        <div class="scanner-subtitle" id="bounty-scan-status">
-                            Scanning connected faction member event logs & active bounties strictly over this war's timeframe...
-                        </div>
-                        <div class="scanner-bar-wrap">
-                            <div class="scanner-bar-fill"></div>
-                        </div>
-                        <div style="font-size:0.72em; color:var(--text-muted); font-family:var(--font-mono);">
-                            Filtering only bounties placed on fellow faction teammates • Cross-referencing roster
+                <!-- PERSONAL VAULT STATEMENT -->
+                <div class="table-card" style="margin-top:20px;">
+                    <div class="table-head-bar" style="cursor:pointer;" onclick="toggleMyVaultDrawer()">
+                        <h3 style="display:flex; align-items:center; gap:8px; margin:0;">
+                            <span>🏦 My Personal Vault Statement</span>
+                            <span id="my-vault-badge" style="font-size:0.72em; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(16,185,129,0.12); color:var(--accent-emerald); border:1px solid rgba(16,185,129,0.28);">Player-Scoped Privacy</span>
+                        </h3>
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); loadMyVaultLedger(true);">↻ Sync Statement</button>
+                            <span id="my-vault-chevron" style="font-size:0.9em; color:var(--text-muted);">▼ Expand</span>
                         </div>
                     </div>
-
-                    <!-- State B: Results & Itemized Breakdown View -->
-                    <div id="bounty-results-view" style="display:none;">
-                        <!-- Reimbursement Quick KPIs -->
-                        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:10px; padding: 14px 18px; border-bottom:1px solid var(--border-subtle); background:rgba(0,0,0,0.15);">
-                            <div style="text-align:center;">
-                                <div style="font-size:0.7em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">Total Reimbursement</div>
-                                <div style="font-size:1.3em; font-weight:900; color:var(--accent-emerald); font-family:var(--font-mono); margin-top:2px;" id="bounty-stat-total">$0</div>
+                    <div id="my-vault-body" style="display:none; padding:16px 20px;">
+                        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:14px;">
+                            <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px;">
+                                <div style="font-size:0.72em; color:var(--text-muted); font-weight:700;">Total Deposited</div>
+                                <div id="vault-tot-dep" style="font-family:var(--font-mono); font-size:1.15em; font-weight:800; color:var(--accent-emerald); margin-top:2px;">$0</div>
                             </div>
-                            <div style="text-align:center;">
-                                <div style="font-size:0.7em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">Contributing Placers</div>
-                                <div style="font-size:1.3em; font-weight:900; color:var(--accent-cobalt); font-family:var(--font-mono); margin-top:2px;" id="bounty-stat-placers">0</div>
+                            <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px;">
+                                <div style="font-size:0.72em; color:var(--text-muted); font-weight:700;">War &amp; Vault Payouts</div>
+                                <div id="vault-tot-paid" style="font-family:var(--font-mono); font-size:1.15em; font-weight:800; color:#38bdf8; margin-top:2px;">$0</div>
                             </div>
-                            <div style="text-align:center;">
-                                <div style="font-size:0.7em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">Friendly Bounties</div>
-                                <div style="font-size:1.3em; font-weight:900; color:var(--accent-amber); font-family:var(--font-mono); margin-top:2px;" id="bounty-stat-bounties">0</div>
+                            <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px;">
+                                <div style="font-size:0.72em; color:var(--text-muted); font-weight:700;">Self Withdrawn</div>
+                                <div id="vault-tot-with" style="font-family:var(--font-mono); font-size:1.15em; font-weight:800; color:var(--accent-amber); margin-top:2px;">$0</div>
                             </div>
-                            <div style="text-align:center;">
-                                <div style="font-size:0.7em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">API Key Coverage</div>
-                                <div style="font-size:1.3em; font-weight:900; color:var(--text-primary); font-family:var(--font-mono); margin-top:2px;" id="bounty-stat-scanned">0 Keys</div>
+                            <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px;">
+                                <div style="font-size:0.72em; color:var(--text-muted); font-weight:700;">Open /withdraw Queue</div>
+                                <div id="vault-tot-pend" style="font-family:var(--font-mono); font-size:1.15em; font-weight:800; color:var(--text-primary); margin-top:2px;">0</div>
                             </div>
                         </div>
-
-                        <!-- Action Toolbar -->
-                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 18px; border-bottom:1px solid var(--border-subtle); background:rgba(255,255,255,0.015);">
-                            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:0.84em; font-weight:700; color:var(--text-secondary);">
-                                <input type="checkbox" id="chk-apply-to-ledger" checked onchange="toggleApplyReimbursementToLedger(this.checked)" style="accent-color:var(--accent-emerald); width:15px; height:15px;">
-                                Auto-Add to Member Payouts in Ledger
-                            </label>
-                            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                                <button class="btn btn-secondary btn-sm" onclick="applyBountyToDeductions()" title="Set Bounties deduction field to total spent">💰 Set as Deduction</button>
-                                <button class="btn btn-secondary btn-sm" onclick="scanBountyReimbursements(true)" title="Re-scan connected member keys">↻ Re-Scan</button>
-                            </div>
-                        </div>
-
-                        <!-- Itemized Placers Table -->
-                        <div class="table-wrap" style="max-height:280px; overflow-y:auto;">
+                        <div id="my-vault-status-note" style="font-size:0.8em; color:var(--text-muted); margin-bottom:10px;"></div>
+                        <div class="table-wrap" style="max-height:260px;">
                             <table>
                                 <thead>
                                     <tr>
-                                        <th>Member (Placer)</th>
-                                        <th style="text-align:center;">Bounties Placed</th>
-                                        <th>Teammates Protected</th>
-                                        <th style="text-align:right;">Cash Spent</th>
-                                        <th style="text-align:right;">Action</th>
+                                        <th>Time (UTC)</th>
+                                        <th>Type</th>
+                                        <th>Counterparty / Detail</th>
+                                        <th style="text-align:right;">Amount</th>
+                                        <th>Source</th>
                                     </tr>
                                 </thead>
-                                <tbody id="bounty-table-body">
-                                    <tr><td colspan="5" style="text-align:center; padding:18px; color:var(--text-muted);">No data yet.</td></tr>
+                                <tbody id="my-vault-tbody">
+                                    <tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">Expand to load your personal Torn vault &amp; banker history.</td></tr>
                                 </tbody>
                             </table>
                         </div>
                     </div>
                 </div>
-            </div>
-
-            <!-- 5. MEMBER COMPENSATION LEDGER (Full Width Card) -->
-            <div class="table-card">
-                <!-- Table Header Bar -->
-                <div class="table-head-bar">
-                    <h3 id="war-title">💰 Member Compensation Ledger</h3>
-                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                        <input type="text" id="ledger-search" placeholder="🔍 Search member..." oninput="recalc()" style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); padding:6px 12px; border-radius:var(--radius-sm); font-size:0.82em; width:160px; outline:none;">
-                        
-                        <!-- Multi-Format Export Action Group -->
-                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                            <button class="btn btn-primary btn-sm" id="btn-sync-fundsnews" onclick="syncFundsNewsPaid()" title="Check Torn faction fundsnews and auto-verify matching payouts">
-                                🔄 Sync Torn Paid
-                            </button>
-                            <button class="btn btn-secondary btn-sm" id="btn-post-discord-payout" onclick="postPayoutsToDiscord()" title="Post finalized payout breakdown to Discord channel">
-                                📢 Post to Discord
-                            </button>
-                            <button class="btn btn-secondary btn-sm" onclick="copyDiscordSummary()" title="Format for Discord channels with codeblocks">
-                                💬 Copy Discord
-                            </button>
-                            <button class="btn btn-secondary btn-sm" onclick="exportLedgerCSV()" title="Download full CSV spreadsheet">
-                                📊 Export CSV
-                            </button>
-                            <button class="btn btn-secondary btn-sm" onclick="copyBBCode()" title="Copy Torn Forum BBCode table">
-                                📝 Forum BBCode
-                            </button>
-                            <button class="btn btn-action btn-sm" onclick="copyPayouts()" title="Copy raw tab-separated table">
-                                📋 Copy TSV
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Banker Disbursal Progress Strip -->
-                <div class="banker-progress-strip">
-                    <div class="banker-metrics">
-                        <span>
-                            Banker Disbursal: <strong id="progress-paid-count" style="color:var(--accent-emerald);">0 / 0</strong> Members (<strong id="progress-paid-pct">0%</strong>)
-                        </span>
-                        <span>
-                            Disbursed: <strong id="progress-disbursed-amt" style="color:var(--accent-emerald); font-family:var(--font-mono);">$0</strong>
-                            &nbsp;•&nbsp;
-                            Remaining: <strong id="progress-remaining-amt" style="color:var(--accent-amber); font-family:var(--font-mono);">$0</strong>
-                        </span>
-                    </div>
-                    <div class="banker-progress-track">
-                        <div class="banker-progress-fill" id="banker-progress-fill"></div>
-                    </div>
-                </div>
-
-                <!-- Complete 10-Column Responsive Table -->
-                <div class="table-wrap">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th style="width:40px; text-align:center;">PAID</th>
-                                <th>MEMBER</th>
-                                <th style="text-align:right;">WAR HITS</th>
-                                <th>BREAKDOWN</th>
-                                <th style="text-align:right;">TERMED / FLT</th>
-                                <th style="text-align:right;">ADJ. HITS</th>
-                                <th style="text-align:right;">BOUNTY REIMB.</th>
-                                <th style="text-align:right;">MANUAL ADJ.</th>
-                                <th style="text-align:right;">FINAL PAYOUT</th>
-                                <th style="text-align:right;">ACTION</th>
-                            </tr>
-                        </thead>
-                        <tbody id="tb-body">
-                            <tr>
-                                <td colspan="10" style="text-align:center; padding: 48px; color: var(--text-muted);">
-                                    <div style="font-size: 2.2em; margin-bottom: 8px;">⚔️</div>
-                                    <p style="font-weight: 600;">Load a war report above or click "⚡ Load Last War" to calculate payouts</p>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <!-- 5B. PERSONAL VAULT STATEMENT (Package B) -->
-            <div class="table-card" style="margin-top:20px;">
-                <div class="table-head-bar" style="cursor:pointer;" onclick="toggleMyVaultDrawer()">
-                    <h3 style="display:flex; align-items:center; gap:8px; margin:0;">
-                        <span>🏦 My Personal Vault Statement</span>
-                        <span id="my-vault-badge" style="font-size:0.72em; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(16,185,129,0.12); color:var(--accent-emerald); border:1px solid rgba(16,185,129,0.28);">Player-Scoped Privacy</span>
-                    </h3>
-                    <div style="display:flex; gap:8px; align-items:center;">
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); loadMyVaultLedger(true);">↻ Sync Statement</button>
-                        <span id="my-vault-chevron" style="font-size:0.9em; color:var(--text-muted);">▼ Expand</span>
-                    </div>
-                </div>
-                <div id="my-vault-body" style="display:none; padding:16px 20px;">
-                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:14px;">
-                        <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px;">
-                            <div style="font-size:0.72em; color:var(--text-muted); font-weight:700;">Total Deposited</div>
-                            <div id="vault-tot-dep" style="font-family:var(--font-mono); font-size:1.15em; font-weight:800; color:var(--accent-emerald); margin-top:2px;">$0</div>
-                        </div>
-                        <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px;">
-                            <div style="font-size:0.72em; color:var(--text-muted); font-weight:700;">War &amp; Vault Payouts</div>
-                            <div id="vault-tot-paid" style="font-family:var(--font-mono); font-size:1.15em; font-weight:800; color:#38bdf8; margin-top:2px;">$0</div>
-                        </div>
-                        <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px;">
-                            <div style="font-size:0.72em; color:var(--text-muted); font-weight:700;">Self Withdrawn</div>
-                            <div id="vault-tot-with" style="font-family:var(--font-mono); font-size:1.15em; font-weight:800; color:var(--accent-amber); margin-top:2px;">$0</div>
-                        </div>
-                        <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px;">
-                            <div style="font-size:0.72em; color:var(--text-muted); font-weight:700;">Open /withdraw Queue</div>
-                            <div id="vault-tot-pend" style="font-family:var(--font-mono); font-size:1.15em; font-weight:800; color:var(--text-primary); margin-top:2px;">0</div>
-                        </div>
-                    </div>
-                    <div id="my-vault-status-note" style="font-size:0.8em; color:var(--text-muted); margin-bottom:10px;"></div>
-                    <div class="table-wrap" style="max-height:260px;">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Time (UTC)</th>
-                                    <th>Type</th>
-                                    <th>Counterparty / Detail</th>
-                                    <th style="text-align:right;">Amount</th>
-                                    <th>Source</th>
-                                </tr>
-                            </thead>
-                            <tbody id="my-vault-tbody">
-                                <tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">Expand to load your personal Torn vault &amp; banker history.</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+            </section>
         </main>
     </div>
 
@@ -1661,19 +1997,48 @@
         // ─── Core State ──────────────────────────────────────────────────
         let myKey = typeof getApiKey === 'function' ? getApiKey() : (localStorage.getItem('warboard_apikey') || '');
         let rawMembers = [];
+        let currentWarTotals = null;
         let totalCacheVal = 0;
         let cacheFeePct = 0; // 0% or 5%
         let currentDistributionModel = 'ratio'; // 'ratio', 'score', 'hybrid', 'equal'
         let hybridSliderPct = 50; // 50% hits / 50% score
         window.currentWarMetadata = null;
-        window.currentReportId = '51235';
+        window.currentWarSelectionMeta = null;
+        window.currentReportId = '';
+        window.availableWarsList = [];
 
-        // Bounty Reimbursement State
+        // Ledger Sorting State
+        let ledgerSortCol = 'finalPayout';
+        let ledgerSortDir = 'desc';
+
+        // Bounty Reimbursement State (Always pre-loaded during war load)
         let isBountyReimburseOn = false;
         let bountyReimbursementData = null;
         let applyReimbursementToLedger = true;
-        const reimbursementMap = new Map(); // placerId -> totalSpent
-        const placerDetailsMap = new Map(); // placerId -> placerObj
+        let lastAutoBountyDeduction = 0;
+        const placerDetailsMap = new Map(); // placerId -> rich placerObj
+
+        // Loading Poller State
+        let loadProgressTimer = null;
+        let lastFailedWarAttempt = null;
+
+        function getPayoutAuthHeaders(extra = {}) {
+            const headers = { ...extra };
+            const k = (typeof getApiKey === 'function' ? getApiKey() : '') || myKey;
+            if (k) headers['x-api-key'] = k;
+            const tok = (typeof getSessionToken === 'function' ? getSessionToken() : '') || localStorage.getItem('sv_session_token') || '';
+            if (tok) headers['x-session-token'] = tok;
+            return headers;
+        }
+
+        function escHtml(s) {
+            return String(s == null ? '' : s)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
 
         // ─── Toast System ────────────────────────────────────────────────
         function showToast(msg, type = "blue", actionHtml = "") {
@@ -1690,7 +2055,7 @@
             }, 3800);
         }
 
-        // ─── Settings Modal (Fixing Page-Freezing Bug) ─────────────────────
+        // ─── Settings Modal ──────────────────────────────────────────────
         function openSettings() {
             if (typeof openGlobalSettings === 'function') return openGlobalSettings();
             const modal = document.getElementById("settings-modal");
@@ -1725,7 +2090,6 @@
             setTimeout(() => { window.location.reload(); }, 600);
         }
 
-        // Close modal on Escape key & backdrop click
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') closeSettings();
         });
@@ -1759,12 +2123,384 @@
             if (n >= 1e3) return '$' + (n/1e3).toFixed(0) + 'K';
             return '$' + Math.floor(n).toLocaleString();
         }
+        function fmtScore(n) {
+            const num = Number(n || 0);
+            return Number.isInteger(num) ? num.toLocaleString() : num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+        function fmtDuration(startSec, endSec) {
+            const diff = Math.max(0, (Number(endSec) || 0) - (Number(startSec) || 0));
+            const hrs = Math.floor(diff / 3600);
+            const mins = Math.floor((diff % 3600) / 60);
+            return `${hrs}h ${mins}m`;
+        }
 
         function onMoneyBlur(el) {
             const val = parseMoney(el.value);
             el.value = val === 0 ? '0' : val.toLocaleString('en-US');
             recalc();
         }
+
+        // ─── 3-Stage View Switcher ────────────────────────────────────────
+        function showPayoutView(viewName) {
+            const picker = document.getElementById('view-war-picker');
+            const loading = document.getElementById('view-war-loading');
+            const workspace = document.getElementById('view-war-workspace');
+            if (picker) picker.style.display = (viewName === 'picker') ? 'block' : 'none';
+            if (loading) loading.style.display = (viewName === 'loading') ? 'block' : 'none';
+            if (workspace) workspace.style.display = (viewName === 'workspace') ? 'block' : 'none';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function backToWarPicker() {
+            if (loadProgressTimer) {
+                clearInterval(loadProgressTimer);
+                loadProgressTimer = null;
+            }
+            showPayoutView('picker');
+        }
+
+        function retryLastLoad() {
+            if (lastFailedWarAttempt) {
+                selectAndLoadWar(lastFailedWarAttempt.id, lastFailedWarAttempt.meta, true);
+            } else {
+                backToWarPicker();
+            }
+        }
+
+        // ─── Stage 1: War Selection List & Grid ───────────────────────────
+        async function loadWarPickerList(force = false) {
+            const grid = document.getElementById('war-picker-grid');
+            if (force && grid) {
+                grid.innerHTML = `<div style="grid-column: 1 / -1; text-align:center; padding:42px; color:var(--text-muted); background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius-md);"><div style="font-size:1.8em; margin-bottom:8px;">⏳</div><div style="font-weight:700;">Refreshing ranked war history...</div></div>`;
+            }
+            try {
+                const res = await fetch(`/api/war-list${force ? '?force=1' : ''}`, { headers: getPayoutAuthHeaders() });
+                const data = await res.json();
+                if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+                window.availableWarsList = Array.isArray(data.wars) ? data.wars : [];
+                renderWarPickerGrid();
+            } catch (e) {
+                if (grid) {
+                    grid.innerHTML = `<div style="grid-column:1 / -1; text-align:center; padding:36px; background:var(--bg-surface); border:1px solid rgba(239,68,68,0.35); border-radius:var(--radius-md); color:var(--accent-crimson);">
+                        <div style="font-weight:800; margin-bottom:8px;">⚠️ Could not load Ranked War list: ${escHtml(e.message)}</div>
+                        <div style="font-size:0.84em; color:var(--text-muted); margin-bottom:14px;">Sign in via Session Vault or paste a Report ID above.</div>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="loadWarPickerList(true)">↻ Retry</button>
+                    </div>`;
+                }
+            }
+        }
+
+        function renderWarPickerGrid() {
+            const grid = document.getElementById('war-picker-grid');
+            if (!grid) return;
+            const q = (document.getElementById('war-picker-search')?.value || '').toLowerCase().trim();
+            const wars = (window.availableWarsList || []).filter(w => {
+                if (!q) return true;
+                return String(w.enemy || '').toLowerCase().includes(q) || String(w.id || '').includes(q);
+            });
+
+            if (wars.length === 0) {
+                grid.innerHTML = `<div style="grid-column:1 / -1; text-align:center; padding:36px; color:var(--text-muted); background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius-md);">No ranked wars match "${escHtml(q)}". You can paste a specific Report ID above to load it directly.</div>`;
+                return;
+            }
+
+            grid.innerHTML = wars.map((w, idx) => {
+                const ourS = Number(w.ourScore || 0);
+                const theirS = Number(w.theirScore || 0);
+                const isLive = Boolean(w.isOngoing);
+                const isWin = !isLive && ((w.winner && String(w.winner) !== String(w.enemyId)) || ourS > theirS);
+                const cardCls = isLive ? 'live' : (isWin ? 'win' : 'loss');
+                const pillLabel = isLive ? '● LIVE WAR' : (isWin ? '🏆 VICTORY' : '💀 DEFEAT');
+                const startDate = w.start ? new Date(w.start * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Unknown date';
+                const dur = (w.start && w.end) ? fmtDuration(w.start, w.end) : (isLive ? 'Ongoing' : '—');
+                const showcaseBadge = String(w.id) === '51235' ? ' · Showcase' : '';
+
+                return `<div class="war-card ${cardCls}" onclick="onSelectWarCard('${escHtml(String(w.id))}', ${idx})">
+                    <div class="war-card-top">
+                        <span class="war-outcome-pill ${cardCls}">${pillLabel}</span>
+                        <span class="war-id-tag">War #${escHtml(String(w.id))}${showcaseBadge}</span>
+                    </div>
+                    <div class="war-opponent">vs ${escHtml(w.enemy || 'Unknown Faction')}</div>
+                    <div class="war-score-row">
+                        <span style="color:var(--accent-emerald);">${ourS.toLocaleString()}</span>
+                        <span style="color:var(--text-muted); font-size:0.8em;">—</span>
+                        <span style="color:var(--accent-crimson);">${theirS.toLocaleString()}</span>
+                    </div>
+                    <div class="war-card-footer">
+                        <span>📅 ${startDate} • ⏱️ ${dur}</span>
+                        <span class="war-card-cta">Load &amp; Audit →</span>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function onSelectWarCard(warId) {
+            const meta = (window.availableWarsList || []).find(w => String(w.id) === String(warId)) || null;
+            selectAndLoadWar(warId, meta, false);
+        }
+
+        // ─── Stage 2: Full-Data Loader & Real Progress Bar ────────────────
+        function setProgressUI(pct, label, detail = '', activeStep = 1) {
+            const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+            const fill = document.getElementById('war-load-bar-fill');
+            const pctEl = document.getElementById('war-load-pct');
+            const lblEl = document.getElementById('war-load-label');
+            const detEl = document.getElementById('war-load-detail');
+            if (fill) fill.style.width = `${clamped}%`;
+            if (pctEl) pctEl.innerText = `${clamped}%`;
+            if (lblEl && label) lblEl.innerText = label;
+            if (detEl && detail !== undefined) detEl.innerText = detail;
+
+            for (let s = 1; s <= 4; s++) {
+                const row = document.getElementById(`load-step-${s}`);
+                if (!row) continue;
+                const ico = row.querySelector('.step-ico');
+                row.classList.remove('active', 'done', 'error');
+                if (clamped >= 100 || s < activeStep) {
+                    row.classList.add('done');
+                    if (ico) ico.innerText = '✅';
+                } else if (s === activeStep) {
+                    row.classList.add('active');
+                    if (ico) ico.innerText = '🔄';
+                } else {
+                    if (ico) ico.innerText = '⏳';
+                }
+            }
+        }
+
+        function resetWorkspaceForNewWar() {
+            rawMembers = [];
+            currentWarTotals = null;
+            bountyReimbursementData = null;
+            placerDetailsMap.clear();
+            window.verifiedPaidMap = {};
+            totalCacheVal = 0;
+            lastAutoBountyDeduction = 0;
+
+            ['armor', 'melee', 'small', 'medium', 'heavy'].forEach(c => {
+                const qtyEl = document.getElementById(`cache-qty-${c}`);
+                if (qtyEl) qtyEl.value = '0';
+            });
+            calcCacheBreakdown(false);
+
+            const inpCache = document.getElementById('inp-cache');
+            if (inpCache) inpCache.value = '0';
+            const inpBounty = document.getElementById('c-bounty');
+            if (inpBounty) inpBounty.value = '0';
+        }
+
+        async function selectAndLoadWar(rid = null, warMeta = null, force = false) {
+            const id = String(rid || document.getElementById('report-id')?.value || '').trim();
+            if (!id) {
+                showToast("Please select a war or enter a Report ID.", "amber");
+                return;
+            }
+
+            window.currentReportId = id;
+            window.currentWarSelectionMeta = warMeta || (window.availableWarsList || []).find(w => String(w.id) === id) || null;
+            lastFailedWarAttempt = { id, meta: window.currentWarSelectionMeta };
+
+            resetWorkspaceForNewWar();
+            showPayoutView('loading');
+
+            const errBox = document.getElementById('war-load-error-box');
+            if (errBox) errBox.style.display = 'none';
+
+            const enemyDisplay = window.currentWarSelectionMeta?.enemy ? ` vs ${window.currentWarSelectionMeta.enemy}` : '';
+            const titleEl = document.getElementById('war-load-title');
+            if (titleEl) titleEl.innerText = `Auditing War #${id}${enemyDisplay}`;
+
+            setProgressUI(4, 'Initializing full war payout & bounty audit...', `Target: Ranked War #${id}`, 1);
+
+            if (loadProgressTimer) clearInterval(loadProgressTimer);
+            let latestPct = 4;
+            loadProgressTimer = setInterval(async () => {
+                try {
+                    const pr = await fetch(`/api/payout/load-progress?warId=${encodeURIComponent(id)}`, { headers: getPayoutAuthHeaders() });
+                    const pj = await pr.json();
+                    const p = pj?.progress;
+                    if (p && typeof p.pct === 'number' && p.pct > latestPct) {
+                        latestPct = p.pct;
+                        let step = 1;
+                        if (p.stage === 'attacks' || p.pct >= 12) step = 2;
+                        if (p.stage === 'combat_done' || String(p.stage || '').startsWith('bounties') || p.pct >= 59) step = 3;
+                        if (p.pct >= 96) step = 4;
+                        setProgressUI(p.pct, p.label, p.detail, step);
+                    }
+                } catch (_) {}
+            }, 380);
+
+            try {
+                const headers = getPayoutAuthHeaders();
+                const forceSuffix = force ? '&force=1' : '';
+
+                // Step 1 & 2: War Report, Caches, Attacks, Assists & Hits Taken
+                setProgressUI(Math.max(latestPct, 8), 'Fetching Ranked War Report & full combat logs...', `Scanning attacks, assists & hits taken for War #${id}`, 1);
+                const combatRes = await fetch(`/api/past-war?reportId=${encodeURIComponent(id)}${forceSuffix}`, { headers });
+                const combatData = await combatRes.json();
+                if (!combatRes.ok || combatData.error) {
+                    throw new Error(combatData.error || `Failed to load combat data (HTTP ${combatRes.status})`);
+                }
+
+                rawMembers = combatData.members || [];
+                currentWarTotals = combatData.warTotals || null;
+                window.currentWarMetadata = combatData.war || null;
+
+                // Populate won caches & live market prices
+                if (combatData.rewards?.caches && Array.isArray(combatData.rewards.caches)) {
+                    combatData.rewards.caches.forEach(c => {
+                        const nameLower = (c.name || '').toLowerCase();
+                        let type = null;
+                        if (nameLower.includes('armor')) type = 'armor';
+                        else if (nameLower.includes('melee')) type = 'melee';
+                        else if (nameLower.includes('small')) type = 'small';
+                        else if (nameLower.includes('medium')) type = 'medium';
+                        else if (nameLower.includes('heavy')) type = 'heavy';
+                        if (type) {
+                            const qtyEl = document.getElementById(`cache-qty-${type}`);
+                            if (qtyEl) qtyEl.value = c.quantity || 0;
+                            if (c.marketValue) {
+                                const pEl = document.getElementById(`cache-price-${type}`);
+                                if (pEl) pEl.value = Number(c.marketValue).toLocaleString('en-US');
+                            }
+                        }
+                    });
+                }
+                const { netTotal } = calcCacheBreakdown(false);
+                totalCacheVal = netTotal || Number(combatData.rewards?.totalCacheValue || 0);
+                const cacheInputEl = document.getElementById('inp-cache');
+                if (cacheInputEl) cacheInputEl.value = totalCacheVal.toLocaleString('en-US');
+
+                // Step 3: ALWAYS audit war bounties placed during the loading bar
+                latestPct = Math.max(latestPct, 60);
+                setProgressUI(latestPct, 'Auditing war bounties placed across faction...', 'Checking Torn personalstats deltas & member event vaults', 3);
+
+                let bountyData = null;
+                try {
+                    const bRes = await fetch(`/api/war-bounty-reimbursements?reportId=${encodeURIComponent(id)}${forceSuffix}`, { headers });
+                    const bJson = await bRes.json();
+                    if (bRes.ok && bJson && bJson.success) {
+                        bountyData = bJson;
+                    } else {
+                        console.warn('[Payout] Bounty audit warning:', bJson?.error);
+                    }
+                } catch (bErr) {
+                    console.warn('[Payout] Bounty audit skipped:', bErr.message);
+                }
+
+                bountyReimbursementData = bountyData || { success: true, stats: {}, reimbursements: [] };
+                placerDetailsMap.clear();
+                for (const p of (bountyReimbursementData.reimbursements || [])) {
+                    placerDetailsMap.set(Number(p.placerId), p);
+                }
+                renderBountyReimbursements(bountyReimbursementData);
+
+                // Step 4: Vault reconciliation & Workspace Assembly
+                latestPct = Math.max(latestPct, 96);
+                setProgressUI(96, 'Checking Torn vault payment receipts & assembling ledger...', `${rawMembers.length} war members • ${placerDetailsMap.size} bounty placers`, 4);
+                await loadVerifiedPayoutStatus(id);
+
+                updateWorkspaceContextUI(combatData, bountyReimbursementData);
+                setProgressUI(100, 'War Payout Audit Complete!', `Loaded ${rawMembers.length} members & ${bountyReimbursementData.stats?.totalBountiesCount || 0} war bounties`, 4);
+
+                if (loadProgressTimer) {
+                    clearInterval(loadProgressTimer);
+                    loadProgressTimer = null;
+                }
+
+                await new Promise(r => setTimeout(r, 220));
+                showPayoutView('workspace');
+                recalc();
+                showToast(`✅ Loaded War #${id} (${rawMembers.length} members, ${bountyReimbursementData.stats?.totalBountiesCount || 0} bounties)`, "green");
+            } catch (err) {
+                if (loadProgressTimer) {
+                    clearInterval(loadProgressTimer);
+                    loadProgressTimer = null;
+                }
+                const errMsgEl = document.getElementById('war-load-error-msg');
+                if (errMsgEl) errMsgEl.innerText = `⚠️ Error loading War #${id}: ${err.message}`;
+                if (errBox) errBox.style.display = 'block';
+                setProgressUI(latestPct, 'Audit interrupted', err.message, 2);
+                const s2 = document.getElementById('load-step-2');
+                if (s2) s2.classList.add('error');
+            }
+        }
+
+        function updateWorkspaceContextUI(combatData, bountyData) {
+            const war = combatData.war || {};
+            const totals = combatData.warTotals || {};
+            const bStats = bountyData?.stats || {};
+            const warId = war.id || window.currentReportId;
+
+            const isLive = Boolean(war.isOngoing);
+            const ourS = Number(war.ourScore || window.currentWarSelectionMeta?.ourScore || 0);
+            const theirS = Number(war.theirScore || window.currentWarSelectionMeta?.theirScore || 0);
+            const isWin = !isLive && ((war.winner && String(war.winner) !== String(war.enemyFactionId)) || ourS > theirS);
+
+            const pillEl = document.getElementById('ws-outcome-pill');
+            if (pillEl) {
+                pillEl.className = `war-outcome-pill ${isLive ? 'live' : (isWin ? 'win' : 'loss')}`;
+                pillEl.innerText = isLive ? '● LIVE WAR' : (isWin ? '🏆 VICTORY' : '💀 DEFEAT');
+            }
+
+            const headEl = document.getElementById('ws-war-heading');
+            if (headEl) headEl.innerText = `War #${warId} vs ${war.enemyName || 'Enemy Faction'}`;
+
+            const scoreEl = document.getElementById('ws-war-score');
+            if (scoreEl) scoreEl.innerText = `${ourS.toLocaleString()} — ${theirS.toLocaleString()}`;
+
+            const dateEl = document.getElementById('ws-war-dates');
+            if (dateEl) {
+                const startStr = war.start ? new Date(war.start * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+                const durStr = (war.start && war.end) ? fmtDuration(war.start, war.end) : '';
+                dateEl.innerText = `${startStr}${durStr ? ' • ⏱️ ' + durStr : ''}`;
+            }
+
+            const titleEl = document.getElementById('war-title');
+            if (titleEl) titleEl.innerText = `💰 Member Compensation Ledger — War #${warId}`;
+
+            const sumAssists = totals.totalAssists != null
+                ? totals.totalAssists
+                : rawMembers.reduce((s, m) => s + (m.hits || []).filter(h => h.r === 'Assist' && h.tgt).length, 0);
+            const sumTimesHit = totals.totalTimesHit != null
+                ? totals.totalTimesHit
+                : rawMembers.reduce((s, m) => s + Number(m.combat?.timesHit || 0), 0);
+            const sumWarTaken = totals.totalWarHitsTaken != null
+                ? totals.totalWarHitsTaken
+                : rawMembers.reduce((s, m) => s + Number(m.combat?.warHitsTaken || 0), 0);
+            const sumOutTaken = totals.totalOutsideHitsTaken != null
+                ? totals.totalOutsideHitsTaken
+                : rawMembers.reduce((s, m) => s + Number(m.combat?.outsideHitsTaken || 0), 0);
+            const sumDefends = totals.totalDefendsWon != null
+                ? totals.totalDefendsWon
+                : rawMembers.reduce((s, m) => s + Number(m.combat?.defendsWon || 0), 0);
+            const sumWarHits = totals.totalWarHits != null
+                ? totals.totalWarHits
+                : rawMembers.reduce((s, m) => s + Number(m.attacks || 0), 0);
+            const sumWarScore = totals.totalScore != null
+                ? totals.totalScore
+                : rawMembers.reduce((s, m) => s + Number(m.score || 0), 0);
+
+            document.getElementById('aud-war-hits').innerText = sumWarHits.toLocaleString();
+            document.getElementById('aud-war-score').innerText = fmtScore(sumWarScore);
+            document.getElementById('aud-war-assists').innerText = sumAssists.toLocaleString();
+            document.getElementById('aud-times-hit').innerText = `${sumTimesHit.toLocaleString()} (${sumWarTaken}w · ${sumOutTaken}o)`;
+            document.getElementById('aud-defends-won').innerText = sumDefends.toLocaleString();
+            document.getElementById('aud-bounties').innerText = `${Number(bStats.totalBountiesCount || 0).toLocaleString()} (${fmtShort(bStats.totalReimbursementAmount || 0)})`;
+        }
+
+        // ─── Initialize War Picker on Load ────────────────────────────────
+        window.onload = async () => {
+            calcCacheBreakdown(false);
+            const params = new URLSearchParams(window.location.search);
+            const deepWarId = params.get('reportId') || params.get('warId');
+            loadWarPickerList(false);
+            if (deepWarId) {
+                selectAndLoadWar(deepWarId, null, false);
+            } else {
+                showPayoutView('picker');
+            }
+        };
 
         // ─── Cache Breakdown Calculator ───────────────────────────────────
         function stepCacheQty(cacheType, delta) {
@@ -1773,17 +2509,17 @@
             let val = parseInt(el.value) || 0;
             val = Math.max(0, Math.min(20, val + delta));
             el.value = val;
-            calcCacheBreakdown();
+            calcCacheBreakdown(true);
         }
 
         function setFeeMode(feePct) {
             cacheFeePct = feePct;
-            document.getElementById('pill-fee-0').classList.toggle('selected', feePct === 0);
-            document.getElementById('pill-fee-5').classList.toggle('selected', feePct === 5);
-            calcCacheBreakdown();
+            document.getElementById('pill-fee-0')?.classList.toggle('selected', feePct === 0);
+            document.getElementById('pill-fee-5')?.classList.toggle('selected', feePct === 5);
+            calcCacheBreakdown(true);
         }
 
-        function calcCacheBreakdown() {
+        function calcCacheBreakdown(syncRevenue = false) {
             const caches = ['armor', 'melee', 'small', 'medium', 'heavy'];
             let grossTotal = 0;
 
@@ -1802,15 +2538,21 @@
             const netEl = document.getElementById('cache-net-display');
             if (netEl) netEl.innerText = fmt(netTotal);
 
+            if (syncRevenue) {
+                const cacheInput = document.getElementById('inp-cache');
+                if (cacheInput) cacheInput.value = netTotal.toLocaleString('en-US');
+                recalc();
+            }
+
             return { grossTotal, netTotal };
         }
 
         function autoFillCacheSales() {
-            const { netTotal } = calcCacheBreakdown();
+            const { netTotal } = calcCacheBreakdown(false);
             const cacheInput = document.getElementById('inp-cache');
             if (cacheInput) {
                 cacheInput.value = netTotal.toLocaleString('en-US');
-                showToast(`📥 Auto-filled Cache Sales to ${fmt(netTotal)}!`, 'green');
+                showToast(`📥 Synced Gross Revenue to ${fmt(netTotal)}!`, 'green');
                 recalc();
             }
         }
@@ -1848,240 +2590,84 @@
             recalc();
         }
 
-        // ─── Initialize Past Wars on Page Load ────────────────────────────
-        window.onload = async () => {
-            calcCacheBreakdown();
-            recalc(); // Run live recalculation immediately even before any report is loaded!
-
-            try {
-                const headers = myKey ? { 'x-api-key': myKey } : {};
-                const res = await fetch('/api/war-list', { headers });
-                const data = await res.json();
-                if (data.wars && data.wars.length > 0) {
-                    const sel = document.getElementById('war-selector');
-                    sel.innerHTML = '<option value="">Select a past war...</option>';
-                    data.wars.forEach(w => {
-                        const o = document.createElement('option');
-                        o.value = w.id;
-                        const dateStr = w.start ? new Date(w.start * 1000).toLocaleDateString() : '';
-                        const scoreStr = (w.ourScore || w.theirScore) ? ` [${(w.ourScore||0).toLocaleString()} - ${(w.theirScore||0).toLocaleString()}]` : '';
-                        o.textContent = `${w.enemy}${scoreStr} ${dateStr ? '— ' + dateStr : ''} ${String(w.id) === '51235' ? '(Showcase)' : ''}`;
-                        if (String(w.id) === '51235') o.selected = true;
-                        sel.appendChild(o);
-                    });
-                }
-            } catch(e) {}
-        };
-
-        // ─── Fetch Report ─────────────────────────────────────────────────
-        async function fetchReport(rid) {
-            const id = rid || document.getElementById('report-id').value.trim() || document.getElementById('war-selector').value;
-            if (!id) {
-                showToast("Please enter a war report ID or choose from the dropdown.", "amber");
-                return;
+        // ─── Pre-Loaded War Bounty Paid-For Toggle & Rendering ───────────
+        function getMemberActiveBountyReimbursement(placerData) {
+            if (!placerData) return 0;
+            const incFee = document.getElementById('chk-bounty-inc-fee')?.checked !== false;
+            const allWar = document.getElementById('chk-bounty-all-war')?.checked !== false;
+            if (allWar) {
+                return Number(incFee ? (placerData.totalSpent || 0) : (placerData.totalRewardFace || 0));
             }
-
-            window.currentReportId = id;
-            setLoading(true);
-
-            try {
-                const headers = myKey ? { 'x-api-key': myKey } : {};
-                const res = await fetch(`/api/past-war?reportId=${id}`, { headers });
-                const data = await res.json();
-                if (data.error) {
-                    if (data.error.includes("No API Key") || data.error.includes("Missing API key")) {
-                        showToast("No Torn API Key provided! Please configure your key in Settings.", "red",
-                            '<button class="btn btn-secondary btn-sm" onclick="openSettings()" style="margin-left:8px; padding:3px 8px; font-size:0.75rem;">⚙️ Open Settings</button>'
-                        );
-                        setLoading(false);
-                        return;
-                    }
-                    throw new Error(data.error);
-                }
-
-                rawMembers = data.members || [];
-                window.currentWarMetadata = data.war || null;
-
-                // Auto-fill cache units if present in rewards
-                if (data.rewards?.caches && Array.isArray(data.rewards.caches)) {
-                    data.rewards.caches.forEach(c => {
-                        const nameLower = (c.name || '').toLowerCase();
-                        let type = null;
-                        if (nameLower.includes('armor')) type = 'armor';
-                        else if (nameLower.includes('melee')) type = 'melee';
-                        else if (nameLower.includes('small')) type = 'small';
-                        else if (nameLower.includes('medium')) type = 'medium';
-                        else if (nameLower.includes('heavy')) type = 'heavy';
-                        if (type) {
-                            const qtyEl = document.getElementById(`cache-qty-${type}`);
-                            if (qtyEl) qtyEl.value = c.quantity || 0;
-                            if (c.marketValue) {
-                                const pEl = document.getElementById(`cache-price-${type}`);
-                                if (pEl) pEl.value = Number(c.marketValue).toLocaleString('en-US');
-                            }
-                        }
-                    });
-                    calcCacheBreakdown();
-                }
-
-                totalCacheVal = data.rewards?.totalCacheValue || 0;
-                const cacheEl = document.getElementById('inp-cache');
-                if (cacheEl && (!cacheEl.value || cacheEl.value === '0')) {
-                    cacheEl.value = totalCacheVal.toLocaleString('en-US');
-                }
-
-                const titleEl = document.getElementById('war-title');
-                if (titleEl) {
-                    const enemyStr = data.war?.enemyName ? ` vs ${data.war.enemyName}` : '';
-                    titleEl.innerText = `💰 War Payout Ledger — Report #${id}${enemyStr}`;
-                }
-
-                showToast(`Loaded war report #${id} with ${rawMembers.length} members!`, "green");
-                await loadVerifiedPayoutStatus(id);
-                recalc();
-
-                if (isBountyReimburseOn) {
-                    scanBountyReimbursements();
-                }
-            } catch(e) {
-                showToast("Error loading report: " + e.message, "red");
-                setLoading(false);
-            }
+            return Number(incFee ? (placerData.friendlyCostWithFee || 0) : (placerData.friendlyRewardFace || 0));
         }
 
-        function setLoading(on) {
-            document.getElementById('tb-body').innerHTML = on
-                ? '<tr><td colspan="10"><div class="empty" style="text-align:center; padding:36px;"><div class="icon" style="font-size:2em; margin-bottom:8px;">⏳</div><p style="font-weight:600;">Fetching attack logs from Torn API...<br><small style="color:var(--text-muted);">This can take 5–15 seconds for large wars</small></p></div></td></tr>'
-                : '';
-        }
-
-        // ─── Teammate Bounty Reimbursements Handler ───────────────────────
-        async function toggleBountyReimbursement(enable) {
-            isBountyReimburseOn = enable;
+        function toggleBountyReimbursement(enable) {
+            isBountyReimburseOn = Boolean(enable);
             const panel = document.getElementById('bounty-reimburse-panel');
             const card = document.getElementById('bounty-reimburse-card');
             const label = document.getElementById('bounty-toggle-label');
 
-            if (!enable) {
-                if (card) card.classList.remove('active-glow');
-                if (panel) panel.style.display = 'none';
-                if (label) { label.innerText = 'INACTIVE'; label.style.color = 'var(--text-muted)'; }
-                reimbursementMap.clear();
-                placerDetailsMap.clear();
-                recalc();
-                return;
+            if (card) card.classList.toggle('active-glow', isBountyReimburseOn);
+            if (panel) panel.style.display = isBountyReimburseOn ? 'block' : 'none';
+            if (label) {
+                label.innerText = isBountyReimburseOn ? 'PAYING BOUNTIES' : 'NOT PAID';
+                label.style.color = isBountyReimburseOn ? 'var(--accent-emerald)' : 'var(--text-muted)';
             }
 
-            if (card) card.classList.add('active-glow');
-            if (panel) panel.style.display = 'block';
-            if (label) { label.innerText = 'ACTIVE'; label.style.color = 'var(--accent-emerald)'; }
-
-            await scanBountyReimbursements();
+            if (!isBountyReimburseOn) {
+                const btyInput = document.getElementById('c-bounty');
+                if (btyInput && parseMoney(btyInput.value) === lastAutoBountyDeduction) {
+                    btyInput.value = '0';
+                }
+                lastAutoBountyDeduction = 0;
+            }
+            recalc();
         }
 
-        async function scanBountyReimbursements(force = false) {
-            const loadingScreen = document.getElementById('bounty-loading-screen');
-            const resultsView = document.getElementById('bounty-results-view');
-            if (loadingScreen) loadingScreen.style.display = 'flex';
-            if (resultsView) resultsView.style.display = 'none';
-
-            let url = '/api/war-bounty-reimbursements?';
-            if (window.currentReportId) {
-                url += `reportId=${encodeURIComponent(window.currentReportId)}&`;
-            } else if (window.currentWarMetadata?.start) {
-                url += `warStart=${window.currentWarMetadata.start}&warEnd=${window.currentWarMetadata.end}&`;
-            }
-            if (force) url += 'force=true&';
-
-            try {
-                const res = await fetch(url, { headers: { 'x-api-key': myKey } });
-                const data = await res.json();
-                if (!data.success) throw new Error(data.error || 'Failed to scan war bounties');
-
-                bountyReimbursementData = data;
-                reimbursementMap.clear();
-                placerDetailsMap.clear();
-
-                for (const p of data.reimbursements || []) {
-                    reimbursementMap.set(Number(p.placerId), p.totalSpent || 0);
-                    placerDetailsMap.set(Number(p.placerId), p);
-                }
-
-                renderBountyReimbursements(data);
-
-                // Auto-fill c-bounty deduction input formatted with commas if currently 0
-                const btyInput = document.getElementById('c-bounty');
-                if (btyInput && (parseMoney(btyInput.value) === 0 || !btyInput.value)) {
-                    btyInput.value = (data.stats.totalReimbursementAmount || 0).toLocaleString('en-US');
-                }
-
-                if (loadingScreen) loadingScreen.style.display = 'none';
-                if (resultsView) resultsView.style.display = 'block';
-
-                recalc();
-            } catch (err) {
-                if (loadingScreen) {
-                    loadingScreen.innerHTML = `<div style="color:var(--accent-crimson); font-weight:700; margin-bottom:8px;">⚠️ ${err.message}</div>
-                    <button class="btn btn-secondary btn-sm" onclick="scanBountyReimbursements(true)">↻ Retry Scan</button>`;
-                }
-            }
+        function toggleApplyReimbursementToLedger(checked) {
+            applyReimbursementToLedger = Boolean(checked);
+            recalc();
         }
 
         function renderBountyReimbursements(data) {
-            const stats = data.stats || {};
+            const stats = data?.stats || {};
             const totalSpentEl = document.getElementById('bounty-stat-total');
-            if (totalSpentEl) totalSpentEl.innerText = fmt(stats.totalReimbursementAmount || 0);
+            if (totalSpentEl) totalSpentEl.innerText = fmtShort(stats.totalReimbursementAmount || 0);
             const placersCountEl = document.getElementById('bounty-stat-placers');
             if (placersCountEl) placersCountEl.innerText = stats.membersWithReimbursements || 0;
             const bountiesCountEl = document.getElementById('bounty-stat-bounties');
             if (bountiesCountEl) bountiesCountEl.innerText = stats.totalBountiesCount || 0;
             const scannedCountEl = document.getElementById('bounty-stat-scanned');
-            if (scannedCountEl) scannedCountEl.innerText = `${stats.totalMembersScanned || 0} Linked Keys`;
+            if (scannedCountEl) scannedCountEl.innerText = `${stats.totalMembersScanned || rawMembers.length || 0} Members`;
 
             const tbody = document.getElementById('bounty-table-body');
             if (!tbody) return;
 
-            if (!data.reimbursements || data.reimbursements.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:24px; color:var(--text-muted);">
-                    No friendly teammate bounties recorded during this war window.
-                </td></tr>`;
+            const list = data?.reimbursements || [];
+            if (list.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:18px; color:var(--text-muted);">No war-window bounties placed by roster members.</td></tr>`;
                 return;
             }
 
-            tbody.innerHTML = data.reimbursements.map(p => {
-                const targetBadges = (p.targets || []).map(t =>
-                    `<span class="teammate-chip" title="$${t.spent.toLocaleString()} across ${t.count} bounties">🛡️ ${t.targetName} (${fmtShort(t.spent)})</span>`
-                ).join(' ');
+            tbody.innerHTML = list.map(p => {
+                const targetBadges = (p.targets || []).map(t => {
+                    const icon = t.scope === 'friendly' ? '🛡️' : (t.scope === 'enemy' ? '⚔️' : '📊');
+                    return `<span class="teammate-chip" title="${escHtml(t.targetName)}: ${t.count}x · Cash Spent ${fmt(t.costWithFee || t.spent)} (Face ${fmt(t.rewardFace || t.spent)})">${icon} ${escHtml(t.targetName)} ×${t.count} (${fmtShort(t.costWithFee || t.spent)})</span>`;
+                }).join(' ');
 
                 return `<tr>
                     <td style="font-weight:700; color:var(--text-primary);">
-                        <a href="https://www.torn.com/profiles.php?XID=${p.placerId}" target="_blank" style="color:inherit; text-decoration:none;">${p.placerName}</a>
+                        <a href="https://www.torn.com/profiles.php?XID=${p.placerId}" target="_blank" style="color:inherit; text-decoration:none;">${escHtml(p.placerName)}</a>
                         <span style="color:var(--text-muted); font-size:0.8em; margin-left:4px;">[${p.placerId}]</span>
                     </td>
-                    <td style="text-align:center; font-family:var(--font-mono); font-weight:700; color:var(--accent-cobalt);">${p.bountiesCount}</td>
-                    <td style="font-size:0.85em;">${targetBadges || '<span style="color:var(--text-muted);">Teammates</span>'}</td>
-                    <td style="text-align:right; font-family:var(--font-mono); font-weight:900; color:var(--accent-emerald); font-size:1.02em;">${fmt(p.totalSpent)}</td>
+                    <td style="text-align:center; font-family:var(--font-mono); font-weight:800; color:var(--accent-cobalt);">${p.bountiesCount}</td>
+                    <td style="font-size:0.84em; white-space:normal;">${targetBadges || '<span style="color:var(--text-muted);">War Bounties</span>'}</td>
+                    <td style="text-align:right; font-family:var(--font-mono); font-weight:900; color:var(--accent-emerald);">${fmt(p.totalSpent)}</td>
                     <td style="text-align:right;">
-                        <button class="btn-pay" onclick="openPay(this, ${p.placerId}, ${p.totalSpent}, '${p.placerName}')" title="Reimburse directly in Torn Vault Give-to-User">💸 Pay Vault</button>
+                        <button type="button" class="btn-pay" onclick="openPay(this, ${p.placerId}, ${p.totalSpent}, '${String(p.placerName || '').replace(/'/g, "\\'")}')" title="Reimburse in Torn Vault Give-to-User">💸 Pay</button>
                     </td>
                 </tr>`;
             }).join('');
-        }
-
-        function toggleApplyReimbursementToLedger(checked) {
-            applyReimbursementToLedger = checked;
-            recalc();
-        }
-
-        function applyBountyToDeductions() {
-            if (!bountyReimbursementData) return;
-            const btyInput = document.getElementById('c-bounty');
-            if (btyInput) {
-                const amt = bountyReimbursementData.stats?.totalReimbursementAmount || 0;
-                btyInput.value = amt.toLocaleString('en-US');
-                showToast(`💰 Set Teammate Bounties deduction to ${fmt(amt)}`, 'green');
-                recalc();
-            }
         }
 
         // ─── Manual Adjustments ───────────────────────────────────────────
@@ -2100,9 +2686,45 @@
             return v ? parseFloat(v) : 0;
         }
 
-        // ─── Live Recalculate Payouts & Render Ledger ──────────────────────
+        // ─── Clickable Column Sorting ─────────────────────────────────────
+        function sortLedgerBy(col) {
+            if (ledgerSortCol === col) {
+                ledgerSortDir = (ledgerSortDir === 'desc') ? 'asc' : 'desc';
+            } else {
+                ledgerSortCol = col;
+                ledgerSortDir = (col === 'name') ? 'asc' : 'desc';
+            }
+            document.querySelectorAll('th.sortable-th').forEach(th => {
+                const key = th.getAttribute('data-sort');
+                const baseLabel = th.innerText.replace(/ [▲▼]$/, '');
+                th.classList.toggle('sort-active', key === ledgerSortCol);
+                th.innerText = key === ledgerSortCol ? `${baseLabel} ${ledgerSortDir === 'desc' ? '▼' : '▲'}` : baseLabel;
+            });
+            recalc();
+        }
+
+        // ─── Live Recalculate Payouts & Render 12-Col Ledger ──────────────
         function recalc() {
-            // Read financial inputs with parseMoney supporting shorthand (100m, 500k, 1.2b)
+            // Compute active bounty reimbursement per placer BEFORE financial pool deduction sync
+            const activeReimbByPlacer = new Map();
+            let totalActiveReimbursements = 0;
+            if (isBountyReimburseOn) {
+                for (const [pId, pData] of placerDetailsMap.entries()) {
+                    const amt = getMemberActiveBountyReimbursement(pData);
+                    if (amt > 0) {
+                        activeReimbByPlacer.set(pId, amt);
+                        totalActiveReimbursements += amt;
+                    }
+                }
+            }
+
+            const deductPoolChecked = document.getElementById('chk-deduct-bounty-pool')?.checked !== false;
+            const btyInput = document.getElementById('c-bounty');
+            if (btyInput && isBountyReimburseOn && deductPoolChecked) {
+                btyInput.value = totalActiveReimbursements > 0 ? totalActiveReimbursements.toLocaleString('en-US') : '0';
+                lastAutoBountyDeduction = totalActiveReimbursements;
+            }
+
             const currentCacheVal = parseMoney(document.getElementById('inp-cache')?.value);
             const C_med   = parseMoney(document.getElementById('c-med')?.value);
             const C_spy   = parseMoney(document.getElementById('c-spy')?.value);
@@ -2111,7 +2733,6 @@
             const C_oth   = parseMoney(document.getElementById('c-other')?.value);
             const C_bon   = parseMoney(document.getElementById('c-bonus')?.value);
 
-            // Support pools
             const supWatcher = parseMoney(document.getElementById('inp-sup-watcher')?.value);
             const supCaller  = parseMoney(document.getElementById('inp-sup-caller')?.value);
             const supReviver = parseMoney(document.getElementById('inp-sup-reviver')?.value);
@@ -2123,7 +2744,6 @@
             const cutPct  = parseFloat(document.getElementById('inp-cut-pct')?.value) || 0;
             const hardPph = parseMoney(document.getElementById('inp-hard-pph')?.value);
 
-            // Financial Summary math (Updates live even before any war is loaded!)
             const totalDeductions = C_med + C_spy + C_bty + C_trm + C_oth;
             const netBeforeCut = Math.max(0, currentCacheVal - totalDeductions + C_bon);
             const factionCutDollar = isCut ? Math.round(netBeforeCut * (cutPct / 100)) : 0;
@@ -2131,10 +2751,8 @@
             if (cutDollarEl) cutDollarEl.innerText = `(${fmt(factionCutDollar)})`;
 
             const fullMemberPool = isCut ? Math.max(0, netBeforeCut - factionCutDollar) : netBeforeCut;
-            // Hitters pool is member pool minus support role stipends
             const hittersPool = Math.max(0, fullMemberPool - totalSupport);
 
-            // Update Top 5 KPI Summary Cards Live Immediately!
             const kpiCache = document.getElementById('kpi-cache');
             if (kpiCache) kpiCache.innerText = currentCacheVal > 0 ? fmtShort(currentCacheVal) : '$0';
             const kpiDeductions = document.getElementById('kpi-deductions');
@@ -2142,7 +2760,6 @@
             const kpiPool = document.getElementById('kpi-pool');
             if (kpiPool) kpiPool.innerText = fullMemberPool > 0 ? fmtShort(fullMemberPool) : '$0';
 
-            // If no war report is loaded yet, set hits and pph indicators and exit gracefully
             if (!rawMembers || rawMembers.length === 0) {
                 const kpiHits = document.getElementById('kpi-hits');
                 if (kpiHits) kpiHits.innerText = '—';
@@ -2181,7 +2798,6 @@
             const iOut  = document.getElementById('inc-out')?.checked;
             const iTrm  = document.getElementById('inc-term')?.checked;
 
-            // Chronological cap pass across all hits
             const allHits = [];
             rawMembers.forEach(m => {
                 if (m.hits) m.hits.forEach(h => allHits.push({ ...h, uid: m.id }));
@@ -2197,15 +2813,16 @@
             });
 
             let totalAdjHits = 0;
-            let totalWarScoreEarned = 0;
+            let qualifyingWarScoreEarned = 0;
             const rows = [];
             const seenIds = new Set();
 
             rawMembers.forEach(m => {
-                seenIds.add(Number(m.id));
+                const numId = Number(m.id);
+                seenIds.add(numId);
                 const mHits = allHits.filter(h => h.uid === m.id);
                 let warH = 0, astH = 0, retH = 0, osH = 0, outH = 0, trmH = 0, fltH = 0, adjH = 0, threshCount = 0;
-                let memberTotalScore = m.score || 0;
+                const memberTotalScore = Number(m.score || 0);
                 let totalFFSum = 0;
 
                 mHits.forEach(h => {
@@ -2217,7 +2834,7 @@
                         warH++;
                         totalFFSum += (h.ff || 1.0);
                     }
-                    if (isAst) astH++;
+                    if (isAst && !isOut) astH++;
                     if (isOut) outH++;
                     if (isWar && h.isTermed) trmH++;
                     if ((h.ret || 1) > 1) retH++;
@@ -2247,29 +2864,51 @@
                         fltH++;
                     }
 
-                    // Threshold qualification counter
                     if (isWar && !h.isTermed) threshCount++;
                     else if (isAst && iAst) threshCount++;
                     else if (isOut && iOut) threshCount++;
                     else if (isWar && h.isTermed && iTrm) threshCount++;
                 });
 
+                // Prefer backend official assist/taken telemetry if present
+                const cObj = m.combat || {};
+                if (typeof cObj.warAssists === 'number') astH = cObj.warAssists;
+                const timesHit = Number(cObj.timesHit || 0);
+                const warHitsTaken = Number(cObj.warHitsTaken || 0);
+                const outsideHitsTaken = Number(cObj.outsideHitsTaken || 0);
+                const defendsWon = Number(cObj.defendsWon || 0);
+                const respectLeaked = Number(cObj.respectLeaked || 0);
+
+                // Bounty placed data is ALWAYS shown regardless of Paid-For toggle
+                const bData = placerDetailsMap.get(numId);
+                const bountiesCount = Number(bData?.bountiesCount || 0);
+                const bountyCashSpent = Number(bData?.totalSpent || 0);
+
                 let qualifies = true;
+                let effectiveScore = memberTotalScore;
                 if (thres) {
-                    if (threshCount < tMin) { qualifies = false; adjH = 0; }
-                    else if (threshCount > tMax) { adjH *= tMax / threshCount; }
+                    if (threshCount < tMin) {
+                        qualifies = false;
+                        adjH = 0;
+                        effectiveScore = 0;
+                    } else if (threshCount > tMax && threshCount > 0) {
+                        const scale = tMax / threshCount;
+                        adjH *= scale;
+                        effectiveScore *= scale;
+                    }
                 }
 
                 const avgFF = warH > 0 ? (totalFFSum / warH).toFixed(2) : '—';
                 totalAdjHits += adjH;
-                totalWarScoreEarned += memberTotalScore;
+                if (qualifies) qualifyingWarScoreEarned += effectiveScore;
 
                 rows.push({
-                    id: Number(m.id),
+                    id: numId,
                     name: m.name,
                     warH,
                     avgFF,
                     score: memberTotalScore,
+                    effectiveScore,
                     astH,
                     retH,
                     osH,
@@ -2277,35 +2916,41 @@
                     trmH,
                     fltH,
                     adjH,
+                    timesHit,
+                    warHitsTaken,
+                    outsideHitsTaken,
+                    defendsWon,
+                    respectLeaked,
+                    bountiesCount,
+                    bountyCashSpent,
                     qualifies,
                     threshCount
                 });
             });
 
-            // If a member has friendly bounty spend but wasn't in rawMembers, add them so they receive reimbursement
-            if (isBountyReimburseOn && applyReimbursementToLedger) {
-                for (const [pId, pData] of placerDetailsMap.entries()) {
-                    if (!seenIds.has(pId)) {
-                        rows.push({
-                            id: pId,
-                            name: pData.placerName,
-                            warH: 0,
-                            avgFF: '—',
-                            score: 0,
-                            astH: 0, retH: 0, osH: 0, outH: 0, trmH: 0, fltH: 0, adjH: 0,
-                            qualifies: true,
-                            threshCount: 0
-                        });
-                    }
+            // Include any bounty placer who was inactive in hits so they are always visible / reimbursable
+            for (const [pId, pData] of placerDetailsMap.entries()) {
+                if (!seenIds.has(pId)) {
+                    rows.push({
+                        id: pId,
+                        name: pData.placerName,
+                        warH: 0, avgFF: '—', score: 0, effectiveScore: 0,
+                        astH: 0, retH: 0, osH: 0, outH: 0, trmH: 0, fltH: 0, adjH: 0,
+                        timesHit: 0, warHitsTaken: 0, outsideHitsTaken: 0, defendsWon: 0, respectLeaked: 0,
+                        bountiesCount: Number(pData.bountiesCount || 0),
+                        bountyCashSpent: Number(pData.totalSpent || 0),
+                        qualifies: !(thres && tMin > 0),
+                        threshCount: 0
+                    });
                 }
             }
 
-            // PPH / Model Allocation Math
+            // Calculate pay per hit / dividend against QUALIFYING totals (fixes pool dilution bug!)
+            const qualifyingMembersCount = rows.filter(r => r.qualifies).length;
             let actPph = 0;
             if (isCut) {
                 if (currentDistributionModel === 'equal') {
-                    const qCount = rows.filter(r => r.qualifies).length;
-                    actPph = qCount > 0 ? hittersPool / qCount : 0;
+                    actPph = qualifyingMembersCount > 0 ? hittersPool / qualifyingMembersCount : 0;
                 } else {
                     actPph = totalAdjHits > 0 ? hittersPool / totalAdjHits : 0;
                 }
@@ -2313,7 +2958,6 @@
                 actPph = hardPph;
             }
 
-            // Update remaining summary KPIs
             const kpiHits = document.getElementById('kpi-hits');
             if (kpiHits) kpiHits.innerText = totalAdjHits.toFixed(1);
             const kpiPph = document.getElementById('kpi-pph');
@@ -2321,42 +2965,33 @@
             const outCalcPph = document.getElementById('out-calc-pph');
             if (outCalcPph) outCalcPph.innerText = fmt(actPph);
 
-            // Filter rows by search term if present
-            const searchVal = (document.getElementById('ledger-search')?.value || '').toLowerCase().trim();
-            const filteredRows = searchVal
-                ? rows.filter(r => r.name.toLowerCase().includes(searchVal) || String(r.id).includes(searchVal))
-                : rows;
-
-            // Sort rows by final payout descending
-            const qualifyingMembersCount = rows.filter(r => r.qualifies).length;
             const hybridHitsWeight = hybridSliderPct / 100;
             const hybridScoreWeight = (100 - hybridSliderPct) / 100;
 
-            filteredRows.forEach(r => {
+            rows.forEach(r => {
                 let baseHitterPay = 0;
                 if (r.qualifies) {
                     if (isCut) {
                         if (currentDistributionModel === 'ratio') {
                             baseHitterPay = totalAdjHits > 0 ? (r.adjH / totalAdjHits) * hittersPool : 0;
                         } else if (currentDistributionModel === 'score') {
-                            baseHitterPay = totalWarScoreEarned > 0 ? (r.score / totalWarScoreEarned) * hittersPool : 0;
+                            baseHitterPay = qualifyingWarScoreEarned > 0 ? (r.effectiveScore / qualifyingWarScoreEarned) * hittersPool : 0;
                         } else if (currentDistributionModel === 'hybrid') {
                             const hitsShare = totalAdjHits > 0 ? (r.adjH / totalAdjHits) : 0;
-                            const scoreShare = totalWarScoreEarned > 0 ? (r.score / totalWarScoreEarned) : 0;
+                            const scoreShare = qualifyingWarScoreEarned > 0 ? (r.effectiveScore / qualifyingWarScoreEarned) : 0;
                             baseHitterPay = ((hitsShare * hybridHitsWeight) + (scoreShare * hybridScoreWeight)) * hittersPool;
                         } else if (currentDistributionModel === 'equal') {
                             baseHitterPay = qualifyingMembersCount > 0 ? (hittersPool / qualifyingMembersCount) : 0;
                         }
                     } else {
-                        // Fixed PPH mode
                         if (currentDistributionModel === 'equal') {
                             baseHitterPay = (qualifyingMembersCount > 0 && totalAdjHits > 0) ? hardPph * (totalAdjHits / qualifyingMembersCount) : 0;
                         } else if (currentDistributionModel === 'score') {
-                            const avgHitsPerScore = totalWarScoreEarned > 0 ? (totalAdjHits / totalWarScoreEarned) : 1;
-                            baseHitterPay = r.score * avgHitsPerScore * hardPph;
+                            const avgHitsPerScore = qualifyingWarScoreEarned > 0 ? (totalAdjHits / qualifyingWarScoreEarned) : 1;
+                            baseHitterPay = r.effectiveScore * avgHitsPerScore * hardPph;
                         } else if (currentDistributionModel === 'hybrid') {
-                            const avgHitsPerScore = totalWarScoreEarned > 0 ? (totalAdjHits / totalWarScoreEarned) : 1;
-                            const blendedHits = (r.adjH * hybridHitsWeight) + (r.score * avgHitsPerScore * hybridScoreWeight);
+                            const avgHitsPerScore = qualifyingWarScoreEarned > 0 ? (totalAdjHits / qualifyingWarScoreEarned) : 1;
+                            const blendedHits = (r.adjH * hybridHitsWeight) + (r.effectiveScore * avgHitsPerScore * hybridScoreWeight);
                             baseHitterPay = blendedHits * hardPph;
                         } else {
                             baseHitterPay = r.adjH * hardPph;
@@ -2364,8 +2999,8 @@
                     }
                 }
 
-                const reimbursement = (isBountyReimburseOn && applyReimbursementToLedger && reimbursementMap.has(r.id))
-                    ? reimbursementMap.get(r.id)
+                const reimbursement = (isBountyReimburseOn && applyReimbursementToLedger && activeReimbByPlacer.has(r.id))
+                    ? activeReimbByPlacer.get(r.id)
                     : 0;
                 const manualAdj = getManualAdj(r.id);
                 const finalPayout = Math.max(0, Math.round(baseHitterPay + reimbursement + manualAdj));
@@ -2376,9 +3011,22 @@
                 r.finalPayout = finalPayout;
             });
 
-            filteredRows.sort((a, b) => b.finalPayout - a.finalPayout);
+            const searchVal = (document.getElementById('ledger-search')?.value || '').toLowerCase().trim();
+            const filteredRows = searchVal
+                ? rows.filter(r => r.name.toLowerCase().includes(searchVal) || String(r.id).includes(searchVal))
+                : rows;
 
-            // Banker progress metrics
+            const dirMult = (ledgerSortDir === 'asc') ? 1 : -1;
+            filteredRows.sort((a, b) => {
+                if (ledgerSortCol === 'name') {
+                    return a.name.localeCompare(b.name) * dirMult;
+                }
+                const va = Number(a[ledgerSortCol] || 0);
+                const vb = Number(b[ledgerSortCol] || 0);
+                if (va !== vb) return (va - vb) * dirMult;
+                return b.finalPayout - a.finalPayout;
+            });
+
             const warId = window.currentReportId || 'default';
             let paidCount = 0;
             let disbursedAmount = 0;
@@ -2399,84 +3047,71 @@
             const remainingAmount = Math.max(0, totalLedgerPayout - disbursedAmount);
             updateBankerProgressBar(paidCount, filteredRows.length, disbursedAmount, remainingAmount);
 
-            // Render Ledger Table Rows
             let html = '';
             filteredRows.forEach((m, i) => {
-                const rankClass = i === 0 ? 'rank-1' : i === 1 ? 'rank-2' : i === 2 ? 'rank-3' : '';
+                const rankClass = (ledgerSortCol === 'finalPayout' && ledgerSortDir === 'desc')
+                    ? (i === 0 ? 'rank-1' : i === 1 ? 'rank-2' : i === 2 ? 'rank-3' : '')
+                    : '';
                 const ffBadge = m.avgFF !== '—' ? `<span class="badge-ff" title="Average Fair Fight">FF ${m.avgFF}</span>` : '';
-                const scoreBadge = m.score > 0 ? `<span class="badge-score" title="Total War Score / Respect Earned">⭐ ${m.score.toLocaleString()}</span>` : '';
+                const termNote = (m.trmH > 0 || m.fltH > 0)
+                    ? `<span class="hit-taken-sub" title="${m.trmH} termed / ${m.fltH} filtered">(${m.trmH}t/${m.fltH}f)</span>`
+                    : '';
 
-                let bountyDisplay = '—';
-                if (m.reimbursement > 0) {
-                    bountyDisplay = `<span style="color:var(--accent-emerald); font-weight:800; font-family:var(--font-mono);">+${fmt(m.reimbursement)}</span>`;
-                }
+                const otherParts = [];
+                if (m.retH > 0) otherParts.push(`<span class="badge-sub" title="Retaliations">R:${m.retH}</span>`);
+                if (m.osH > 0) otherParts.push(`<span class="badge-sub" title="Overseas">OS:${m.osH}</span>`);
+                if (m.outH > 0) otherParts.push(`<span class="badge-sub" title="Outside Hits">Out:${m.outH}</span>`);
+
+                const takenTitle = `${m.timesHit} total hits taken (${m.warHitsTaken} ranked war, ${m.outsideHitsTaken} outside/bounty) • ${m.defendsWon} defends won • ${m.respectLeaked.toFixed(2)} respect leaked`;
+                const defendChip = m.defendsWon > 0 ? `<span class="defend-badge-sm" title="Defends Won">🛡️${m.defendsWon}</span>` : '';
+                const bountyBadge = m.bountiesCount > 0
+                    ? `<span class="bounty-badge-chip" title="${m.bountiesCount} war bounties placed (${fmt(m.bountyCashSpent)} actual spend)">${m.bountiesCount} · ${fmtShort(m.bountyCashSpent)}</span>`
+                    : `<span class="badge-zero" style="font-family:var(--font-mono);">0</span>`;
+
+                const bountyReimbDisplay = m.reimbursement > 0
+                    ? `<span style="color:var(--accent-emerald); font-weight:800; font-family:var(--font-mono);">+${fmt(m.reimbursement)}</span>`
+                    : `<span style="color:var(--text-muted);">—</span>`;
 
                 html += `<tr id="row-${m.id}" class="${rankClass} ${m.isPaid ? 'row-paid' : ''}">
-                    <!-- 1. PAID CHECKBOX -->
                     <td style="text-align:center;">
                         <input type="checkbox" id="cb-paid-${m.id}" onchange="markPaid(${m.id}, this.checked)" ${m.isPaid ? 'checked' : ''} style="accent-color:var(--accent-emerald); width:16px; height:16px; cursor:pointer;" title="Mark as Disbursed/Paid">
                     </td>
-
-                    <!-- 2. MEMBER -->
                     <td class="td-name">
-                        <a href="https://www.torn.com/profiles.php?XID=${m.id}" target="_blank" style="color:inherit; text-decoration:none;" title="Open Torn Profile">
-                            ${m.name}
-                        </a>
+                        <a href="https://www.torn.com/profiles.php?XID=${m.id}" target="_blank" style="color:inherit; text-decoration:none;" title="Open Torn Profile">${escHtml(m.name)}</a>
                         <span style="color:var(--text-muted); font-size:0.8em; margin-left:4px;">[${m.id}]</span>
-                        ${m.autoVerified ? `<span title="Auto-Verified via Torn fundsnews (${new Date((m.autoVerified.txTimestamp || 0) * 1000).toLocaleString()}): ${String(m.autoVerified.rawText || '').replace(/"/g, '&quot;')}" style="display:inline-block; margin-left:6px; padding:1px 6px; border-radius:999px; font-size:0.7em; font-weight:700; background:rgba(16,185,129,0.16); color:var(--accent-emerald); border:1px solid rgba(16,185,129,0.32);">✅ Vault Verified</span>` : ''}
+                        ${m.autoVerified ? `<span title="Auto-Verified via Torn fundsnews (${new Date((m.autoVerified.txTimestamp || 0) * 1000).toLocaleString()}): ${escHtml(m.autoVerified.rawText || '')}" style="display:inline-block; margin-left:6px; padding:1px 6px; border-radius:999px; font-size:0.7em; font-weight:700; background:rgba(16,185,129,0.16); color:var(--accent-emerald); border:1px solid rgba(16,185,129,0.32);">✅ Vault</span>` : ''}
                     </td>
-
-                    <!-- 3. WAR HITS + FF + SCORE -->
                     <td style="text-align:right;">
                         <span class="td-hits${m.warH === 0 ? ' badge-zero' : ''}">${m.warH}</span>
-                        ${ffBadge}
-                        ${scoreBadge}
+                        ${ffBadge}${termNote}
                     </td>
-
-                    <!-- 4. BREAKDOWN -->
+                    <td style="text-align:right; font-family:var(--font-mono); font-weight:700; color:var(--accent-amber);">
+                        ${m.score > 0 ? fmtScore(m.score) : '<span class="badge-zero">0</span>'}
+                    </td>
                     <td>
-                        <span class="badge-sub" title="Assists">A: ${m.astH}</span>
-                        <span class="badge-sub" title="Retaliations">R: ${m.retH}</span>
-                        <span class="badge-sub" title="Overseas Hits">OS: ${m.osH}</span>
-                        <span class="badge-sub" title="Outside Hits">Out: ${m.outH}</span>
+                        <span class="badge-sub" style="color:var(--accent-cobalt); font-weight:800;" title="War Assists">A:${m.astH}</span>
+                        ${otherParts.join('')}
                     </td>
-
-                    <!-- 5. TERMED / FILTERED -->
-                    <td style="text-align:right; font-family:var(--font-mono); font-size:0.85em;">
-                        <span style="color:var(--accent-amber);">${m.trmH}</span>
-                        <span style="color:var(--text-muted); margin:0 3px;">/</span>
-                        <span style="color:var(--text-muted);">${m.fltH}</span>
+                    <td style="text-align:right; font-family:var(--font-mono);" title="${takenTitle}">
+                        <span style="font-weight:800; color:${m.timesHit > 0 ? 'var(--accent-crimson)' : 'var(--text-muted)'};">${m.timesHit}</span>
+                        ${m.timesHit > 0 ? `<span class="hit-taken-sub">(${m.warHitsTaken}w·${m.outsideHitsTaken}o)</span>` : ''}
+                        ${defendChip}
                     </td>
-
-                    <!-- 6. ADJ. HITS -->
+                    <td style="text-align:right;">${bountyBadge}</td>
                     <td class="td-adj" style="text-align:right;">${m.adjH.toFixed(2)}</td>
-
-                    <!-- 7. BOUNTY REIMBURSEMENT -->
-                    <td style="text-align:right;">${bountyDisplay}</td>
-
-                    <!-- 8. MANUAL ADJUSTMENT -->
+                    <td style="text-align:right;">${bountyReimbDisplay}</td>
                     <td style="text-align:right;">
                         <input class="manual-adj-input" type="text" placeholder="± $0" value="${m.manualAdj !== 0 ? m.manualAdj.toLocaleString('en-US') : ''}" onchange="updateManualAdj(${m.id}, this.value)" onblur="onMoneyBlur(this)">
                     </td>
-
-                    <!-- 9. FINAL PAYOUT -->
-                    <td class="td-pay" style="text-align:right;">
-                        ${fmt(m.finalPayout)}
-                    </td>
-
-                    <!-- 10. ACTION (1-Click Vault Payment + Copy $) -->
+                    <td class="td-pay" style="text-align:right;">${fmt(m.finalPayout)}</td>
                     <td style="text-align:right; white-space:nowrap;">
-                        <button class="btn-pay" onclick="openPay(this, ${m.id}, ${m.finalPayout}, '${m.name.replace(/'/g, "\\'")}')" title="Copy amount, mark paid, and open Torn Vault Give-to-User">
-                            💸 Pay
-                        </button>
-                        <button class="btn-copy-sm" onclick="copyAmount(${m.finalPayout})" title="Copy exact dollar amount">
-                            📋 $
-                        </button>
+                        <button type="button" class="btn-pay" onclick="openPay(this, ${m.id}, ${m.finalPayout}, '${String(m.name || '').replace(/'/g, "\\'")}')" title="Copy amount, mark paid, and open Torn Vault Give-to-User">💸 Pay</button>
+                        <button type="button" class="btn-copy-sm" onclick="copyAmount(${m.finalPayout})" title="Copy exact dollar amount">📋 $</button>
                     </td>
                 </tr>`;
             });
 
-            document.getElementById('tb-body').innerHTML = html || '<tr><td colspan="10"><div class="empty" style="text-align:center; padding:30px;"><p style="color:var(--text-muted);">No members match search filter.</p></div></td></tr>';
+            document.getElementById('tb-body').innerHTML = html || '<tr><td colspan="12"><div class="empty" style="text-align:center; padding:30px;"><p style="color:var(--text-muted);">No members match search filter.</p></div></td></tr>';
             window.lastRenderedLedgerRows = filteredRows;
         }
 
@@ -2523,8 +3158,6 @@
             }
 
             showToast(`💸 Copied $${integerAmt.toLocaleString()} for ${name || ('User #' + uid)}! Opening Torn Vault...`, 'green');
-
-            // Open Torn Faction Controls Give-to-User tab
             window.open(`https://www.torn.com/factions.php?step=your&giveMoneyTo=${uid}&money=${integerAmt}#/tab=controls&option=give-to-user`, '_blank');
         }
 
@@ -2547,21 +3180,23 @@
 
             let text = `🏆 **Ranked War Payouts: Report #${warId}** 🏆\n`;
             text += `⚔️ **War:** vs ${enemyName}\n`;
-            text += `💰 **Cache Revenue:** ${fmt(cacheSales)} | **Deductions:** ${fmt(deductions)}\n`;
-            text += `🛡️ **Member Pool:** ${fmt(memberPool)} | **Total Adj. Hits:** ${totalHits} | **Effective PPH:** ${effectivePPH}\n\n`;
+            text += `💰 **Gross Revenue:** ${fmt(cacheSales)} | **Deductions:** ${fmt(deductions)}\n`;
+            text += `🛡️ **Member Pool:** ${fmt(memberPool)} | **Adj. Hits:** ${totalHits} | **Effective PPH:** ${effectivePPH}\n\n`;
             text += `\`\`\`text\n`;
-            text += `#   Member                Hits   Score   Adj.Hits  Payout\n`;
-            text += `------------------------------------------------------------\n`;
+            text += `#   Member              Hits  Ast  Taken  Bnt    Score  Payout\n`;
+            text += `-------------------------------------------------------------------\n`;
 
             const rows = window.lastRenderedLedgerRows || [];
             rows.forEach((r, idx) => {
                 const rank = String(idx + 1).padEnd(3);
-                const name = `${r.name} [${r.id}]`.slice(0, 20).padEnd(21);
-                const hits = String(r.warH).padStart(5);
-                const score = String(Math.round(r.score)).padStart(7);
-                const adjHits = r.adjH.toFixed(1).padStart(9);
+                const name = `${r.name}`.slice(0, 18).padEnd(19);
+                const hits = String(r.warH).padStart(4);
+                const ast = String(r.astH).padStart(4);
+                const taken = String(r.timesHit).padStart(6);
+                const bnt = String(r.bountiesCount).padStart(4);
+                const score = String(Math.round(r.score)).padStart(8);
                 const pay = fmt(r.finalPayout).padStart(12);
-                text += `${rank} ${name} ${hits} ${score} ${adjHits}  ${pay}\n`;
+                text += `${rank} ${name} ${hits} ${ast} ${taken} ${bnt} ${score} ${pay}\n`;
             });
             text += `\`\`\`\n`;
 
@@ -2577,9 +3212,9 @@
                 return;
             }
 
-            let csv = 'Rank,Player ID,Player Name,War Hits,Average FF,War Score,Assists,Retaliations,Overseas,Outside,Termed,Filtered,Adjusted Hits,Bounty Reimbursement,Manual Adjustment,Final Payout,Paid\n';
+            let csv = 'Rank,Player ID,Player Name,War Hits,Average FF,War Score,Assists,Times Hit,War Hits Taken,Outside Hits Taken,Defends Won,Bounties Placed,Bounty Cash Spent,Retaliations,Overseas,Outside,Termed,Filtered,Adjusted Hits,Bounty Reimbursement,Manual Adjustment,Final Payout,Paid\n';
             rows.forEach((r, idx) => {
-                csv += `${idx + 1},${r.id},"${r.name.replace(/"/g, '""')}",${r.warH},${r.avgFF},${r.score},${r.astH},${r.retH},${r.osH},${r.outH},${r.trmH},${r.fltH},${r.adjH.toFixed(2)},${r.reimbursement},${r.manualAdj},${r.finalPayout},${r.isPaid ? 'YES' : 'NO'}\n`;
+                csv += `${idx + 1},${r.id},"${r.name.replace(/"/g, '""')}",${r.warH},${r.avgFF},${r.score},${r.astH},${r.timesHit},${r.warHitsTaken},${r.outsideHitsTaken},${r.defendsWon},${r.bountiesCount},${r.bountyCashSpent},${r.retH},${r.osH},${r.outH},${r.trmH},${r.fltH},${r.adjH.toFixed(2)},${r.reimbursement},${r.manualAdj},${r.finalPayout},${r.isPaid ? 'YES' : 'NO'}\n`;
             });
 
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -2600,10 +3235,10 @@
 
             let bb = `[b][size=4][color=#10b981]🏆 RANKED WAR PAYOUT LEDGER 🏆[/color][/size][/b]\n`;
             bb += `[b]War Report #[/b] ${warId} vs [b]${enemyName}[/b]\n\n`;
-            bb += `[table]\n[tr][th]#[/th][th]Member[/th][th]Hits[/th][th]Score[/th][th]Adj. Hits[/th][th]Payout[/th][/tr]\n`;
+            bb += `[table]\n[tr][th]#[/th][th]Member[/th][th]Hits[/th][th]Assists[/th][th]Taken[/th][th]Bounties[/th][th]Score[/th][th]Payout[/th][/tr]\n`;
 
             rows.forEach((r, idx) => {
-                bb += `[tr][td]${idx + 1}[/td][td][url=https://www.torn.com/profiles.php?XID=${r.id}]${r.name}[/url][/td][td]${r.warH}[/td][td]${r.score}[/td][td]${r.adjH.toFixed(2)}[/td][td][b][color=#10b981]${fmt(r.finalPayout)}[/color][/b][/td][/tr]\n`;
+                bb += `[tr][td]${idx + 1}[/td][td][url=https://www.torn.com/profiles.php?XID=${r.id}]${r.name}[/url][/td][td]${r.warH}[/td][td]${r.astH}[/td][td]${r.timesHit}[/td][td]${r.bountiesCount}[/td][td]${r.score}[/td][td][b][color=#10b981]${fmt(r.finalPayout)}[/color][/b][/td][/tr]\n`;
             });
             bb += `[/table]\n`;
 
@@ -2613,24 +3248,23 @@
         }
 
         function copyPayouts() {
-            let text = 'Member\tWar Hits\tScore\tAssists\tOutside\tTermed\tFiltered\tAdj Hits\tBounty\tPayout\n';
+            let text = 'Member\tWar Hits\tScore\tAssists\tTimes Hit\tDefends Won\tBounties\tBounty Spent\tAdj Hits\tBounty Reimb\tPayout\n';
             const rows = window.lastRenderedLedgerRows || [];
             rows.forEach(r => {
-                text += `${r.name} [${r.id}]\t${r.warH}\t${r.score}\t${r.astH}\t${r.outH}\t${r.trmH}\t${r.fltH}\t${r.adjH.toFixed(2)}\t${r.reimbursement}\t${r.finalPayout}\n`;
+                text += `${r.name} [${r.id}]\t${r.warH}\t${r.score}\t${r.astH}\t${r.timesHit}\t${r.defendsWon}\t${r.bountiesCount}\t${r.bountyCashSpent}\t${r.adjH.toFixed(2)}\t${r.reimbursement}\t${r.finalPayout}\n`;
             });
             navigator.clipboard.writeText(text).then(() => {
                 showToast('📋 Tab-separated payout ledger copied to clipboard!', 'green');
             });
         }
 
-        // ─── Package B: fundsnews Auto-Reconciliation, Discord Export & Personal Vault Statement ───
+        // ─── fundsnews Auto-Reconciliation, Discord Export & Personal Vault Statement ───
         window.verifiedPaidMap = {};
 
         async function loadVerifiedPayoutStatus(warId) {
             try {
                 const wid = warId || window.currentReportId || 'default';
-                const headers = myKey ? { 'x-api-key': myKey } : {};
-                const res = await fetch(`/api/payout/verified-status?warId=${encodeURIComponent(wid)}`, { headers });
+                const res = await fetch(`/api/payout/verified-status?warId=${encodeURIComponent(wid)}`, { headers: getPayoutAuthHeaders() });
                 const data = await res.json();
                 if (data && data.success) {
                     window.verifiedPaidMap = data.verifiedMap || {};
@@ -2648,11 +3282,9 @@
             if (btn) btn.disabled = true;
             try {
                 const warId = window.currentReportId || 'default';
-                const headers = { 'Content-Type': 'application/json' };
-                if (myKey) headers['x-api-key'] = myKey;
                 const res = await fetch('/api/payout/reconcile-fundsnews', {
                     method: 'POST',
-                    headers,
+                    headers: getPayoutAuthHeaders({ 'Content-Type': 'application/json' }),
                     body: JSON.stringify({
                         warId,
                         rows: rows.map(r => ({
@@ -2689,11 +3321,9 @@
             const btn = document.getElementById('btn-post-discord-payout');
             if (btn) btn.disabled = true;
             try {
-                const headers = { 'Content-Type': 'application/json' };
-                if (myKey) headers['x-api-key'] = myKey;
                 const res = await fetch('/api/payout/post-discord', {
                     method: 'POST',
-                    headers,
+                    headers: getPayoutAuthHeaders({ 'Content-Type': 'application/json' }),
                     body: JSON.stringify({
                         warId: window.currentReportId || 'Latest',
                         enemyName: window.currentWarMetadata?.enemyName || 'Enemy Faction',
@@ -2743,8 +3373,7 @@
             const noteEl = document.getElementById('my-vault-status-note');
             if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">⏳ Fetching your personal Torn fundsnews &amp; queue...</td></tr>';
             try {
-                const headers = myKey ? { 'x-api-key': myKey } : {};
-                const res = await fetch(`/api/vault/my-ledger${force ? '?refresh=1' : ''}`, { headers });
+                const res = await fetch(`/api/vault/my-ledger${force ? '?refresh=1' : ''}`, { headers: getPayoutAuthHeaders() });
                 const data = await res.json();
                 if (!data.success) {
                     if (noteEl) noteEl.textContent = data.error || 'Authentication required to inspect your personal vault history.';
