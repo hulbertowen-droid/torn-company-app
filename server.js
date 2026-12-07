@@ -10509,7 +10509,7 @@ app.get('/api/payout/load-progress', (req, res) => {
     res.json({ success: true, progress: prog });
 });
 
-const PAYOUT_AUDIT_SCHEMA_VERSION = 4;
+const PAYOUT_AUDIT_SCHEMA_VERSION = 5;
 const WAR_PAYOUT_AUDITS_FILE = path.join(__dirname, 'data', 'war_payout_audits.json');
 let payoutAuditsDiskCache = null;
 function loadPayoutAuditsDisk() {
@@ -10597,7 +10597,7 @@ async function fetchTornJsonWithFallback(urlBuilder, primaryKey, fallbackKeys = 
             const data = await res.json();
             lastData = data;
             if (!data.error) return { data, usedKey: k };
-            if ([2, 5, 6, 7, 8, 9, 14, 16].includes(Number(data.error.code))) {
+            if ([2, 5, 6, 7, 8, 9, 10, 12, 13, 14, 16, 17, 18].includes(Number(data.error.code))) {
                 if (Number(data.error.code) === 5) await new Promise(r => setTimeout(r, 350));
                 continue;
             }
@@ -11199,6 +11199,52 @@ app.get('/api/war-bounty-reimbursements', async (req, res) => {
             }
             for (const obj of Object.values(byP)) showcasePlacers.push(obj);
         }
+        const showcaseTargetsMap = {};
+        for (const p of showcasePlacers) {
+            for (const ev of (p.events || [])) {
+                const tId = Number(ev.targetId || p.placerId);
+                if (!showcaseTargetsMap[tId]) {
+                    showcaseTargetsMap[tId] = {
+                        targetId: tId,
+                        targetName: ev.targetName || p.placerName,
+                        hasLinkedKey: true,
+                        totalCount: 0,
+                        totalRewardFace: 0,
+                        totalCost15x: 0,
+                        friendlyCount: 0,
+                        friendlyRewardFace: 0,
+                        friendlyCost15x: 0,
+                        enemyCount: 0,
+                        enemyRewardFace: 0,
+                        enemyCost15x: 0,
+                        anonOrUnattributedCount: 0,
+                        anonOrUnattributedRewardFace: 0,
+                        anonOrUnattributedCost15x: 0,
+                        psReceivedCount: 0,
+                        psReceivedValue: 0,
+                        placers: []
+                    };
+                }
+                const tm = showcaseTargetsMap[tId];
+                tm.totalCount += 1;
+                tm.totalRewardFace += ev.amount;
+                tm.totalCost15x = Math.round(tm.totalRewardFace * 1.5);
+                tm.friendlyCount += 1;
+                tm.friendlyRewardFace += ev.amount;
+                tm.friendlyCost15x = Math.round(tm.friendlyRewardFace * 1.5);
+                tm.psReceivedCount += 1;
+                tm.psReceivedValue += ev.amount;
+                const exPlacer = tm.placers.find(x => x.placerId === p.placerId);
+                if (exPlacer) {
+                    exPlacer.count += 1;
+                    exPlacer.rewardFace += ev.amount;
+                    exPlacer.cost15x = Math.round(exPlacer.rewardFace * 1.5);
+                } else {
+                    tm.placers.push({ placerId: p.placerId, placerName: p.placerName, count: 1, rewardFace: ev.amount, cost15x: Math.round(ev.amount * 1.5), scope: 'friendly' });
+                }
+            }
+        }
+        const showcaseBountiesOnMembers = Object.values(showcaseTargetsMap).sort((a, b) => (b.totalCost15x - a.totalCost15x) || (b.totalCount - a.totalCount));
         setPayoutProgress('51235', 'done', 100, 'War Payout Audit Complete!', `${showcasePlacers.length} showcase bounty records loaded`);
         return res.json({
             success: true,
@@ -11213,9 +11259,16 @@ app.get('/api/war-bounty-reimbursements', async (req, res) => {
                 totalReimbursementAmount: showcasePlacers.reduce((s, p) => s + p.totalSpent, 0),
                 totalRewardFaceAmount: showcasePlacers.reduce((s, p) => s + p.totalRewardFace, 0),
                 totalFriendlyCostWithFee: showcasePlacers.reduce((s, p) => s + p.friendlyCostWithFee, 0),
-                totalFriendlyRewardFace: showcasePlacers.reduce((s, p) => s + p.friendlyRewardFace, 0)
+                totalFriendlyRewardFace: showcasePlacers.reduce((s, p) => s + p.friendlyRewardFace, 0),
+                targetsWithBountiesCount: showcaseBountiesOnMembers.length,
+                totalBountiesOnMembersCount: showcaseBountiesOnMembers.reduce((s, t) => s + t.totalCount, 0),
+                totalBountiesOnMembersFace: showcaseBountiesOnMembers.reduce((s, t) => s + t.totalRewardFace, 0),
+                totalBountiesOnMembersCost15x: showcaseBountiesOnMembers.reduce((s, t) => s + t.totalCost15x, 0),
+                totalFriendlyBountiesOnMembersCost15x: showcaseBountiesOnMembers.reduce((s, t) => s + t.friendlyCost15x, 0),
+                totalEnemyBountiesOnMembersCost15x: 0
             },
-            reimbursements: showcasePlacers
+            reimbursements: showcasePlacers,
+            bountiesOnMembers: showcaseBountiesOnMembers
         });
     }
 
@@ -11365,7 +11418,7 @@ app.get('/api/war-bounty-reimbursements', async (req, res) => {
                 const useKey = cm?.key || pickStatsKey();
                 try {
                     const startWrap = await fetchTornJsonWithFallback(
-                        k => `https://api.torn.com/user/${uid}?selections=personalstats&stat=bountiesplaced,totalbountyspent&timestamp=${warStart}&key=${k}`,
+                        k => `https://api.torn.com/user/${uid}?selections=personalstats&stat=bountiesplaced,totalbountyspent,bountiesreceived,receivedbountyvalue&timestamp=${warStart}&key=${k}`,
                         useKey, statsKeyPool, 6500
                     );
                     const endWrap = useLiveEnd
@@ -11374,17 +11427,20 @@ app.get('/api/war-bounty-reimbursements', async (req, res) => {
                             useKey, statsKeyPool, 6500
                         )
                         : await fetchTornJsonWithFallback(
-                            k => `https://api.torn.com/user/${uid}?selections=personalstats&stat=bountiesplaced,totalbountyspent&timestamp=${warEnd + 86400}&key=${k}`,
+                            k => `https://api.torn.com/user/${uid}?selections=personalstats&stat=bountiesplaced,totalbountyspent,bountiesreceived,receivedbountyvalue&timestamp=${warEnd + 86400}&key=${k}`,
                             useKey, statsKeyPool, 6500
                         );
 
-                    const sPs = startWrap.data?.personalstats || {};
-                    const ePs = endWrap.data?.personalstats || {};
-                    const dPlaced = Math.max(0, Number(ePs.bountiesplaced || 0) - Number(sPs.bountiesplaced || 0));
-                    const dSpent = Math.max(0, Number(ePs.totalbountyspent || 0) - Number(sPs.totalbountyspent || 0));
-                    psByMember[uid] = { psPlaced: dPlaced, psSpentWithFee: dSpent };
+                    const psValid = !startWrap.data?.error && !endWrap.data?.error;
+                    const sPs = psValid ? (startWrap.data?.personalstats || {}) : {};
+                    const ePs = psValid ? (endWrap.data?.personalstats || {}) : {};
+                    const dPlaced = psValid ? Math.max(0, Number(ePs.bountiesplaced || 0) - Number(sPs.bountiesplaced || 0)) : 0;
+                    const dSpent = psValid ? Math.max(0, Number(ePs.totalbountyspent || 0) - Number(sPs.totalbountyspent || 0)) : 0;
+                    const dRecvCount = psValid ? Math.max(0, Number(ePs.bountiesreceived || 0) - Number(sPs.bountiesreceived || 0)) : 0;
+                    const dRecvVal = psValid ? Math.max(0, Number(ePs.receivedbountyvalue || 0) - Number(sPs.receivedbountyvalue || 0)) : 0;
+                    psByMember[uid] = { psPlaced: dPlaced, psSpentWithFee: dSpent, psReceivedCount: dRecvCount, psReceivedValue: dRecvVal };
                 } catch (_) {
-                    psByMember[uid] = { psPlaced: 0, psSpentWithFee: 0 };
+                    psByMember[uid] = { psPlaced: 0, psSpentWithFee: 0, psReceivedCount: 0, psReceivedValue: 0 };
                 }
             }));
 
@@ -11402,6 +11458,45 @@ app.get('/api/war-bounty-reimbursements', async (req, res) => {
 
         // Stage B (78% -> 95%): Multi-page Event & Active Bounty audit across linked keys
         const placerSlotMap = {};
+        const inboxReceivedByTarget = {};
+        const recordInboxReceived = (targetId, placerId, placerName, qty, reward, scope, ts, rawText, evId) => {
+            if (!targetId || reward <= 0 || qty <= 0) return;
+            if (!inboxReceivedByTarget[targetId]) {
+                inboxReceivedByTarget[targetId] = {
+                    totalCount: 0, totalFace: 0,
+                    friendlyCount: 0, friendlyFace: 0,
+                    enemyCount: 0, enemyFace: 0,
+                    anonCount: 0, anonFace: 0,
+                    events: []
+                };
+            }
+            const rec = inboxReceivedByTarget[targetId];
+            const faceTotal = qty * reward;
+            rec.totalCount += qty;
+            rec.totalFace += faceTotal;
+            if (scope === 'friendly') {
+                rec.friendlyCount += qty;
+                rec.friendlyFace += faceTotal;
+            } else if (scope === 'enemy') {
+                rec.enemyCount += qty;
+                rec.enemyFace += faceTotal;
+            } else {
+                rec.anonCount += qty;
+                rec.anonFace += faceTotal;
+            }
+            rec.events.push({
+                id: evId,
+                placerId: placerId || 0,
+                placerName: placerName || (scope === 'anon' ? 'Anonymous' : 'Unknown'),
+                count: qty,
+                rewardPerBounty: reward,
+                rewardFace: faceTotal,
+                cost15x: Math.round(faceTotal * 1.5),
+                scope,
+                timestamp: ts,
+                rawText
+            });
+        };
         const addSlotItem = (placerId, targetId, targetName, reward, isClaim, evObj) => {
             if (!placerId || !targetId || reward <= 0) return;
             if (!placerSlotMap[placerId]) placerSlotMap[placerId] = {};
@@ -11546,10 +11641,23 @@ app.get('/api/war-bounty-reimbursements', async (req, res) => {
                         if (recvPlacedMatch) {
                             const qty = Math.max(1, Number(recvPlacedMatch[1] || 1));
                             const reward = parseInt(recvPlacedMatch[2].replace(/,/g, ''), 10) || 0;
-                            if (playerLinks.length >= 1 && !/someone has placed|anonymous/i.test(text)) {
-                                const placerId = Number(playerLinks[0][1]);
-                                if (friendlyMemberIds.has(placerId) && reward > 0) {
-                                    const tName = memberNames[ownerId] || cm.playerName || `Teammate #${ownerId}`;
+                            const isAnon = /someone has placed|anonymous/i.test(text) || playerLinks.length === 0;
+                            const placerId = (!isAnon && playerLinks.length >= 1) ? Number(playerLinks[0][1]) : 0;
+                            const rawPlacerName = (!isAnon && playerLinks.length >= 1) ? playerLinks[0][2] : '';
+                            if (reward > 0) {
+                                const tName = memberNames[ownerId] || cm.playerName || `Teammate #${ownerId}`;
+                                const pName = isAnon
+                                    ? 'Anonymous'
+                                    : (memberNames[placerId] || enemyNames[placerId] || rawPlacerName || (placerId ? `Player #${placerId}` : 'Unknown'));
+                                let recvScope = 'anon';
+                                if (!isAnon && placerId) {
+                                    if (friendlyMemberIds.has(placerId)) recvScope = 'friendly';
+                                    else if (enemyMemberIds.has(placerId)) recvScope = 'enemy';
+                                    else recvScope = 'other';
+                                }
+                                recordInboxReceived(ownerId, placerId, pName, qty, reward, recvScope, ts, text, ev.id);
+
+                                if (recvScope === 'friendly' && placerId) {
                                     for (let q = 0; q < qty; q++) {
                                         addSlotItem(placerId, ownerId, tName, reward, false, {
                                             id: `${ev.id}_q${q}`,
@@ -11713,6 +11821,7 @@ app.get('/api/war-bounty-reimbursements', async (req, res) => {
                 otherBountiesCount: otherCount,
                 unattributedBountiesCount: unattributedCount,
                 totalSpent: totalCostWithFee,
+                totalStandardCostNoAnon: Math.round(totalRewardFace * 1.5),
                 totalRewardFace,
                 friendlyCostWithFee,
                 friendlyRewardFace: friendlyReward,
@@ -11734,6 +11843,147 @@ app.get('/api/war-bounty-reimbursements', async (req, res) => {
         const totalFriendlyCostWithFee = reimbursements.reduce((s, p) => s + p.friendlyCostWithFee, 0);
         const totalFriendlyRewardFace = reimbursements.reduce((s, p) => s + p.friendlyRewardFace, 0);
 
+        // Stage D: Build per-target bounties placed ON friendly members (1.5x non-anonymous cost)
+        const targetAggMap = {};
+        const ensureTargetAgg = (tid) => {
+            const numId = Number(tid);
+            if (!targetAggMap[numId]) {
+                targetAggMap[numId] = {
+                    targetId: numId,
+                    targetName: connectedById.get(numId)?.playerName || memberNames[numId] || `Member #${numId}`,
+                    hasLinkedKey: connectedById.has(numId),
+                    friendlyCount: 0,
+                    friendlyFace: 0,
+                    placerMap: {}
+                };
+            }
+            return targetAggMap[numId];
+        };
+
+        for (const p of reimbursements) {
+            for (const t of (p.targets || [])) {
+                if (t.scope !== 'friendly' || !t.targetId) continue;
+                const agg = ensureTargetAgg(t.targetId);
+                agg.friendlyCount += Number(t.count || 0);
+                agg.friendlyFace += Number(t.rewardFace || 0);
+                if (!agg.placerMap[p.placerId]) {
+                    agg.placerMap[p.placerId] = {
+                        placerId: p.placerId,
+                        placerName: p.placerName,
+                        count: 0,
+                        rewardFace: 0,
+                        cost15x: 0,
+                        scope: 'friendly'
+                    };
+                }
+                agg.placerMap[p.placerId].count += Number(t.count || 0);
+                agg.placerMap[p.placerId].rewardFace += Number(t.rewardFace || 0);
+                agg.placerMap[p.placerId].cost15x = Math.round(agg.placerMap[p.placerId].rewardFace * 1.5);
+            }
+        }
+
+        const allTargetIds = new Set([
+            ...allMemberList.map(Number),
+            ...Object.keys(targetAggMap).map(Number),
+            ...Object.keys(inboxReceivedByTarget).map(Number)
+        ]);
+
+        const bountiesOnMembers = [];
+        for (const tid of allTargetIds) {
+            const agg = targetAggMap[tid] || null;
+            const ps = psByMember[tid] || { psReceivedCount: 0, psReceivedValue: 0 };
+            const inbox = inboxReceivedByTarget[tid] || { totalCount: 0, totalFace: 0, friendlyCount: 0, friendlyFace: 0, enemyCount: 0, enemyFace: 0, anonCount: 0, anonFace: 0, events: [] };
+
+            const friendlyCount = agg ? agg.friendlyCount : inbox.friendlyCount;
+            const friendlyFace = agg ? agg.friendlyFace : inbox.friendlyFace;
+            const enemyCount = inbox.enemyCount;
+            const enemyFace = inbox.enemyFace;
+
+            const knownAttributedCount = friendlyCount + enemyCount;
+            const knownAttributedFace = friendlyFace + enemyFace;
+
+            const totalCount = Math.max(ps.psReceivedCount || 0, knownAttributedCount + inbox.anonCount, inbox.totalCount || 0);
+            const totalRewardFace = Math.max(ps.psReceivedValue || 0, knownAttributedFace + inbox.anonFace, inbox.totalFace || 0);
+            if (totalCount <= 0 && totalRewardFace <= 0) continue;
+
+            const anonOrUnattributedCount = Math.max(0, totalCount - knownAttributedCount);
+            const anonOrUnattributedRewardFace = Math.max(0, totalRewardFace - knownAttributedFace);
+
+            const placersList = agg ? Object.values(agg.placerMap) : [];
+            for (const ev of (inbox.events || [])) {
+                if (ev.scope === 'friendly') continue;
+                const pKey = ev.placerId || (ev.scope === 'enemy' ? 'enemy_unknown' : 'anon_unknown');
+                let existing = placersList.find(x => (ev.placerId && x.placerId === ev.placerId && x.scope === ev.scope) || (!ev.placerId && x.placerKey === pKey));
+                if (!existing) {
+                    existing = {
+                        placerId: ev.placerId || 0,
+                        placerKey: pKey,
+                        placerName: ev.placerName,
+                        count: 0,
+                        rewardFace: 0,
+                        cost15x: 0,
+                        scope: ev.scope
+                    };
+                    placersList.push(existing);
+                }
+                existing.count += ev.count;
+                existing.rewardFace += ev.rewardFace;
+                existing.cost15x = Math.round(existing.rewardFace * 1.5);
+            }
+
+            const recordedAnonOrOtherFace = placersList
+                .filter(x => x.scope !== 'friendly' && x.scope !== 'enemy')
+                .reduce((s, x) => s + x.rewardFace, 0);
+            const remainderFace = Math.max(0, anonOrUnattributedRewardFace - recordedAnonOrOtherFace);
+            const recordedAnonOrOtherCount = placersList
+                .filter(x => x.scope !== 'friendly' && x.scope !== 'enemy')
+                .reduce((s, x) => s + x.count, 0);
+            const remainderCount = Math.max(0, anonOrUnattributedCount - recordedAnonOrOtherCount);
+
+            if (remainderFace > 0 || remainderCount > 0) {
+                placersList.push({
+                    placerId: 0,
+                    placerName: 'Anonymous / Unattributed (Torn Stats)',
+                    count: remainderCount,
+                    rewardFace: remainderFace,
+                    cost15x: Math.round(remainderFace * 1.5),
+                    scope: 'unattributed'
+                });
+            }
+
+            placersList.sort((a, b) => (b.cost15x - a.cost15x) || (b.count - a.count));
+
+            bountiesOnMembers.push({
+                targetId: tid,
+                targetName: agg?.targetName || connectedById.get(tid)?.playerName || memberNames[tid] || `Member #${tid}`,
+                hasLinkedKey: connectedById.has(tid),
+                totalCount,
+                totalRewardFace,
+                totalCost15x: Math.round(totalRewardFace * 1.5),
+                friendlyCount,
+                friendlyRewardFace: friendlyFace,
+                friendlyCost15x: Math.round(friendlyFace * 1.5),
+                enemyCount,
+                enemyRewardFace: enemyFace,
+                enemyCost15x: Math.round(enemyFace * 1.5),
+                anonOrUnattributedCount,
+                anonOrUnattributedRewardFace,
+                anonOrUnattributedCost15x: Math.round(anonOrUnattributedRewardFace * 1.5),
+                psReceivedCount: ps.psReceivedCount || 0,
+                psReceivedValue: ps.psReceivedValue || 0,
+                placers: placersList
+            });
+        }
+
+        bountiesOnMembers.sort((a, b) => (b.totalCost15x - a.totalCost15x) || (b.totalCount - a.totalCount));
+
+        const targetsWithBountiesCount = bountiesOnMembers.length;
+        const totalBountiesOnMembersCount = bountiesOnMembers.reduce((s, t) => s + t.totalCount, 0);
+        const totalBountiesOnMembersFace = bountiesOnMembers.reduce((s, t) => s + t.totalRewardFace, 0);
+        const totalBountiesOnMembersCost15x = bountiesOnMembers.reduce((s, t) => s + t.totalCost15x, 0);
+        const totalFriendlyBountiesOnMembersCost15x = bountiesOnMembers.reduce((s, t) => s + t.friendlyCost15x, 0);
+        const totalEnemyBountiesOnMembersCost15x = bountiesOnMembers.reduce((s, t) => s + t.enemyCost15x, 0);
+
         const responseData = {
             success: true,
             war: {
@@ -11754,9 +12004,16 @@ app.get('/api/war-bounty-reimbursements', async (req, res) => {
                 totalReimbursementAmount,
                 totalRewardFaceAmount,
                 totalFriendlyCostWithFee,
-                totalFriendlyRewardFace
+                totalFriendlyRewardFace,
+                targetsWithBountiesCount,
+                totalBountiesOnMembersCount,
+                totalBountiesOnMembersFace,
+                totalBountiesOnMembersCost15x,
+                totalFriendlyBountiesOnMembersCost15x,
+                totalEnemyBountiesOnMembersCost15x
             },
-            reimbursements
+            reimbursements,
+            bountiesOnMembers
         };
 
         if (!isOngoing && reportId) {

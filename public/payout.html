@@ -1737,12 +1737,64 @@
                                 </div>
                             </div>
 
+                            <!-- Toggle 2: Subtract Bounty Cost From Target Members' Payouts -->
+                            <div style="padding:12px 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; border-top:1px solid var(--border-subtle); border-bottom:1px solid var(--border-subtle); background:rgba(244, 63, 94, 0.03);">
+                                <div style="min-width:0; flex:1 1 260px;">
+                                    <div style="font-size:0.84em; font-weight:800; text-transform:uppercase; letter-spacing:0.7px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
+                                        <span>🛡️ Subtract Bounty Cost From Target Members' Payouts</span>
+                                    </div>
+                                    <div style="font-size:0.75em; color:var(--text-muted); margin-top:2px;">
+                                        Subtracts bounties placed ON each member from their Final Payout (Reward + 50% placing fee = 1.5×, excluding any anonymous fee).
+                                    </div>
+                                </div>
+                                <div style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
+                                    <span style="font-size:0.72em; font-weight:800; text-transform:uppercase; letter-spacing:0.8px; color:var(--text-muted);" id="target-bounty-toggle-label">OFF</span>
+                                    <label class="switch-toggle" title="Toggle subtracting bounty cost (1.5×, no anonymous fee) from target members' payouts">
+                                        <input type="checkbox" id="chk-deduct-target-bounties" onchange="toggleTargetBountyDeduction(this.checked)">
+                                        <span class="switch-slider"></span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- Active Target Bounty Deduction Panel (Shown when Toggle 2 is ON) -->
+                            <div id="target-bounty-deduct-panel" style="display:none; padding:12px 16px; border-bottom:1px solid var(--border-subtle); background:rgba(244,63,94,0.04);">
+                                <div class="toggle-row" style="padding:4px 0 8px 0; border-bottom:1px solid var(--border-subtle);">
+                                    <label><input type="checkbox" id="chk-target-bounty-protective-only" onchange="renderBountiesOnMembers(); recalc();"> Exclude known enemy-placed bounties (only charge friendly &amp; unattributed)</label>
+                                </div>
+                                <div style="display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:8px; padding-top:10px;">
+                                    <div style="text-align:center;">
+                                        <div style="font-size:0.66em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">Targets Bountied</div>
+                                        <div style="font-size:1.05em; font-weight:900; color:var(--accent-crimson); font-family:var(--font-mono);" id="target-bounty-count">0</div>
+                                    </div>
+                                    <div style="text-align:center;">
+                                        <div style="font-size:0.66em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">Reward Face (1.0×)</div>
+                                        <div style="font-size:1.05em; font-weight:900; color:var(--text-primary); font-family:var(--font-mono);" id="target-bounty-face">$0</div>
+                                    </div>
+                                    <div style="text-align:center;">
+                                        <div style="font-size:0.66em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">Total 1.5× Cost (No Anon)</div>
+                                        <div style="font-size:1.05em; font-weight:900; color:var(--accent-crimson); font-family:var(--font-mono);" id="target-bounty-cost15x">$0</div>
+                                    </div>
+                                    <div style="text-align:center;">
+                                        <div style="font-size:0.66em; color:var(--text-muted); text-transform:uppercase; font-weight:800;">Pool Offset Applied</div>
+                                        <div style="font-size:1.05em; font-weight:900; color:var(--accent-emerald); font-family:var(--font-mono);" id="target-bounty-offset">$0</div>
+                                    </div>
+                                </div>
+                            </div>
+
                             <!-- Collapsible Itemized Placers & Targets Drawer -->
-                            <details style="padding:10px 16px;">
+                            <details style="padding:10px 16px;" id="bounty-itemized-details">
                                 <summary style="cursor:pointer; font-size:0.78em; font-weight:800; color:var(--accent-cobalt); user-select:none;">
-                                    ▸ View Itemized War Bounties by Placer &amp; Protected Targets
+                                    ▸ View Itemized War Bounties (Placed By &amp; Placed On Members)
                                 </summary>
-                                <div class="table-wrap" style="max-height:260px; overflow-y:auto; margin-top:10px;">
+                                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; border-bottom:1px solid var(--border-subtle); padding-bottom:8px;">
+                                    <button type="button" class="btn btn-primary btn-sm" id="btn-bounty-tab-placers" onclick="switchBountyTab('placers')" style="font-size:0.74em; padding:4px 10px;">
+                                        🎯 Placed By Member
+                                    </button>
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btn-bounty-tab-targets" onclick="switchBountyTab('targets')" style="font-size:0.74em; padding:4px 10px;">
+                                        🛡️ Placed On Member (1.5× Cost)
+                                    </button>
+                                </div>
+                                <div id="bounty-placers-wrap" class="table-wrap" style="max-height:260px; overflow-y:auto; margin-top:8px;">
                                     <table style="min-width:560px;">
                                         <thead>
                                             <tr>
@@ -1755,6 +1807,22 @@
                                         </thead>
                                         <tbody id="bounty-table-body">
                                             <tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">No bounties recorded for this war.</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div id="bounty-targets-wrap" class="table-wrap" style="display:none; max-height:260px; overflow-y:auto; margin-top:8px;">
+                                    <table style="min-width:580px;">
+                                        <thead>
+                                            <tr>
+                                                <th>Member (Target)</th>
+                                                <th style="text-align:center;">Bounties</th>
+                                                <th>Placed By / Scope</th>
+                                                <th style="text-align:right;">Face (1.0×)</th>
+                                                <th style="text-align:right;">Total Cost (1.5× No Anon)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="bounty-targets-table-body">
+                                            <tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">No bounties recorded on roster members.</td></tr>
                                         </tbody>
                                     </table>
                                 </div>
@@ -1880,9 +1948,9 @@
                                     <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('score')" data-sort="score">SCORE</th>
                                     <th class="sortable-th" onclick="sortLedgerBy('astH')" data-sort="astH">ASSISTS / OTHER</th>
                                     <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('timesHit')" data-sort="timesHit" title="Times our member was hit during war (war hits taken / outside hits taken + defends won)">TIMES HIT</th>
-                                    <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('bountiesCount')" data-sort="bountiesCount" title="War bounties placed by member (and cash spent incl. 50% Torn fee)">BOUNTIES</th>
+                                    <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('bountiesCount')" data-sort="bountiesCount" title="War bounties placed by member (and bounties placed on member at 1.5x non-anonymous cost)">BOUNTIES</th>
                                     <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('adjH')" data-sort="adjH">ADJ. HITS</th>
-                                    <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('reimbursement')" data-sort="reimbursement">BOUNTY REIMB.</th>
+                                    <th class="sortable-th" style="text-align:right;" onclick="sortLedgerBy('netBountyAdj')" data-sort="netBountyAdj" title="Net bounty adjustment (+reimbursement to placer / -1.5x bounty cost from target)">BOUNTY ADJ.</th>
                                     <th style="text-align:right;">MANUAL ADJ.</th>
                                     <th class="sortable-th sort-active" style="text-align:right;" onclick="sortLedgerBy('finalPayout')" data-sort="finalPayout">FINAL PAYOUT ▼</th>
                                     <th style="text-align:right;">ACTION</th>
@@ -2011,12 +2079,15 @@
         let ledgerSortCol = 'finalPayout';
         let ledgerSortDir = 'desc';
 
-        // Bounty Reimbursement State (Always pre-loaded during war load)
+        // Bounty Reimbursement & Target Deduction State (Always pre-loaded during war load)
         let isBountyReimburseOn = false;
+        let isDeductTargetBountiesOn = false;
+        let activeBountyDrawerTab = 'placers';
         let bountyReimbursementData = null;
         let applyReimbursementToLedger = true;
         let lastAutoBountyDeduction = 0;
         const placerDetailsMap = new Map(); // placerId -> rich placerObj
+        const targetBountyDetailsMap = new Map(); // targetId -> rich targetObj
 
         // Loading Poller State
         let loadProgressTimer = null;
@@ -2273,6 +2344,7 @@
             currentWarTotals = null;
             bountyReimbursementData = null;
             placerDetailsMap.clear();
+            targetBountyDetailsMap.clear();
             window.verifiedPaidMap = {};
             totalCacheVal = 0;
             lastAutoBountyDeduction = 0;
@@ -2388,12 +2460,17 @@
                     console.warn('[Payout] Bounty audit skipped:', bErr.message);
                 }
 
-                bountyReimbursementData = bountyData || { success: true, stats: {}, reimbursements: [] };
+                bountyReimbursementData = bountyData || { success: true, stats: {}, reimbursements: [], bountiesOnMembers: [] };
                 placerDetailsMap.clear();
                 for (const p of (bountyReimbursementData.reimbursements || [])) {
                     placerDetailsMap.set(Number(p.placerId), p);
                 }
+                targetBountyDetailsMap.clear();
+                for (const t of (bountyReimbursementData.bountiesOnMembers || [])) {
+                    targetBountyDetailsMap.set(Number(t.targetId), t);
+                }
                 renderBountyReimbursements(bountyReimbursementData);
+                renderBountiesOnMembers(bountyReimbursementData);
 
                 // Step 4: Vault reconciliation & Workspace Assembly
                 latestPct = Math.max(latestPct, 96);
@@ -2629,6 +2706,125 @@
             recalc();
         }
 
+        function getTargetActiveBountyCost15x(targetData) {
+            if (!targetData) return 0;
+            const excludeEnemy = Boolean(document.getElementById('chk-target-bounty-protective-only')?.checked);
+            if (!excludeEnemy) {
+                return Number(targetData.totalCost15x || Math.round(Number(targetData.totalRewardFace || 0) * 1.5));
+            }
+            const friendlyFace = Number(targetData.friendlyRewardFace || 0);
+            const anonFace = Number(targetData.anonOrUnattributedRewardFace || 0);
+            return Math.round((friendlyFace + anonFace) * 1.5);
+        }
+
+        function getTargetActiveBountyFace(targetData) {
+            if (!targetData) return 0;
+            const excludeEnemy = Boolean(document.getElementById('chk-target-bounty-protective-only')?.checked);
+            if (!excludeEnemy) {
+                return Number(targetData.totalRewardFace || 0);
+            }
+            return Number(targetData.friendlyRewardFace || 0) + Number(targetData.anonOrUnattributedRewardFace || 0);
+        }
+
+        function getTargetActiveBountyCount(targetData) {
+            if (!targetData) return 0;
+            const excludeEnemy = Boolean(document.getElementById('chk-target-bounty-protective-only')?.checked);
+            if (!excludeEnemy) {
+                return Number(targetData.totalCount || 0);
+            }
+            return Number(targetData.friendlyCount || 0) + Number(targetData.anonOrUnattributedCount || 0);
+        }
+
+        function toggleTargetBountyDeduction(enable) {
+            isDeductTargetBountiesOn = Boolean(enable);
+            const panel = document.getElementById('target-bounty-deduct-panel');
+            const label = document.getElementById('target-bounty-toggle-label');
+            if (panel) panel.style.display = isDeductTargetBountiesOn ? 'block' : 'none';
+            if (label) {
+                label.innerText = isDeductTargetBountiesOn ? 'DEDUCTING' : 'OFF';
+                label.style.color = isDeductTargetBountiesOn ? 'var(--accent-crimson)' : 'var(--text-muted)';
+            }
+            if (isDeductTargetBountiesOn && activeBountyDrawerTab !== 'targets') {
+                switchBountyTab('targets');
+            }
+            renderBountiesOnMembers();
+            recalc();
+        }
+
+        function switchBountyTab(tab) {
+            activeBountyDrawerTab = tab === 'targets' ? 'targets' : 'placers';
+            const placersWrap = document.getElementById('bounty-placers-wrap');
+            const targetsWrap = document.getElementById('bounty-targets-wrap');
+            const btnP = document.getElementById('btn-bounty-tab-placers');
+            const btnT = document.getElementById('btn-bounty-tab-targets');
+            if (placersWrap) placersWrap.style.display = activeBountyDrawerTab === 'placers' ? 'block' : 'none';
+            if (targetsWrap) targetsWrap.style.display = activeBountyDrawerTab === 'targets' ? 'block' : 'none';
+            if (btnP) {
+                btnP.className = activeBountyDrawerTab === 'placers' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+            }
+            if (btnT) {
+                btnT.className = activeBountyDrawerTab === 'targets' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+            }
+        }
+
+        function renderBountiesOnMembers(dataOverride = null) {
+            const data = dataOverride || bountyReimbursementData || { bountiesOnMembers: [] };
+            const list = data?.bountiesOnMembers || [];
+
+            let activeTargetsCount = 0;
+            let activeTotalFace = 0;
+            let activeTotalCost15x = 0;
+            for (const t of list) {
+                const c = getTargetActiveBountyCost15x(t);
+                const cnt = getTargetActiveBountyCount(t);
+                if (cnt > 0 || c > 0) {
+                    activeTargetsCount++;
+                    activeTotalFace += getTargetActiveBountyFace(t);
+                    activeTotalCost15x += c;
+                }
+            }
+
+            const cntEl = document.getElementById('target-bounty-count');
+            if (cntEl) cntEl.innerText = activeTargetsCount;
+            const faceEl = document.getElementById('target-bounty-face');
+            if (faceEl) faceEl.innerText = fmtShort(activeTotalFace);
+            const costEl = document.getElementById('target-bounty-cost15x');
+            if (costEl) costEl.innerText = fmtShort(activeTotalCost15x);
+
+            const tbody = document.getElementById('bounty-targets-table-body');
+            if (!tbody) return;
+
+            if (list.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:18px; color:var(--text-muted);">No bounties placed on roster members during this war.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = list.map(t => {
+                const effCount = getTargetActiveBountyCount(t);
+                const effFace = getTargetActiveBountyFace(t);
+                const effCost15x = getTargetActiveBountyCost15x(t);
+                const excludeEnemy = Boolean(document.getElementById('chk-target-bounty-protective-only')?.checked);
+
+                const placerChips = (t.placers || []).map(p => {
+                    const excluded = excludeEnemy && p.scope === 'enemy';
+                    const icon = p.scope === 'friendly' ? '🛡️' : (p.scope === 'enemy' ? '⚔️' : '🕵️');
+                    const scopeLbl = p.scope === 'friendly' ? 'Friendly' : (p.scope === 'enemy' ? 'Enemy' : 'Anon/Stats');
+                    return `<span class="teammate-chip" style="${excluded ? 'opacity:0.45; text-decoration:line-through;' : ''}" title="${scopeLbl}: ${p.count}x · Face ${fmt(p.rewardFace)} · 1.5× Cost ${fmt(p.cost15x)}">${icon} ${escHtml(p.placerName)} ×${p.count} (${fmtShort(p.cost15x)})</span>`;
+                }).join(' ');
+
+                return `<tr>
+                    <td style="font-weight:700; color:var(--text-primary);">
+                        <a href="https://www.torn.com/profiles.php?XID=${t.targetId}" target="_blank" style="color:inherit; text-decoration:none;">${escHtml(t.targetName)}</a>
+                        <span style="color:var(--text-muted); font-size:0.8em; margin-left:4px;">[${t.targetId}]</span>
+                    </td>
+                    <td style="text-align:center; font-family:var(--font-mono); font-weight:800; color:var(--accent-crimson);">${effCount}</td>
+                    <td style="font-size:0.84em; white-space:normal;">${placerChips || '<span style="color:var(--text-muted);">Unattributed</span>'}</td>
+                    <td style="text-align:right; font-family:var(--font-mono); color:var(--text-secondary);">${fmt(effFace)}</td>
+                    <td style="text-align:right; font-family:var(--font-mono); font-weight:900; color:var(--accent-crimson);">-${fmt(effCost15x)}</td>
+                </tr>`;
+            }).join('');
+        }
+
         function renderBountyReimbursements(data) {
             const stats = data?.stats || {};
             const totalSpentEl = document.getElementById('bounty-stat-total');
@@ -2705,7 +2901,7 @@
 
         // ─── Live Recalculate Payouts & Render 12-Col Ledger ──────────────
         function recalc() {
-            // Compute active bounty reimbursement per placer BEFORE financial pool deduction sync
+            // Compute active bounty reimbursement per placer and target deduction amounts BEFORE pool sync
             const activeReimbByPlacer = new Map();
             let totalActiveReimbursements = 0;
             if (isBountyReimburseOn) {
@@ -2718,12 +2914,30 @@
                 }
             }
 
+            const activeDeductByTarget = new Map();
+            let totalRequestedTargetDeductions = 0;
+            if (isDeductTargetBountiesOn) {
+                for (const [tId, tData] of targetBountyDetailsMap.entries()) {
+                    const cost15x = getTargetActiveBountyCost15x(tData);
+                    if (cost15x > 0) {
+                        activeDeductByTarget.set(tId, cost15x);
+                        totalRequestedTargetDeductions += cost15x;
+                    }
+                }
+            }
+
             const deductPoolChecked = document.getElementById('chk-deduct-bounty-pool')?.checked !== false;
             const btyInput = document.getElementById('c-bounty');
+            const initialPoolOffset = (isBountyReimburseOn && deductPoolChecked && isDeductTargetBountiesOn)
+                ? Math.min(totalActiveReimbursements, totalRequestedTargetDeductions)
+                : 0;
             if (btyInput && isBountyReimburseOn && deductPoolChecked) {
-                btyInput.value = totalActiveReimbursements > 0 ? totalActiveReimbursements.toLocaleString('en-US') : '0';
-                lastAutoBountyDeduction = totalActiveReimbursements;
+                const netBountyPoolCost = Math.max(0, totalActiveReimbursements - initialPoolOffset);
+                btyInput.value = netBountyPoolCost > 0 ? netBountyPoolCost.toLocaleString('en-US') : '0';
+                lastAutoBountyDeduction = netBountyPoolCost;
             }
+            const offsetEl = document.getElementById('target-bounty-offset');
+            if (offsetEl) offsetEl.innerText = fmtShort(initialPoolOffset);
 
             const currentCacheVal = parseMoney(document.getElementById('inp-cache')?.value);
             const C_med   = parseMoney(document.getElementById('c-med')?.value);
@@ -2879,10 +3093,17 @@
                 const defendsWon = Number(cObj.defendsWon || 0);
                 const respectLeaked = Number(cObj.respectLeaked || 0);
 
-                // Bounty placed data is ALWAYS shown regardless of Paid-For toggle
+                // Bounty placed + received data are ALWAYS shown regardless of toggles
                 const bData = placerDetailsMap.get(numId);
                 const bountiesCount = Number(bData?.bountiesCount || 0);
                 const bountyCashSpent = Number(bData?.totalSpent || 0);
+
+                const tbData = targetBountyDetailsMap.get(numId);
+                const bountiesReceivedCount = Number(tbData?.totalCount || 0);
+                const bountiesReceivedFace = Number(tbData?.totalRewardFace || 0);
+                const bountiesReceivedCost15x = Number(tbData?.totalCost15x || 0);
+                const bountiesReceivedFriendlyCost15x = Number(tbData?.friendlyCost15x || 0);
+                const bountiesReceivedEnemyCost15x = Number(tbData?.enemyCost15x || 0);
 
                 let qualifies = true;
                 let effectiveScore = memberTotalScore;
@@ -2923,22 +3144,35 @@
                     respectLeaked,
                     bountiesCount,
                     bountyCashSpent,
+                    bountiesReceivedCount,
+                    bountiesReceivedFace,
+                    bountiesReceivedCost15x,
+                    bountiesReceivedFriendlyCost15x,
+                    bountiesReceivedEnemyCost15x,
                     qualifies,
                     threshCount
                 });
             });
 
-            // Include any bounty placer who was inactive in hits so they are always visible / reimbursable
-            for (const [pId, pData] of placerDetailsMap.entries()) {
-                if (!seenIds.has(pId)) {
+            // Include any bounty placer or bountied target who made 0 hits so they are always visible
+            const extraMemberIds = new Set([...placerDetailsMap.keys(), ...targetBountyDetailsMap.keys()]);
+            for (const eId of extraMemberIds) {
+                if (!seenIds.has(eId)) {
+                    const pData = placerDetailsMap.get(eId);
+                    const tbData = targetBountyDetailsMap.get(eId);
                     rows.push({
-                        id: pId,
-                        name: pData.placerName,
+                        id: eId,
+                        name: pData?.placerName || tbData?.targetName || `Member #${eId}`,
                         warH: 0, avgFF: '—', score: 0, effectiveScore: 0,
                         astH: 0, retH: 0, osH: 0, outH: 0, trmH: 0, fltH: 0, adjH: 0,
                         timesHit: 0, warHitsTaken: 0, outsideHitsTaken: 0, defendsWon: 0, respectLeaked: 0,
-                        bountiesCount: Number(pData.bountiesCount || 0),
-                        bountyCashSpent: Number(pData.totalSpent || 0),
+                        bountiesCount: Number(pData?.bountiesCount || 0),
+                        bountyCashSpent: Number(pData?.totalSpent || 0),
+                        bountiesReceivedCount: Number(tbData?.totalCount || 0),
+                        bountiesReceivedFace: Number(tbData?.totalRewardFace || 0),
+                        bountiesReceivedCost15x: Number(tbData?.totalCost15x || 0),
+                        bountiesReceivedFriendlyCost15x: Number(tbData?.friendlyCost15x || 0),
+                        bountiesReceivedEnemyCost15x: Number(tbData?.enemyCost15x || 0),
                         qualifies: !(thres && tMin > 0),
                         threshCount: 0
                     });
@@ -2947,15 +3181,91 @@
 
             // Calculate pay per hit / dividend against QUALIFYING totals (fixes pool dilution bug!)
             const qualifyingMembersCount = rows.filter(r => r.qualifies).length;
-            let actPph = 0;
-            if (isCut) {
-                if (currentDistributionModel === 'equal') {
-                    actPph = qualifyingMembersCount > 0 ? hittersPool / qualifyingMembersCount : 0;
-                } else {
-                    actPph = totalAdjHits > 0 ? hittersPool / totalAdjHits : 0;
+            const hybridHitsWeight = hybridSliderPct / 100;
+            const hybridScoreWeight = (100 - hybridSliderPct) / 100;
+
+            const applyRowPay = (poolVal) => {
+                const passActPph = isCut
+                    ? (currentDistributionModel === 'equal'
+                        ? (qualifyingMembersCount > 0 ? poolVal / qualifyingMembersCount : 0)
+                        : (totalAdjHits > 0 ? poolVal / totalAdjHits : 0))
+                    : hardPph;
+
+                let actualTargetRecoveredSum = 0;
+                rows.forEach(r => {
+                    let baseHitterPay = 0;
+                    if (r.qualifies) {
+                        if (isCut) {
+                            if (currentDistributionModel === 'ratio') {
+                                baseHitterPay = totalAdjHits > 0 ? (r.adjH / totalAdjHits) * poolVal : 0;
+                            } else if (currentDistributionModel === 'score') {
+                                baseHitterPay = qualifyingWarScoreEarned > 0 ? (r.effectiveScore / qualifyingWarScoreEarned) * poolVal : 0;
+                            } else if (currentDistributionModel === 'hybrid') {
+                                const hitsShare = totalAdjHits > 0 ? (r.adjH / totalAdjHits) : 0;
+                                const scoreShare = qualifyingWarScoreEarned > 0 ? (r.effectiveScore / qualifyingWarScoreEarned) : 0;
+                                baseHitterPay = ((hitsShare * hybridHitsWeight) + (scoreShare * hybridScoreWeight)) * poolVal;
+                            } else if (currentDistributionModel === 'equal') {
+                                baseHitterPay = qualifyingMembersCount > 0 ? (poolVal / qualifyingMembersCount) : 0;
+                            }
+                        } else {
+                            if (currentDistributionModel === 'equal') {
+                                baseHitterPay = (qualifyingMembersCount > 0 && totalAdjHits > 0) ? hardPph * (totalAdjHits / qualifyingMembersCount) : 0;
+                            } else if (currentDistributionModel === 'score') {
+                                const avgHitsPerScore = qualifyingWarScoreEarned > 0 ? (totalAdjHits / qualifyingWarScoreEarned) : 1;
+                                baseHitterPay = r.effectiveScore * avgHitsPerScore * hardPph;
+                            } else if (currentDistributionModel === 'hybrid') {
+                                const avgHitsPerScore = qualifyingWarScoreEarned > 0 ? (totalAdjHits / qualifyingWarScoreEarned) : 1;
+                                const blendedHits = (r.adjH * hybridHitsWeight) + (r.effectiveScore * avgHitsPerScore * hybridScoreWeight);
+                                baseHitterPay = blendedHits * hardPph;
+                            } else {
+                                baseHitterPay = r.adjH * hardPph;
+                            }
+                        }
+                    }
+
+                    const reimbursement = (isBountyReimburseOn && applyReimbursementToLedger && activeReimbByPlacer.has(r.id))
+                        ? activeReimbByPlacer.get(r.id)
+                        : 0;
+                    const targetBountyDeduct = (isDeductTargetBountiesOn && activeDeductByTarget.has(r.id))
+                        ? activeDeductByTarget.get(r.id)
+                        : 0;
+                    const manualAdj = getManualAdj(r.id);
+                    const preDeductPay = Math.max(0, Math.round(baseHitterPay + reimbursement + manualAdj));
+                    const actualTargetDeducted = Math.min(preDeductPay, targetBountyDeduct);
+                    const finalPayout = Math.max(0, preDeductPay - targetBountyDeduct);
+
+                    r.baseHitterPay = baseHitterPay;
+                    r.reimbursement = reimbursement;
+                    r.targetBountyDeduct = targetBountyDeduct;
+                    r.actualTargetDeducted = actualTargetDeducted;
+                    r.netBountyAdj = reimbursement - actualTargetDeducted;
+                    r.manualAdj = manualAdj;
+                    r.finalPayout = finalPayout;
+                    actualTargetRecoveredSum += actualTargetDeducted;
+                });
+                return { passActPph, actualTargetRecoveredSum };
+            };
+
+            let { passActPph: actPph, actualTargetRecoveredSum } = applyRowPay(hittersPool);
+
+            // Second-pass pool reconciliation when both Placer Reimbursement + Target Deduction are enabled
+            if (isBountyReimburseOn && deductPoolChecked && isDeductTargetBountiesOn && btyInput) {
+                const actualOffset = Math.min(totalActiveReimbursements, actualTargetRecoveredSum);
+                const refinedBountyPool = Math.max(0, totalActiveReimbursements - actualOffset);
+                if (Math.abs(refinedBountyPool - C_bty) > 1) {
+                    btyInput.value = refinedBountyPool > 0 ? refinedBountyPool.toLocaleString('en-US') : '0';
+                    lastAutoBountyDeduction = refinedBountyPool;
+                    const refinedDeductions = C_med + C_spy + refinedBountyPool + C_trm + C_oth;
+                    const refinedNetBeforeCut = Math.max(0, currentCacheVal - refinedDeductions + C_bon);
+                    const refinedCutDollar = isCut ? Math.round(refinedNetBeforeCut * (cutPct / 100)) : 0;
+                    if (cutDollarEl) cutDollarEl.innerText = `(${fmt(refinedCutDollar)})`;
+                    const refinedFullMemberPool = isCut ? Math.max(0, refinedNetBeforeCut - refinedCutDollar) : refinedNetBeforeCut;
+                    const refinedHittersPool = Math.max(0, refinedFullMemberPool - totalSupport);
+                    if (kpiDeductions) kpiDeductions.innerText = refinedDeductions > 0 ? fmtShort(refinedDeductions) : '$0';
+                    if (kpiPool) kpiPool.innerText = refinedFullMemberPool > 0 ? fmtShort(refinedFullMemberPool) : '$0';
+                    ({ passActPph: actPph, actualTargetRecoveredSum } = applyRowPay(refinedHittersPool));
                 }
-            } else {
-                actPph = hardPph;
+                if (offsetEl) offsetEl.innerText = fmtShort(Math.min(totalActiveReimbursements, actualTargetRecoveredSum));
             }
 
             const kpiHits = document.getElementById('kpi-hits');
@@ -2964,52 +3274,6 @@
             if (kpiPph) kpiPph.innerText = fmtShort(actPph);
             const outCalcPph = document.getElementById('out-calc-pph');
             if (outCalcPph) outCalcPph.innerText = fmt(actPph);
-
-            const hybridHitsWeight = hybridSliderPct / 100;
-            const hybridScoreWeight = (100 - hybridSliderPct) / 100;
-
-            rows.forEach(r => {
-                let baseHitterPay = 0;
-                if (r.qualifies) {
-                    if (isCut) {
-                        if (currentDistributionModel === 'ratio') {
-                            baseHitterPay = totalAdjHits > 0 ? (r.adjH / totalAdjHits) * hittersPool : 0;
-                        } else if (currentDistributionModel === 'score') {
-                            baseHitterPay = qualifyingWarScoreEarned > 0 ? (r.effectiveScore / qualifyingWarScoreEarned) * hittersPool : 0;
-                        } else if (currentDistributionModel === 'hybrid') {
-                            const hitsShare = totalAdjHits > 0 ? (r.adjH / totalAdjHits) : 0;
-                            const scoreShare = qualifyingWarScoreEarned > 0 ? (r.effectiveScore / qualifyingWarScoreEarned) : 0;
-                            baseHitterPay = ((hitsShare * hybridHitsWeight) + (scoreShare * hybridScoreWeight)) * hittersPool;
-                        } else if (currentDistributionModel === 'equal') {
-                            baseHitterPay = qualifyingMembersCount > 0 ? (hittersPool / qualifyingMembersCount) : 0;
-                        }
-                    } else {
-                        if (currentDistributionModel === 'equal') {
-                            baseHitterPay = (qualifyingMembersCount > 0 && totalAdjHits > 0) ? hardPph * (totalAdjHits / qualifyingMembersCount) : 0;
-                        } else if (currentDistributionModel === 'score') {
-                            const avgHitsPerScore = qualifyingWarScoreEarned > 0 ? (totalAdjHits / qualifyingWarScoreEarned) : 1;
-                            baseHitterPay = r.effectiveScore * avgHitsPerScore * hardPph;
-                        } else if (currentDistributionModel === 'hybrid') {
-                            const avgHitsPerScore = qualifyingWarScoreEarned > 0 ? (totalAdjHits / qualifyingWarScoreEarned) : 1;
-                            const blendedHits = (r.adjH * hybridHitsWeight) + (r.effectiveScore * avgHitsPerScore * hybridScoreWeight);
-                            baseHitterPay = blendedHits * hardPph;
-                        } else {
-                            baseHitterPay = r.adjH * hardPph;
-                        }
-                    }
-                }
-
-                const reimbursement = (isBountyReimburseOn && applyReimbursementToLedger && activeReimbByPlacer.has(r.id))
-                    ? activeReimbByPlacer.get(r.id)
-                    : 0;
-                const manualAdj = getManualAdj(r.id);
-                const finalPayout = Math.max(0, Math.round(baseHitterPay + reimbursement + manualAdj));
-
-                r.baseHitterPay = baseHitterPay;
-                r.reimbursement = reimbursement;
-                r.manualAdj = manualAdj;
-                r.finalPayout = finalPayout;
-            });
 
             const searchVal = (document.getElementById('ledger-search')?.value || '').toLowerCase().trim();
             const filteredRows = searchVal
@@ -3064,13 +3328,31 @@
 
                 const takenTitle = `${m.timesHit} total hits taken (${m.warHitsTaken} ranked war, ${m.outsideHitsTaken} outside/bounty) • ${m.defendsWon} defends won • ${m.respectLeaked.toFixed(2)} respect leaked`;
                 const defendChip = m.defendsWon > 0 ? `<span class="defend-badge-sm" title="Defends Won">🛡️${m.defendsWon}</span>` : '';
-                const bountyBadge = m.bountiesCount > 0
+                const placedPart = m.bountiesCount > 0
                     ? `<span class="bounty-badge-chip" title="${m.bountiesCount} war bounties placed (${fmt(m.bountyCashSpent)} actual spend)">${m.bountiesCount} · ${fmtShort(m.bountyCashSpent)}</span>`
+                    : '';
+                const receivedPart = m.bountiesReceivedCount > 0
+                    ? `<div style="font-size:0.72em; color:var(--accent-crimson); font-family:var(--font-mono); margin-top:2px;" title="${m.bountiesReceivedCount} bounties placed ON ${escHtml(m.name)} (${fmt(m.bountiesReceivedFace)} face · ${fmt(m.bountiesReceivedCost15x)} at 1.5× non-anonymous cost | Friendly 1.5×: ${fmt(m.bountiesReceivedFriendlyCost15x)}, Enemy 1.5×: ${fmt(m.bountiesReceivedEnemyCost15x)})">On me: ${m.bountiesReceivedCount} · ${fmtShort(m.bountiesReceivedCost15x)}</div>`
+                    : '';
+                const bountyBadge = (placedPart || receivedPart)
+                    ? `${placedPart || '<span class="badge-zero" style="font-family:var(--font-mono);">0 placed</span>'}${receivedPart}`
                     : `<span class="badge-zero" style="font-family:var(--font-mono);">0</span>`;
 
-                const bountyReimbDisplay = m.reimbursement > 0
-                    ? `<span style="color:var(--accent-emerald); font-weight:800; font-family:var(--font-mono);">+${fmt(m.reimbursement)}</span>`
-                    : `<span style="color:var(--text-muted);">—</span>`;
+                let bountyReimbDisplay = `<span style="color:var(--text-muted);">—</span>`;
+                if (m.reimbursement > 0 && m.targetBountyDeduct > 0) {
+                    const netColor = m.netBountyAdj >= 0 ? 'var(--accent-emerald)' : 'var(--accent-crimson)';
+                    const sign = m.netBountyAdj >= 0 ? '+' : '-';
+                    bountyReimbDisplay = `<span style="color:${netColor}; font-weight:800; font-family:var(--font-mono);" title="Reimbursed +${fmt(m.reimbursement)} | Deducted -${fmt(m.actualTargetDeducted)} (requested -${fmt(m.targetBountyDeduct)})">${sign}${fmt(Math.abs(m.netBountyAdj))}</span>`
+                        + `<div style="font-size:0.68em; color:var(--text-muted); font-family:var(--font-mono);">+${fmtShort(m.reimbursement)} / -${fmtShort(m.actualTargetDeducted)}</div>`;
+                } else if (m.reimbursement > 0) {
+                    bountyReimbDisplay = `<span style="color:var(--accent-emerald); font-weight:800; font-family:var(--font-mono);">+${fmt(m.reimbursement)}</span>`;
+                } else if (m.targetBountyDeduct > 0) {
+                    const capNote = m.actualTargetDeducted < m.targetBountyDeduct ? ` title="1.5× bounty cost ${fmt(m.targetBountyDeduct)} capped at payout ${fmt(m.actualTargetDeducted)}"` : ` title="Subtracted 1.5× non-anonymous bounty cost placed on member"`;
+                    bountyReimbDisplay = `<span style="color:var(--accent-crimson); font-weight:800; font-family:var(--font-mono);"${capNote}>-${fmt(m.actualTargetDeducted)}</span>`;
+                    if (m.actualTargetDeducted < m.targetBountyDeduct) {
+                        bountyReimbDisplay += `<div style="font-size:0.68em; color:var(--text-muted); font-family:var(--font-mono);">of -${fmtShort(m.targetBountyDeduct)}</div>`;
+                    }
+                }
 
                 html += `<tr id="row-${m.id}" class="${rankClass} ${m.isPaid ? 'row-paid' : ''}">
                     <td style="text-align:center;">
@@ -3183,8 +3465,8 @@
             text += `💰 **Gross Revenue:** ${fmt(cacheSales)} | **Deductions:** ${fmt(deductions)}\n`;
             text += `🛡️ **Member Pool:** ${fmt(memberPool)} | **Adj. Hits:** ${totalHits} | **Effective PPH:** ${effectivePPH}\n\n`;
             text += `\`\`\`text\n`;
-            text += `#   Member              Hits  Ast  Taken  Bnt    Score  Payout\n`;
-            text += `-------------------------------------------------------------------\n`;
+            text += `#   Member              Hits  Ast  Taken  Bnt    BntOn  Score      Payout\n`;
+            text += `--------------------------------------------------------------------------\n`;
 
             const rows = window.lastRenderedLedgerRows || [];
             rows.forEach((r, idx) => {
@@ -3194,9 +3476,10 @@
                 const ast = String(r.astH).padStart(4);
                 const taken = String(r.timesHit).padStart(6);
                 const bnt = String(r.bountiesCount).padStart(4);
+                const bntOn = String(r.bountiesReceivedCount || 0).padStart(6);
                 const score = String(Math.round(r.score)).padStart(8);
                 const pay = fmt(r.finalPayout).padStart(12);
-                text += `${rank} ${name} ${hits} ${ast} ${taken} ${bnt} ${score} ${pay}\n`;
+                text += `${rank} ${name} ${hits} ${ast} ${taken} ${bnt} ${bntOn} ${score} ${pay}\n`;
             });
             text += `\`\`\`\n`;
 
@@ -3212,9 +3495,9 @@
                 return;
             }
 
-            let csv = 'Rank,Player ID,Player Name,War Hits,Average FF,War Score,Assists,Times Hit,War Hits Taken,Outside Hits Taken,Defends Won,Bounties Placed,Bounty Cash Spent,Retaliations,Overseas,Outside,Termed,Filtered,Adjusted Hits,Bounty Reimbursement,Manual Adjustment,Final Payout,Paid\n';
+            let csv = 'Rank,Player ID,Player Name,War Hits,Average FF,War Score,Assists,Times Hit,War Hits Taken,Outside Hits Taken,Defends Won,Bounties Placed,Bounty Cash Spent,Bounties On Member,Bounty Face On Member,Bounty Cost 1.5x (No Anon),Retaliations,Overseas,Outside,Termed,Filtered,Adjusted Hits,Bounty Reimbursement,Bounty Target Deduction,Net Bounty Adjustment,Manual Adjustment,Final Payout,Paid\n';
             rows.forEach((r, idx) => {
-                csv += `${idx + 1},${r.id},"${r.name.replace(/"/g, '""')}",${r.warH},${r.avgFF},${r.score},${r.astH},${r.timesHit},${r.warHitsTaken},${r.outsideHitsTaken},${r.defendsWon},${r.bountiesCount},${r.bountyCashSpent},${r.retH},${r.osH},${r.outH},${r.trmH},${r.fltH},${r.adjH.toFixed(2)},${r.reimbursement},${r.manualAdj},${r.finalPayout},${r.isPaid ? 'YES' : 'NO'}\n`;
+                csv += `${idx + 1},${r.id},"${r.name.replace(/"/g, '""')}",${r.warH},${r.avgFF},${r.score},${r.astH},${r.timesHit},${r.warHitsTaken},${r.outsideHitsTaken},${r.defendsWon},${r.bountiesCount},${r.bountyCashSpent},${r.bountiesReceivedCount || 0},${r.bountiesReceivedFace || 0},${r.bountiesReceivedCost15x || 0},${r.retH},${r.osH},${r.outH},${r.trmH},${r.fltH},${r.adjH.toFixed(2)},${r.reimbursement},${r.actualTargetDeducted || 0},${r.netBountyAdj || 0},${r.manualAdj},${r.finalPayout},${r.isPaid ? 'YES' : 'NO'}\n`;
             });
 
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -3235,10 +3518,11 @@
 
             let bb = `[b][size=4][color=#10b981]🏆 RANKED WAR PAYOUT LEDGER 🏆[/color][/size][/b]\n`;
             bb += `[b]War Report #[/b] ${warId} vs [b]${enemyName}[/b]\n\n`;
-            bb += `[table]\n[tr][th]#[/th][th]Member[/th][th]Hits[/th][th]Assists[/th][th]Taken[/th][th]Bounties[/th][th]Score[/th][th]Payout[/th][/tr]\n`;
+            bb += `[table]\n[tr][th]#[/th][th]Member[/th][th]Hits[/th][th]Assists[/th][th]Taken[/th][th]Bnt Placed[/th][th]Bnt On Me[/th][th]Bounty Adj[/th][th]Score[/th][th]Payout[/th][/tr]\n`;
 
             rows.forEach((r, idx) => {
-                bb += `[tr][td]${idx + 1}[/td][td][url=https://www.torn.com/profiles.php?XID=${r.id}]${r.name}[/url][/td][td]${r.warH}[/td][td]${r.astH}[/td][td]${r.timesHit}[/td][td]${r.bountiesCount}[/td][td]${r.score}[/td][td][b][color=#10b981]${fmt(r.finalPayout)}[/color][/b][/td][/tr]\n`;
+                const netAdjStr = (r.netBountyAdj || 0) === 0 ? '—' : ((r.netBountyAdj > 0 ? '+' : '-') + fmt(Math.abs(r.netBountyAdj)));
+                bb += `[tr][td]${idx + 1}[/td][td][url=https://www.torn.com/profiles.php?XID=${r.id}]${r.name}[/url][/td][td]${r.warH}[/td][td]${r.astH}[/td][td]${r.timesHit}[/td][td]${r.bountiesCount}[/td][td]${r.bountiesReceivedCount || 0}[/td][td]${netAdjStr}[/td][td]${r.score}[/td][td][b][color=#10b981]${fmt(r.finalPayout)}[/color][/b][/td][/tr]\n`;
             });
             bb += `[/table]\n`;
 
@@ -3248,10 +3532,10 @@
         }
 
         function copyPayouts() {
-            let text = 'Member\tWar Hits\tScore\tAssists\tTimes Hit\tDefends Won\tBounties\tBounty Spent\tAdj Hits\tBounty Reimb\tPayout\n';
+            let text = 'Member\tWar Hits\tScore\tAssists\tTimes Hit\tDefends Won\tBounties Placed\tBounty Spent\tBounties On Member\tBounty Cost 1.5x\tAdj Hits\tBounty Reimb\tTarget Deduct\tNet Bounty Adj\tPayout\n';
             const rows = window.lastRenderedLedgerRows || [];
             rows.forEach(r => {
-                text += `${r.name} [${r.id}]\t${r.warH}\t${r.score}\t${r.astH}\t${r.timesHit}\t${r.defendsWon}\t${r.bountiesCount}\t${r.bountyCashSpent}\t${r.adjH.toFixed(2)}\t${r.reimbursement}\t${r.finalPayout}\n`;
+                text += `${r.name} [${r.id}]\t${r.warH}\t${r.score}\t${r.astH}\t${r.timesHit}\t${r.defendsWon}\t${r.bountiesCount}\t${r.bountyCashSpent}\t${r.bountiesReceivedCount || 0}\t${r.bountiesReceivedCost15x || 0}\t${r.adjH.toFixed(2)}\t${r.reimbursement}\t${r.actualTargetDeducted || 0}\t${r.netBountyAdj || 0}\t${r.finalPayout}\n`;
             });
             navigator.clipboard.writeText(text).then(() => {
                 showToast('📋 Tab-separated payout ledger copied to clipboard!', 'green');
