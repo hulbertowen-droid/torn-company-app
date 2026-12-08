@@ -643,6 +643,13 @@
         min-width: 0;
         max-width: 100%;
     }
+    .table-card.ledger-table-card {
+        overflow: visible !important;
+    }
+    .ledger-table-card > .table-head-bar {
+        border-top-left-radius: var(--radius-md);
+        border-top-right-radius: var(--radius-md);
+    }
     .table-head-bar {
         display: flex;
         justify-content: space-between;
@@ -698,17 +705,103 @@
         box-shadow: 0 0 8px rgba(16, 185, 129, 0.5);
     }
 
-    /* Responsive Full-Width Table */
+    /* Responsive Full-Width Table & Dual/Sticky Horizontal Scrollbars */
     .table-wrap {
         width: 100%;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
+    }
+    .table-wrap.hide-native-xscroll {
+        scrollbar-width: none;
+    }
+    .table-wrap.hide-native-xscroll::-webkit-scrollbar {
+        height: 0;
+        display: none;
+    }
+    .ledger-xscroll-top {
+        display: none;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 12px;
+        background: rgba(255, 255, 255, 0.02);
+        border-bottom: 1px solid var(--border-subtle);
+    }
+    .ledger-xscroll-sticky {
+        display: none;
+        align-items: center;
+        gap: 8px;
+        position: sticky;
+        bottom: 0;
+        z-index: 35;
+        background: rgba(12, 16, 23, 0.96);
+        border-top: 1px solid var(--border-default);
+        border-bottom-left-radius: var(--radius-md);
+        border-bottom-right-radius: var(--radius-md);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        padding: 5px 12px;
+        box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.35);
+    }
+    body.light-mode .ledger-xscroll-sticky {
+        background: rgba(248, 250, 252, 0.96);
+    }
+    .xscroll-track {
+        flex: 1;
+        overflow-x: auto;
+        overflow-y: hidden;
+        height: 14px;
+    }
+    .xscroll-track::-webkit-scrollbar {
+        height: 10px;
+    }
+    .xscroll-track::-webkit-scrollbar-track {
+        background: rgba(255, 255, 255, 0.05);
+        border-radius: 5px;
+    }
+    .xscroll-track::-webkit-scrollbar-thumb {
+        background: rgba(59, 130, 246, 0.48);
+        border-radius: 5px;
+    }
+    .xscroll-track::-webkit-scrollbar-thumb:hover {
+        background: rgba(59, 130, 246, 0.72);
+    }
+    .xscroll-spacer {
+        height: 1px;
+    }
+    .xscroll-nudge-btn {
+        background: var(--bg-elevated);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-secondary);
+        width: 24px;
+        height: 20px;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 0.72em;
+        font-weight: 800;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        transition: all 0.15s;
+    }
+    .xscroll-nudge-btn:hover {
+        background: var(--accent-cobalt);
+        border-color: var(--accent-cobalt);
+        color: #fff;
     }
     table {
         width: 100%;
         border-collapse: collapse;
         font-size: 0.85em;
         min-width: 980px;
+    }
+    #ledger-table {
+        min-width: 960px;
+        font-size: 0.82em;
+    }
+    #ledger-table th,
+    #ledger-table td {
+        padding: 9px 9px;
     }
     th {
         padding: 12px 14px;
@@ -741,6 +834,21 @@
     .td-hits { color: var(--accent-cobalt); font-weight: 700; font-family: var(--font-mono); }
     .td-adj { color: var(--accent-amber); font-weight: 800; font-family: var(--font-mono); }
     .td-pay { color: var(--accent-emerald); font-weight: 900; font-size: 1.05em; font-family: var(--font-mono); }
+    .td-pay.neg { color: var(--accent-crimson); }
+    .td-pay.zero { color: var(--text-muted); font-weight: 700; }
+    .owes-pill {
+        display: inline-block;
+        margin-left: 5px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: 0.65em;
+        font-weight: 800;
+        letter-spacing: 0.5px;
+        background: rgba(230, 57, 70, 0.16);
+        color: var(--accent-crimson);
+        border: 1px solid rgba(230, 57, 70, 0.38);
+        vertical-align: middle;
+    }
     .badge-zero { color: var(--text-muted) !important; opacity: 0.4; }
     .rank-1 .td-name::before { content: '🥇 '; }
     .rank-2 .td-name::before { content: '🥈 '; }
@@ -782,32 +890,43 @@
         color: var(--text-secondary);
     }
 
-    .manual-adj-input {
+    input.manual-adj-input {
         background: var(--bg-elevated);
         border: 1px solid var(--border-subtle);
         border-radius: var(--radius-sm);
         color: var(--text-primary);
-        padding: 4px 8px;
-        width: 85px;
+        padding: 4px 7px !important;
+        width: 88px !important;
+        min-width: 80px;
+        max-width: 92px;
         text-align: right;
         font-family: var(--font-mono);
         font-weight: 700;
         font-size: 0.84em;
         outline: none;
+        box-sizing: border-box;
         transition: border-color 0.15s;
     }
-    .manual-adj-input:focus {
+    input.manual-adj-input:focus {
         border-color: var(--accent-amber);
+    }
+    input.manual-adj-input.pos {
+        color: var(--accent-emerald);
+        border-color: rgba(16, 185, 129, 0.35);
+    }
+    input.manual-adj-input.neg {
+        color: var(--accent-crimson);
+        border-color: rgba(230, 57, 70, 0.4);
     }
 
     .btn-pay {
         background: rgba(16, 185, 129, 0.14);
         border: 1px solid rgba(16, 185, 129, 0.4);
         color: var(--accent-emerald);
-        padding: 5px 12px;
+        padding: 4px 9px;
         border-radius: var(--radius-sm);
         font-weight: 800;
-        font-size: 0.78em;
+        font-size: 0.76em;
         cursor: pointer;
         transition: all var(--transition-fast);
         font-family: inherit;
@@ -818,15 +937,33 @@
         color: #000;
         box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
     }
+    .btn-owes {
+        background: rgba(230, 57, 70, 0.14);
+        border: 1px solid rgba(230, 57, 70, 0.42);
+        color: var(--accent-crimson);
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        font-weight: 800;
+        font-size: 0.76em;
+        cursor: pointer;
+        transition: all var(--transition-fast);
+        font-family: inherit;
+        white-space: nowrap;
+    }
+    .btn-owes:hover {
+        background: var(--accent-crimson);
+        color: #fff;
+        box-shadow: 0 0 12px rgba(230, 57, 70, 0.35);
+    }
 
     .btn-copy-sm {
         background: rgba(255, 255, 255, 0.06);
         border: 1px solid var(--border-subtle);
         color: var(--text-secondary);
-        padding: 5px 10px;
+        padding: 4px 8px;
         border-radius: var(--radius-sm);
         font-weight: 700;
-        font-size: 0.78em;
+        font-size: 0.76em;
         cursor: pointer;
         transition: all var(--transition-fast);
         font-family: inherit;
@@ -1323,6 +1460,39 @@
         background: rgba(16, 185, 129, 0.12);
         color: var(--accent-emerald);
         border: 1px solid rgba(16, 185, 129, 0.25);
+    }
+
+    /* Newsletter Sheet Modal */
+    .nl-modal-content {
+        width: 960px;
+        max-width: 95vw;
+        max-height: 92vh;
+        display: flex;
+        flex-direction: column;
+        padding: 22px 24px;
+    }
+    .nl-sheet-preview {
+        flex: 1;
+        overflow: auto;
+        border: 1px solid var(--border-default);
+        border-radius: var(--radius-md);
+        padding: 18px 20px;
+        background: #141923;
+        color: #e2e8f0;
+    }
+    .nl-sheet-preview.light-preview {
+        background: #ffffff;
+        color: #1e293b;
+        border-color: #cbd5e1;
+    }
+    .nl-sheet-preview table {
+        min-width: 0 !important;
+        width: 100%;
+    }
+    .nl-sheet-preview th,
+    .nl-sheet-preview td {
+        white-space: nowrap;
+        padding: 6px 9px;
     }
     </style>
 </head>
@@ -1914,32 +2084,42 @@
                 </div>
 
                 <!-- MEMBER COMPENSATION LEDGER -->
-                <div class="table-card">
+                <div class="table-card ledger-table-card" id="ledger-table-card">
                     <div class="table-head-bar">
                         <h3 id="war-title">💰 Member Compensation Ledger</h3>
                         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
                             <input type="text" id="ledger-search" placeholder="🔍 Search member..." oninput="recalc()" style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); padding:6px 12px; border-radius:var(--radius-sm); font-size:0.82em; width:160px; outline:none;">
                             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                                 <button type="button" class="btn btn-primary btn-sm" id="btn-sync-fundsnews" onclick="syncFundsNewsPaid()" title="Check Torn faction fundsnews and auto-verify matching payouts">🔄 Sync Torn Paid</button>
-                                <button type="button" class="btn btn-secondary btn-sm" id="btn-post-discord-payout" onclick="postPayoutsToDiscord()" title="Post finalized payout breakdown to Discord channel">📢 Post Discord</button>
-                                <button type="button" class="btn btn-secondary btn-sm" onclick="copyDiscordSummary()" title="Format for Discord channels with codeblocks">💬 Discord Copy</button>
+                                <button type="button" class="btn btn-action btn-sm" id="btn-newsletter-sheet" onclick="openNewsletterModal()" title="Preview & copy a clean, formatted table sheet for Torn faction newsletters or download as PNG">📰 Newsletter Sheet</button>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="copyBBCode()" title="Copy Torn Forum / Newsletter BBCode table">📝 BBCode</button>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="copyDiscordSummary()" title="Copy compact Discord-ready payout & owed summary">💬 Discord Copy</button>
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="copyPayouts()" title="Copy formatted table for Google Sheets or Excel">📋 Sheets (TSV)</button>
                                 <button type="button" class="btn btn-secondary btn-sm" onclick="exportLedgerCSV()" title="Download full CSV spreadsheet">📊 CSV</button>
-                                <button type="button" class="btn btn-secondary btn-sm" onclick="copyBBCode()" title="Copy Torn Forum BBCode table">📝 BBCode</button>
-                                <button type="button" class="btn btn-action btn-sm" onclick="copyPayouts()" title="Copy tab-separated ledger">📋 TSV</button>
                             </div>
                         </div>
                     </div>
 
                     <div class="banker-progress-strip">
                         <div class="banker-metrics">
-                            <span>Banker Disbursal: <strong id="progress-paid-count" style="color:var(--accent-emerald);">0 / 0</strong> Members (<strong id="progress-paid-pct">0%</strong>)</span>
-                            <span>Disbursed: <strong id="progress-disbursed-amt" style="color:var(--accent-emerald); font-family:var(--font-mono);">$0</strong> &nbsp;•&nbsp; Remaining: <strong id="progress-remaining-amt" style="color:var(--accent-amber); font-family:var(--font-mono);">$0</strong></span>
+                            <span>Banker Disbursal: <strong id="progress-paid-count" style="color:var(--accent-emerald);">0 / 0</strong> (<strong id="progress-paid-pct">0%</strong>)</span>
+                            <span>
+                                Disbursed: <strong id="progress-disbursed-amt" style="color:var(--accent-emerald); font-family:var(--font-mono);">$0</strong> &nbsp;•&nbsp;
+                                Remaining: <strong id="progress-remaining-amt" style="color:var(--accent-amber); font-family:var(--font-mono);">$0</strong>
+                                <span id="progress-owed-wrap" style="display:none;"> &nbsp;•&nbsp; Owed Back: <strong id="progress-owed-amt" style="color:var(--accent-crimson); font-family:var(--font-mono);">-$0</strong> <span id="progress-owed-count" style="color:var(--text-muted); font-size:0.9em;"></span></span>
+                            </span>
                         </div>
                         <div class="banker-progress-track"><div class="banker-progress-fill" id="banker-progress-fill"></div></div>
                     </div>
 
-                    <div class="table-wrap">
-                        <table>
+                    <div class="ledger-xscroll-top" id="ledger-top-scroll" title="Scroll table horizontally from top">
+                        <button type="button" class="xscroll-nudge-btn" onclick="scrollLedgerBy(-260)" title="Scroll Left">◀</button>
+                        <div class="xscroll-track" id="ledger-top-scroll-track"><div class="xscroll-spacer" id="ledger-top-scroll-spacer"></div></div>
+                        <button type="button" class="xscroll-nudge-btn" onclick="scrollLedgerBy(260)" title="Scroll Right">▶</button>
+                    </div>
+
+                    <div class="table-wrap" id="ledger-table-wrap">
+                        <table id="ledger-table">
                             <thead>
                                 <tr>
                                     <th style="width:40px; text-align:center;">PAID</th>
@@ -1960,6 +2140,12 @@
                                 <tr><td colspan="12" style="text-align:center; padding:42px; color:var(--text-muted);">No members loaded.</td></tr>
                             </tbody>
                         </table>
+                    </div>
+
+                    <div class="ledger-xscroll-sticky" id="ledger-sticky-scroll" title="Always-accessible horizontal scrollbar">
+                        <button type="button" class="xscroll-nudge-btn" onclick="scrollLedgerBy(-260)" title="Scroll Left">◀</button>
+                        <div class="xscroll-track" id="ledger-sticky-scroll-track"><div class="xscroll-spacer" id="ledger-sticky-scroll-spacer"></div></div>
+                        <button type="button" class="xscroll-nudge-btn" onclick="scrollLedgerBy(260)" title="Scroll Right">▶</button>
                     </div>
                 </div>
 
@@ -2058,7 +2244,34 @@
         </div>
     </div>
 
-    <!-- 7. TOAST NOTIFICATION CONTAINER -->
+    <!-- 7. FACTION NEWSLETTER PAYOUT SHEET MODAL -->
+    <div id="newsletter-sheet-modal" class="modal-overlay">
+        <div class="modal-content nl-modal-content">
+            <button class="close-btn" onclick="closeNewsletterModal()">&times;</button>
+            <div class="modal-title" style="color:var(--accent-emerald); justify-content:space-between; padding-right:34px; flex-wrap:wrap; gap:10px;">
+                <span>📰 Faction Newsletter War Payout Sheet</span>
+                <div style="display:flex; gap:6px; align-items:center;">
+                    <button type="button" class="btn btn-primary btn-sm" id="nl-theme-dark" onclick="setNewsletterTheme('dark')" style="font-size:0.75em; padding:4px 10px;">🌙 Dark Preview</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="nl-theme-light" onclick="setNewsletterTheme('light')" style="font-size:0.75em; padding:4px 10px;">☀️ Light Preview</button>
+                </div>
+            </div>
+
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-bottom:12px;">
+                <div style="font-size:0.8em; color:var(--text-secondary);">
+                    Paste directly into Torn's Faction Newsletter editor (<strong style="color:var(--text-primary);">Copy Rich Table</strong>), copy forum <strong style="color:var(--text-primary);">BBCode</strong>, or export a crisp <strong style="color:var(--text-primary);">PNG</strong> image sheet.
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-action btn-sm" onclick="copyNewsletterRichTable()">📋 Copy Rich Table</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="copyBBCode()">📝 Copy BBCode</button>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="downloadNewsletterPNG()">🖼️ Download PNG Sheet</button>
+                </div>
+            </div>
+
+            <div id="nl-sheet-preview" class="nl-sheet-preview"></div>
+        </div>
+    </div>
+
+    <!-- 8. TOAST NOTIFICATION CONTAINER -->
     <div id="toast-container"></div>
 
     <script>
@@ -2162,7 +2375,10 @@
         }
 
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') closeSettings();
+            if (e.key === 'Escape') {
+                closeSettings();
+                closeNewsletterModal();
+            }
         });
         document.addEventListener('DOMContentLoaded', () => {
             const modal = document.getElementById("settings-modal");
@@ -2171,28 +2387,42 @@
                     if (e.target === modal) closeSettings();
                 });
             }
+            const nlModal = document.getElementById("newsletter-sheet-modal");
+            if (nlModal) {
+                nlModal.addEventListener('click', (e) => {
+                    if (e.target === nlModal) closeNewsletterModal();
+                });
+            }
         });
 
         // ─── Number / Money Parsing & Formatting ───────────────────────────
         function parseMoney(val) {
             if (typeof val === 'number') return isNaN(val) ? 0 : val;
             if (!val || typeof val !== 'string') return 0;
-            let s = val.trim().toLowerCase().replace(/[\$,]/g, '');
+            let s = val.trim().toLowerCase().replace(/\s+/g, '');
+            let sign = 1;
+            if (s.includes('-')) sign = -1;
+            s = s.replace(/[+\-$,]/g, '');
             let mult = 1;
             if (s.endsWith('b')) { mult = 1e9; s = s.slice(0, -1); }
             else if (s.endsWith('m')) { mult = 1e6; s = s.slice(0, -1); }
             else if (s.endsWith('k')) { mult = 1e3; s = s.slice(0, -1); }
             const n = parseFloat(s);
-            return isNaN(n) ? 0 : Math.round(n * mult);
+            return isNaN(n) ? 0 : Math.round(sign * n * mult);
         }
 
-        function fmt(n) { return '$' + Math.floor(n || 0).toLocaleString(); }
+        function fmt(n) {
+            const v = Math.round(Number(n) || 0);
+            return (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-US');
+        }
         function fmtShort(n) {
-            n = Number(n) || 0;
-            if (n >= 1e9) return '$' + (n/1e9).toFixed(2) + 'B';
-            if (n >= 1e6) return '$' + (n/1e6).toFixed(2) + 'M';
-            if (n >= 1e3) return '$' + (n/1e3).toFixed(0) + 'K';
-            return '$' + Math.floor(n).toLocaleString();
+            const v = Number(n) || 0;
+            const sign = v < 0 ? '-' : '';
+            const abs = Math.abs(v);
+            if (abs >= 1e9) return sign + '$' + (abs / 1e9).toFixed(2) + 'B';
+            if (abs >= 1e6) return sign + '$' + (abs / 1e6).toFixed(2) + 'M';
+            if (abs >= 1e3) return sign + '$' + (abs / 1e3).toFixed(0) + 'K';
+            return sign + '$' + Math.floor(abs).toLocaleString('en-US');
         }
         function fmtScore(n) {
             const num = Number(n || 0);
@@ -2208,6 +2438,14 @@
         function onMoneyBlur(el) {
             const val = parseMoney(el.value);
             el.value = val === 0 ? '0' : val.toLocaleString('en-US');
+            recalc();
+        }
+
+        function onManualAdjBlur(el) {
+            const val = parseMoney(el.value);
+            el.classList.toggle('pos', val > 0);
+            el.classList.toggle('neg', val < 0);
+            el.value = val === 0 ? '' : ((val > 0 ? '+' : '-') + Math.abs(val).toLocaleString('en-US'));
             recalc();
         }
 
@@ -2569,6 +2807,7 @@
         // ─── Initialize War Picker on Load ────────────────────────────────
         window.onload = async () => {
             calcCacheBreakdown(false);
+            initLedgerHorizontalScroll();
             const params = new URLSearchParams(window.location.search);
             const deepWarId = params.get('reportId') || params.get('warId');
             loadWarPickerList(false);
@@ -3230,9 +3469,8 @@
                         ? activeDeductByTarget.get(r.id)
                         : 0;
                     const manualAdj = getManualAdj(r.id);
-                    const preDeductPay = Math.max(0, Math.round(baseHitterPay + reimbursement + manualAdj));
-                    const actualTargetDeducted = Math.min(preDeductPay, targetBountyDeduct);
-                    const finalPayout = Math.max(0, preDeductPay - targetBountyDeduct);
+                    const actualTargetDeducted = targetBountyDeduct;
+                    const finalPayout = Math.round(baseHitterPay + reimbursement + manualAdj - targetBountyDeduct);
 
                     r.baseHitterPay = baseHitterPay;
                     r.reimbursement = reimbursement;
@@ -3293,27 +3531,42 @@
 
             const warId = window.currentReportId || 'default';
             let paidCount = 0;
+            let positiveCount = 0;
             let disbursedAmount = 0;
             let totalLedgerPayout = 0;
+            let totalOwedBack = 0;
+            let owedMembersCount = 0;
+            let settledOwedCount = 0;
 
             filteredRows.forEach(r => {
                 const verifiedRec = window.verifiedPaidMap ? window.verifiedPaidMap[String(r.id)] : null;
                 const isPaid = Boolean(verifiedRec) || (localStorage.getItem(`paid_${warId}_${r.id}`) === '1');
                 r.isPaid = isPaid;
                 r.autoVerified = verifiedRec || null;
-                totalLedgerPayout += r.finalPayout;
-                if (isPaid) {
-                    paidCount++;
-                    disbursedAmount += r.finalPayout;
+                if (r.finalPayout > 0) {
+                    positiveCount++;
+                    totalLedgerPayout += r.finalPayout;
+                    if (isPaid) {
+                        paidCount++;
+                        disbursedAmount += r.finalPayout;
+                    }
+                } else if (r.finalPayout < 0) {
+                    owedMembersCount++;
+                    totalOwedBack += Math.abs(r.finalPayout);
+                    if (isPaid) settledOwedCount++;
                 }
             });
 
             const remainingAmount = Math.max(0, totalLedgerPayout - disbursedAmount);
-            updateBankerProgressBar(paidCount, filteredRows.length, disbursedAmount, remainingAmount);
+            updateBankerProgressBar(paidCount, positiveCount, disbursedAmount, remainingAmount, {
+                totalOwedBack,
+                owedMembersCount,
+                settledOwedCount
+            });
 
             let html = '';
             filteredRows.forEach((m, i) => {
-                const rankClass = (ledgerSortCol === 'finalPayout' && ledgerSortDir === 'desc')
+                const rankClass = (ledgerSortCol === 'finalPayout' && ledgerSortDir === 'desc' && m.finalPayout > 0)
                     ? (i === 0 ? 'rank-1' : i === 1 ? 'rank-2' : i === 2 ? 'rank-3' : '')
                     : '';
                 const ffBadge = m.avgFF !== '—' ? `<span class="badge-ff" title="Average Fair Fight">FF ${m.avgFF}</span>` : '';
@@ -3341,22 +3594,38 @@
                 let bountyReimbDisplay = `<span style="color:var(--text-muted);">—</span>`;
                 if (m.reimbursement > 0 && m.targetBountyDeduct > 0) {
                     const netColor = m.netBountyAdj >= 0 ? 'var(--accent-emerald)' : 'var(--accent-crimson)';
-                    const sign = m.netBountyAdj >= 0 ? '+' : '-';
-                    bountyReimbDisplay = `<span style="color:${netColor}; font-weight:800; font-family:var(--font-mono);" title="Reimbursed +${fmt(m.reimbursement)} | Deducted -${fmt(m.actualTargetDeducted)} (requested -${fmt(m.targetBountyDeduct)})">${sign}${fmt(Math.abs(m.netBountyAdj))}</span>`
+                    const sign = m.netBountyAdj >= 0 ? '+' : '';
+                    bountyReimbDisplay = `<span style="color:${netColor}; font-weight:800; font-family:var(--font-mono);" title="Reimbursed +${fmt(m.reimbursement)} | Deducted -${fmt(m.actualTargetDeducted)}">${sign}${fmt(m.netBountyAdj)}</span>`
                         + `<div style="font-size:0.68em; color:var(--text-muted); font-family:var(--font-mono);">+${fmtShort(m.reimbursement)} / -${fmtShort(m.actualTargetDeducted)}</div>`;
                 } else if (m.reimbursement > 0) {
                     bountyReimbDisplay = `<span style="color:var(--accent-emerald); font-weight:800; font-family:var(--font-mono);">+${fmt(m.reimbursement)}</span>`;
                 } else if (m.targetBountyDeduct > 0) {
-                    const capNote = m.actualTargetDeducted < m.targetBountyDeduct ? ` title="1.5× bounty cost ${fmt(m.targetBountyDeduct)} capped at payout ${fmt(m.actualTargetDeducted)}"` : ` title="Subtracted 1.5× non-anonymous bounty cost placed on member"`;
-                    bountyReimbDisplay = `<span style="color:var(--accent-crimson); font-weight:800; font-family:var(--font-mono);"${capNote}>-${fmt(m.actualTargetDeducted)}</span>`;
-                    if (m.actualTargetDeducted < m.targetBountyDeduct) {
-                        bountyReimbDisplay += `<div style="font-size:0.68em; color:var(--text-muted); font-family:var(--font-mono);">of -${fmtShort(m.targetBountyDeduct)}</div>`;
-                    }
+                    bountyReimbDisplay = `<span style="color:var(--accent-crimson); font-weight:800; font-family:var(--font-mono);" title="Subtracted 1.5× non-anonymous bounty cost placed on member">${fmt(-m.actualTargetDeducted)}</span>`;
+                }
+
+                const manualAdjClass = m.manualAdj > 0 ? 'pos' : (m.manualAdj < 0 ? 'neg' : '');
+                const manualAdjVal = m.manualAdj !== 0 ? ((m.manualAdj > 0 ? '+' : '-') + Math.abs(m.manualAdj).toLocaleString('en-US')) : '';
+
+                const payClass = m.finalPayout < 0 ? 'td-pay neg' : (m.finalPayout === 0 ? 'td-pay zero' : 'td-pay');
+                const owesTag = m.finalPayout < 0 ? `<span class="owes-pill" title="Member owes faction ${fmt(Math.abs(m.finalPayout))}">OWES</span>` : '';
+                const safeName = String(m.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+                let actionButtonsHtml = '';
+                if (m.finalPayout > 0) {
+                    actionButtonsHtml = `<button type="button" class="btn-pay" onclick="openPay(this, ${m.id}, ${m.finalPayout}, '${safeName}')" title="Copy amount, mark paid, and open Torn Vault Give-to-User">💸 Pay</button>
+                        <button type="button" class="btn-copy-sm" onclick="copyAmount(${m.finalPayout})" title="Copy exact dollar amount">📋 $</button>`;
+                } else if (m.finalPayout < 0) {
+                    const owedAbs = Math.abs(m.finalPayout);
+                    actionButtonsHtml = `<button type="button" class="btn-owes" onclick="copyOwedNotice(${m.id}, ${owedAbs}, '${safeName}')" title="Copy repayment notice for ${escHtml(m.name)} (${fmt(m.finalPayout)})">⚠️ Owes</button>
+                        <button type="button" class="btn-copy-sm" onclick="copyAmount(${owedAbs})" title="Copy owed dollar amount (${owedAbs.toLocaleString()})">📋 $</button>`;
+                } else {
+                    actionButtonsHtml = `<span style="color:var(--text-muted); font-size:0.78em; margin-right:6px;">Settled</span>
+                        <button type="button" class="btn-copy-sm" onclick="copyAmount(0)" title="Copy $0">📋 $</button>`;
                 }
 
                 html += `<tr id="row-${m.id}" class="${rankClass} ${m.isPaid ? 'row-paid' : ''}">
                     <td style="text-align:center;">
-                        <input type="checkbox" id="cb-paid-${m.id}" onchange="markPaid(${m.id}, this.checked)" ${m.isPaid ? 'checked' : ''} style="accent-color:var(--accent-emerald); width:16px; height:16px; cursor:pointer;" title="Mark as Disbursed/Paid">
+                        <input type="checkbox" id="cb-paid-${m.id}" onchange="markPaid(${m.id}, this.checked)" ${m.isPaid ? 'checked' : ''} style="accent-color:var(--accent-emerald); width:16px; height:16px; cursor:pointer;" title="${m.finalPayout < 0 ? 'Mark debt settled' : 'Mark as Disbursed/Paid'}">
                     </td>
                     <td class="td-name">
                         <a href="https://www.torn.com/profiles.php?XID=${m.id}" target="_blank" style="color:inherit; text-decoration:none;" title="Open Torn Profile">${escHtml(m.name)}</a>
@@ -3383,22 +3652,112 @@
                     <td class="td-adj" style="text-align:right;">${m.adjH.toFixed(2)}</td>
                     <td style="text-align:right;">${bountyReimbDisplay}</td>
                     <td style="text-align:right;">
-                        <input class="manual-adj-input" type="text" placeholder="± $0" value="${m.manualAdj !== 0 ? m.manualAdj.toLocaleString('en-US') : ''}" onchange="updateManualAdj(${m.id}, this.value)" onblur="onMoneyBlur(this)">
+                        <input class="manual-adj-input ${manualAdjClass}" type="text" placeholder="± $0" value="${manualAdjVal}" onchange="updateManualAdj(${m.id}, this.value)" onblur="onManualAdjBlur(this)">
                     </td>
-                    <td class="td-pay" style="text-align:right;">${fmt(m.finalPayout)}</td>
-                    <td style="text-align:right; white-space:nowrap;">
-                        <button type="button" class="btn-pay" onclick="openPay(this, ${m.id}, ${m.finalPayout}, '${String(m.name || '').replace(/'/g, "\\'")}')" title="Copy amount, mark paid, and open Torn Vault Give-to-User">💸 Pay</button>
-                        <button type="button" class="btn-copy-sm" onclick="copyAmount(${m.finalPayout})" title="Copy exact dollar amount">📋 $</button>
-                    </td>
+                    <td class="${payClass}" style="text-align:right;">${fmt(m.finalPayout)}${owesTag}</td>
+                    <td style="text-align:right; white-space:nowrap;">${actionButtonsHtml}</td>
                 </tr>`;
             });
 
             document.getElementById('tb-body').innerHTML = html || '<tr><td colspan="12"><div class="empty" style="text-align:center; padding:30px;"><p style="color:var(--text-muted);">No members match search filter.</p></div></td></tr>';
             window.lastRenderedLedgerRows = filteredRows;
+            requestAnimationFrame(syncLedgerScrollMetrics);
+            const nlModal = document.getElementById('newsletter-sheet-modal');
+            if (nlModal && nlModal.classList.contains('active')) {
+                renderNewsletterPreview();
+            }
+        }
+
+        // ─── Ledger Dual & Sticky Horizontal Scrollbar Sync ───────────────
+        let ledgerScrollInitialized = false;
+        let syncingLedgerScroll = false;
+
+        function initLedgerHorizontalScroll() {
+            if (ledgerScrollInitialized) return;
+            const wrap = document.getElementById('ledger-table-wrap');
+            const topTrack = document.getElementById('ledger-top-scroll-track');
+            const stickyTrack = document.getElementById('ledger-sticky-scroll-track');
+            if (!wrap || !topTrack || !stickyTrack) return;
+            ledgerScrollInitialized = true;
+
+            const tracks = [topTrack, wrap, stickyTrack];
+            tracks.forEach(src => {
+                src.addEventListener('scroll', () => {
+                    if (syncingLedgerScroll) return;
+                    syncingLedgerScroll = true;
+                    const x = src.scrollLeft;
+                    tracks.forEach(dst => {
+                        if (dst !== src && dst.scrollLeft !== x) dst.scrollLeft = x;
+                    });
+                    syncingLedgerScroll = false;
+                }, { passive: true });
+            });
+
+            // Drag-to-pan horizontally on non-interactive cells
+            let isDragging = false, startX = 0, startScrollLeft = 0;
+            wrap.addEventListener('mousedown', (e) => {
+                if (e.button !== 0 || e.target.closest('input, button, a, label, select, textarea')) return;
+                if (wrap.scrollWidth <= wrap.clientWidth + 2) return;
+                isDragging = true;
+                startX = e.pageX;
+                startScrollLeft = wrap.scrollLeft;
+                wrap.style.cursor = 'grabbing';
+            });
+            window.addEventListener('mousemove', (e) => {
+                if (!isDragging) return;
+                wrap.scrollLeft = startScrollLeft - (e.pageX - startX);
+            });
+            window.addEventListener('mouseup', () => {
+                if (isDragging) {
+                    isDragging = false;
+                    wrap.style.cursor = '';
+                }
+            });
+
+            if (typeof ResizeObserver === 'function') {
+                const ro = new ResizeObserver(() => syncLedgerScrollMetrics());
+                ro.observe(wrap);
+                const tbl = document.getElementById('ledger-table');
+                if (tbl) ro.observe(tbl);
+            }
+            window.addEventListener('resize', syncLedgerScrollMetrics);
+            syncLedgerScrollMetrics();
+        }
+
+        function syncLedgerScrollMetrics() {
+            const wrap = document.getElementById('ledger-table-wrap');
+            const tbl = document.getElementById('ledger-table');
+            const topBar = document.getElementById('ledger-top-scroll');
+            const stickyBar = document.getElementById('ledger-sticky-scroll');
+            const topSpacer = document.getElementById('ledger-top-scroll-spacer');
+            const stickySpacer = document.getElementById('ledger-sticky-scroll-spacer');
+            const topTrack = document.getElementById('ledger-top-scroll-track');
+            const stickyTrack = document.getElementById('ledger-sticky-scroll-track');
+            if (!wrap || !tbl) return;
+
+            const needX = tbl.scrollWidth > wrap.clientWidth + 2;
+            const tableW = tbl.scrollWidth + 'px';
+            if (topSpacer) topSpacer.style.width = tableW;
+            if (stickySpacer) stickySpacer.style.width = tableW;
+            if (topBar) topBar.style.display = needX ? 'flex' : 'none';
+            if (stickyBar) stickyBar.style.display = needX ? 'flex' : 'none';
+            wrap.classList.toggle('hide-native-xscroll', needX);
+
+            if (needX) {
+                syncingLedgerScroll = true;
+                if (topTrack) topTrack.scrollLeft = wrap.scrollLeft;
+                if (stickyTrack) stickyTrack.scrollLeft = wrap.scrollLeft;
+                syncingLedgerScroll = false;
+            }
+        }
+
+        function scrollLedgerBy(deltaPx) {
+            const wrap = document.getElementById('ledger-table-wrap');
+            if (wrap) wrap.scrollBy({ left: deltaPx, behavior: 'smooth' });
         }
 
         // ─── Banker Progress Bar ──────────────────────────────────────────
-        function updateBankerProgressBar(paidCount, totalCount, disbursedAmt, remainingAmt) {
+        function updateBankerProgressBar(paidCount, totalCount, disbursedAmt, remainingAmt, owedStats = null) {
             const countEl = document.getElementById('progress-paid-count');
             if (countEl) countEl.innerText = `${paidCount} / ${totalCount}`;
             const pct = totalCount > 0 ? Math.round((paidCount / totalCount) * 100) : 0;
@@ -3410,6 +3769,18 @@
             if (remEl) remEl.innerText = fmt(remainingAmt);
             const fillEl = document.getElementById('banker-progress-fill');
             if (fillEl) fillEl.style.width = `${pct}%`;
+
+            const owedWrap = document.getElementById('progress-owed-wrap');
+            const owedAmtEl = document.getElementById('progress-owed-amt');
+            const owedCntEl = document.getElementById('progress-owed-count');
+            if (owedWrap) {
+                const totOwed = Number(owedStats?.totalOwedBack || 0);
+                const cntOwed = Number(owedStats?.owedMembersCount || 0);
+                const settledCnt = Number(owedStats?.settledOwedCount || 0);
+                owedWrap.style.display = (totOwed > 0 && cntOwed > 0) ? 'inline' : 'none';
+                if (owedAmtEl) owedAmtEl.innerText = fmt(-totOwed);
+                if (owedCntEl) owedCntEl.innerText = `(${settledCnt}/${cntOwed} settled)`;
+            }
         }
 
         function markPaid(uid, checked) {
@@ -3425,6 +3796,10 @@
         // ─── 1-Click Torn Vault Payment Workflow (💸 Pay) ─────────────────
         function openPay(btn, uid, amt, name) {
             const integerAmt = Math.floor(amt || 0);
+            if (integerAmt <= 0) {
+                copyOwedNotice(uid, Math.abs(integerAmt), name);
+                return;
+            }
             navigator.clipboard.writeText(integerAmt).catch(()=>{});
 
             if (btn) {
@@ -3443,15 +3818,29 @@
             window.open(`https://www.torn.com/factions.php?step=your&giveMoneyTo=${uid}&money=${integerAmt}#/tab=controls&option=give-to-user`, '_blank');
         }
 
+        function copyOwedNotice(uid, absAmt, name) {
+            const owed = Math.abs(Math.round(absAmt || 0));
+            const warId = window.currentReportId || 'War';
+            const msg = `${name || ('User #' + uid)} [${uid}] owes the faction $${owed.toLocaleString('en-US')} from War #${warId} (bounty costs / adjustments).`;
+            navigator.clipboard.writeText(msg).then(() => {
+                showToast(`⚠️ Copied repayment notice (-$${owed.toLocaleString()}) for ${name || ('User #' + uid)}!`, 'amber');
+            }).catch(() => {});
+        }
+
         function copyAmount(amt) {
-            const integerAmt = Math.floor(amt || 0);
+            const integerAmt = Math.round(amt || 0);
             navigator.clipboard.writeText(integerAmt).then(() => {
-                showToast(`📋 Copied $${integerAmt.toLocaleString()} to clipboard!`, 'blue');
+                showToast(`📋 Copied ${integerAmt < 0 ? '-' : ''}$${Math.abs(integerAmt).toLocaleString()} to clipboard!`, 'blue');
             });
         }
 
         // ─── Multi-Format Export Functions ────────────────────────────────
         function copyDiscordSummary() {
+            const rows = window.lastRenderedLedgerRows || [];
+            if (!rows.length) {
+                showToast('No ledger rows to copy. Please load a war first.', 'amber');
+                return;
+            }
             const warId = window.currentReportId || 'War';
             const enemyName = window.currentWarMetadata?.enemyName || 'Enemy';
             const cacheSales = parseMoney(document.getElementById('inp-cache')?.value);
@@ -3460,31 +3849,59 @@
             const effectivePPH = document.getElementById('kpi-pph')?.innerText || '$0';
             const totalHits = document.getElementById('kpi-hits')?.innerText || '0';
 
-            let text = `🏆 **Ranked War Payouts: Report #${warId}** 🏆\n`;
-            text += `⚔️ **War:** vs ${enemyName}\n`;
-            text += `💰 **Gross Revenue:** ${fmt(cacheSales)} | **Deductions:** ${fmt(deductions)}\n`;
-            text += `🛡️ **Member Pool:** ${fmt(memberPool)} | **Adj. Hits:** ${totalHits} | **Effective PPH:** ${effectivePPH}\n\n`;
-            text += `\`\`\`text\n`;
-            text += `#   Member              Hits  Ast  Taken  Bnt    BntOn  Score      Payout\n`;
-            text += `--------------------------------------------------------------------------\n`;
+            const payouts = rows.filter(r => r.finalPayout >= 0);
+            const owedRows = rows.filter(r => r.finalPayout < 0).sort((a, b) => a.finalPayout - b.finalPayout);
+            const totalOwed = owedRows.reduce((s, r) => s + Math.abs(r.finalPayout), 0);
 
-            const rows = window.lastRenderedLedgerRows || [];
-            rows.forEach((r, idx) => {
-                const rank = String(idx + 1).padEnd(3);
-                const name = `${r.name}`.slice(0, 18).padEnd(19);
-                const hits = String(r.warH).padStart(4);
-                const ast = String(r.astH).padStart(4);
-                const taken = String(r.timesHit).padStart(6);
-                const bnt = String(r.bountiesCount).padStart(4);
-                const bntOn = String(r.bountiesReceivedCount || 0).padStart(6);
-                const score = String(Math.round(r.score)).padStart(8);
-                const pay = fmt(r.finalPayout).padStart(12);
-                text += `${rank} ${name} ${hits} ${ast} ${taken} ${bnt} ${bntOn} ${score} ${pay}\n`;
-            });
-            text += `\`\`\`\n`;
+            let header = `🏆 **War #${warId} Payouts vs ${enemyName}**\n`;
+            header += `💰 Pool: **${fmt(memberPool)}** (Gross ${fmtShort(cacheSales)} − Ded ${fmtShort(deductions)}) | Hits: **${totalHits}** | PPH: **${effectivePPH}**\n`;
+            if (owedRows.length > 0) {
+                header += `⚠️ Owed Back to Faction: **${fmt(-totalOwed)}** across **${owedRows.length}** member(s)\n`;
+            }
 
-            navigator.clipboard.writeText(text).then(() => {
-                showToast('💬 Discord summary & table copied to clipboard!', 'green');
+            let payBlock = `\n**💵 Member Payouts**\n\`\`\`text\n`;
+            payBlock += `#  Member          Hits   Adj       Net Payout\n`;
+            payBlock += `----------------------------------------------\n`;
+            let truncatedCount = 0;
+            for (let idx = 0; idx < payouts.length; idx++) {
+                const r = payouts[idx];
+                const rk = String(idx + 1).padEnd(2);
+                const nm = String(r.name || '').slice(0, 14).padEnd(15);
+                const h = String(r.warH || 0).padStart(4);
+                const adj = ((r.netBountyAdj || 0) + (r.manualAdj || 0)) === 0
+                    ? '—'.padStart(6)
+                    : fmtShort((r.netBountyAdj || 0) + (r.manualAdj || 0)).padStart(6);
+                const pay = fmt(r.finalPayout).padStart(15);
+                const line = `${rk} ${nm} ${h} ${adj} ${pay}\n`;
+                if ((header.length + payBlock.length + line.length) > 1650 && owedRows.length > 0) {
+                    truncatedCount = payouts.length - idx;
+                    break;
+                }
+                payBlock += line;
+            }
+            if (truncatedCount > 0) {
+                payBlock += `... (+${truncatedCount} more — see CSV / Sheet)\n`;
+            }
+            payBlock += `\`\`\``;
+
+            let owedBlock = '';
+            if (owedRows.length > 0) {
+                owedBlock += `\n**⚠️ Owed Back to Faction**\n\`\`\`text\n`;
+                owedBlock += `Member          BntOn        Balance Owed\n`;
+                owedBlock += `-----------------------------------------\n`;
+                for (const r of owedRows) {
+                    const nm = String(r.name || '').slice(0, 14).padEnd(15);
+                    const bOn = String(r.bountiesReceivedCount || 0).padStart(5);
+                    const bal = fmt(r.finalPayout).padStart(19);
+                    const line = `${nm} ${bOn} ${bal}\n`;
+                    if ((header.length + payBlock.length + owedBlock.length + line.length) > 1950) break;
+                    owedBlock += line;
+                }
+                owedBlock += `\`\`\``;
+            }
+
+            navigator.clipboard.writeText(header + payBlock + owedBlock).then(() => {
+                showToast('💬 Clean Discord payout summary copied to clipboard!', 'green');
             });
         }
 
@@ -3495,9 +3912,10 @@
                 return;
             }
 
-            let csv = 'Rank,Player ID,Player Name,War Hits,Average FF,War Score,Assists,Times Hit,War Hits Taken,Outside Hits Taken,Defends Won,Bounties Placed,Bounty Cash Spent,Bounties On Member,Bounty Face On Member,Bounty Cost 1.5x (No Anon),Retaliations,Overseas,Outside,Termed,Filtered,Adjusted Hits,Bounty Reimbursement,Bounty Target Deduction,Net Bounty Adjustment,Manual Adjustment,Final Payout,Paid\n';
+            let csv = 'Rank,Player ID,Player Name,War Hits,Average FF,War Score,Assists,Times Hit,War Hits Taken,Outside Hits Taken,Defends Won,Bounties Placed,Bounty Cash Spent,Bounties On Member,Bounty Face On Member,Bounty Cost 1.5x (No Anon),Retaliations,Overseas,Outside,Termed,Filtered,Adjusted Hits,Bounty Reimbursement,Bounty Target Deduction,Net Bounty Adjustment,Manual Adjustment,Final Balance,Balance Status,Paid/Settled\n';
             rows.forEach((r, idx) => {
-                csv += `${idx + 1},${r.id},"${r.name.replace(/"/g, '""')}",${r.warH},${r.avgFF},${r.score},${r.astH},${r.timesHit},${r.warHitsTaken},${r.outsideHitsTaken},${r.defendsWon},${r.bountiesCount},${r.bountyCashSpent},${r.bountiesReceivedCount || 0},${r.bountiesReceivedFace || 0},${r.bountiesReceivedCost15x || 0},${r.retH},${r.osH},${r.outH},${r.trmH},${r.fltH},${r.adjH.toFixed(2)},${r.reimbursement},${r.actualTargetDeducted || 0},${r.netBountyAdj || 0},${r.manualAdj},${r.finalPayout},${r.isPaid ? 'YES' : 'NO'}\n`;
+                const status = r.finalPayout > 0 ? 'PAYOUT' : (r.finalPayout < 0 ? 'OWES FACTION' : 'SETTLED');
+                csv += `${idx + 1},${r.id},"${r.name.replace(/"/g, '""')}",${r.warH},${r.avgFF},${r.score},${r.astH},${r.timesHit},${r.warHitsTaken},${r.outsideHitsTaken},${r.defendsWon},${r.bountiesCount},${r.bountyCashSpent},${r.bountiesReceivedCount || 0},${r.bountiesReceivedFace || 0},${r.bountiesReceivedCost15x || 0},${r.retH},${r.osH},${r.outH},${r.trmH},${r.fltH},${r.adjH.toFixed(2)},${r.reimbursement},${r.actualTargetDeducted || 0},${r.netBountyAdj || 0},${r.manualAdj},${r.finalPayout},${status},${r.isPaid ? 'YES' : 'NO'}\n`;
             });
 
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -3512,33 +3930,129 @@
         }
 
         function copyBBCode() {
+            const rows = window.lastRenderedLedgerRows || [];
+            if (!rows.length) {
+                showToast('No ledger rows to export. Please load a war first.', 'amber');
+                return;
+            }
             const warId = window.currentReportId || 'War';
             const enemyName = window.currentWarMetadata?.enemyName || 'Enemy';
-            const rows = window.lastRenderedLedgerRows || [];
+            const cacheSales = parseMoney(document.getElementById('inp-cache')?.value);
+            const deductions = parseMoney(document.getElementById('kpi-deductions')?.innerText);
+            const memberPool = parseMoney(document.getElementById('kpi-pool')?.innerText);
+            const effectivePPH = document.getElementById('kpi-pph')?.innerText || '$0';
+            const totalHits = document.getElementById('kpi-hits')?.innerText || '0';
 
-            let bb = `[b][size=4][color=#10b981]🏆 RANKED WAR PAYOUT LEDGER 🏆[/color][/size][/b]\n`;
-            bb += `[b]War Report #[/b] ${warId} vs [b]${enemyName}[/b]\n\n`;
-            bb += `[table]\n[tr][th]#[/th][th]Member[/th][th]Hits[/th][th]Assists[/th][th]Taken[/th][th]Bnt Placed[/th][th]Bnt On Me[/th][th]Bounty Adj[/th][th]Score[/th][th]Payout[/th][/tr]\n`;
+            const totalPay = rows.reduce((s, r) => s + (r.finalPayout > 0 ? r.finalPayout : 0), 0);
+            const totalOwed = rows.reduce((s, r) => s + (r.finalPayout < 0 ? Math.abs(r.finalPayout) : 0), 0);
+            const totalWarH = rows.reduce((s, r) => s + (r.warH || 0), 0);
+            const totalAst = rows.reduce((s, r) => s + (r.astH || 0), 0);
+            const totalTaken = rows.reduce((s, r) => s + (r.timesHit || 0), 0);
+            const totalBnt = rows.reduce((s, r) => s + (r.bountiesCount || 0), 0);
+            const totalBntOn = rows.reduce((s, r) => s + (r.bountiesReceivedCount || 0), 0);
+            const totalScore = rows.reduce((s, r) => s + (r.score || 0), 0);
+
+            let bb = `[b]RANKED WAR PAYOUT SHEET — WAR #${warId} vs ${enemyName}[/b]\n`;
+            bb += `[b]Gross Caches:[/b] ${fmt(cacheSales)} | [b]Deductions:[/b] ${fmt(deductions)} | [b]Member Pool:[/b] ${fmt(memberPool)} | [b]Effective PPH:[/b] ${effectivePPH} | [b]Adj. Hits:[/b] ${totalHits}\n`;
+            if (totalOwed > 0) {
+                bb += `[b]Total Payouts:[/b] [color=#16a34a]${fmt(totalPay)}[/color] | [b]Owed Back to Faction:[/b] [color=#dc2626]${fmt(-totalOwed)}[/color]\n`;
+            }
+            bb += `\n`;
+
+            // IMPORTANT: Keep [table] on ONE line with NO internal \n characters so Torn does not inject blank <br> lines above the table,
+            // and use [td][b]...[/b][/td] instead of unsupported [th].
+            let tbl = `[table]`;
+            tbl += `[tr][td][b]#[/b][/td][td][b]Member[/b][/td][td][b]Hits[/b][/td][td][b]Ast[/b][/td][td][b]Taken[/b][/td][td][b]Bnt (P/On)[/b][/td][td][b]Adj[/b][/td][td][b]Score[/b][/td][td][b]Final Balance[/b][/td][/tr]`;
 
             rows.forEach((r, idx) => {
-                const netAdjStr = (r.netBountyAdj || 0) === 0 ? '—' : ((r.netBountyAdj > 0 ? '+' : '-') + fmt(Math.abs(r.netBountyAdj)));
-                bb += `[tr][td]${idx + 1}[/td][td][url=https://www.torn.com/profiles.php?XID=${r.id}]${r.name}[/url][/td][td]${r.warH}[/td][td]${r.astH}[/td][td]${r.timesHit}[/td][td]${r.bountiesCount}[/td][td]${r.bountiesReceivedCount || 0}[/td][td]${netAdjStr}[/td][td]${r.score}[/td][td][b][color=#10b981]${fmt(r.finalPayout)}[/color][/b][/td][/tr]\n`;
-            });
-            bb += `[/table]\n`;
+                const netAdj = (r.netBountyAdj || 0) + (r.manualAdj || 0);
+                const adjCell = netAdj === 0 ? '—' : ((netAdj > 0 ? '+' : '-') + fmt(Math.abs(netAdj)));
+                const bntCell = `${r.bountiesCount || 0} / ${r.bountiesReceivedCount || 0}`;
+                let balCell = `$0`;
+                if (r.finalPayout > 0) balCell = `[color=#16a34a][b]${fmt(r.finalPayout)}[/b][/color]`;
+                else if (r.finalPayout < 0) balCell = `[color=#dc2626][b]${fmt(r.finalPayout)} (OWES)[/b][/color]`;
 
-            navigator.clipboard.writeText(bb).then(() => {
-                showToast('📝 Torn Forum BBCode table copied to clipboard!', 'green');
+                tbl += `[tr][td]${idx + 1}[/td][td][url=https://www.torn.com/profiles.php?XID=${r.id}]${r.name}[/url][/td][td]${r.warH}[/td][td]${r.astH}[/td][td]${r.timesHit}[/td][td]${bntCell}[/td][td]${adjCell}[/td][td]${fmtScore(r.score)}[/td][td]${balCell}[/td][/tr]`;
+            });
+
+            const netTotCell = totalOwed > 0
+                ? `[color=#16a34a][b]${fmt(totalPay)}[/b][/color] / [color=#dc2626][b]${fmt(-totalOwed)}[/b][/color]`
+                : `[color=#16a34a][b]${fmt(totalPay)}[/b][/color]`;
+            tbl += `[tr][td][b]—[/b][/td][td][b]TOTALS (${rows.length})[/b][/td][td][b]${totalWarH}[/b][/td][td][b]${totalAst}[/b][/td][td][b]${totalTaken}[/b][/td][td][b]${totalBnt} / ${totalBntOn}[/b][/td][td][b]—[/b][/td][td][b]${fmtScore(totalScore)}[/b][/td][td]${netTotCell}[/td][/tr]`;
+            tbl += `[/table]\n`;
+
+            navigator.clipboard.writeText(bb + tbl).then(() => {
+                showToast('📝 Fixed Torn BBCode table copied to clipboard!', 'green');
             });
         }
 
         function copyPayouts() {
-            let text = 'Member\tWar Hits\tScore\tAssists\tTimes Hit\tDefends Won\tBounties Placed\tBounty Spent\tBounties On Member\tBounty Cost 1.5x\tAdj Hits\tBounty Reimb\tTarget Deduct\tNet Bounty Adj\tPayout\n';
             const rows = window.lastRenderedLedgerRows || [];
-            rows.forEach(r => {
-                text += `${r.name} [${r.id}]\t${r.warH}\t${r.score}\t${r.astH}\t${r.timesHit}\t${r.defendsWon}\t${r.bountiesCount}\t${r.bountyCashSpent}\t${r.bountiesReceivedCount || 0}\t${r.bountiesReceivedCost15x || 0}\t${r.adjH.toFixed(2)}\t${r.reimbursement}\t${r.actualTargetDeducted || 0}\t${r.netBountyAdj || 0}\t${r.finalPayout}\n`;
+            if (!rows.length) {
+                showToast('No ledger rows to copy. Please load a war first.', 'amber');
+                return;
+            }
+            const warId = window.currentReportId || 'War';
+            const enemyName = window.currentWarMetadata?.enemyName || 'Enemy';
+            const memberPool = parseMoney(document.getElementById('kpi-pool')?.innerText);
+            const effectivePPH = document.getElementById('kpi-pph')?.innerText || '$0';
+
+            const lines = [];
+            lines.push(`War #${warId} vs ${enemyName}\tMember Pool: ${fmt(memberPool)}\tEffective PPH: ${effectivePPH}`);
+            lines.push(['Rank', 'Member', 'Torn ID', 'War Hits', 'Avg FF', 'Assists', 'Times Hit', 'War Score', 'Bounties Placed', 'Bounties On Member', 'Bounty Adj.', 'Manual Adj.', 'Final Balance', 'Type'].join('\t'));
+
+            let sumH = 0, sumA = 0, sumT = 0, sumS = 0, sumBP = 0, sumBO = 0, sumBA = 0, sumMA = 0, sumBal = 0;
+            rows.forEach((r, idx) => {
+                const status = r.finalPayout > 0 ? 'PAYOUT' : (r.finalPayout < 0 ? 'OWES FACTION' : 'NO PAY');
+                const bAdj = r.netBountyAdj || 0;
+                const mAdj = r.manualAdj || 0;
+                sumH += r.warH || 0;
+                sumA += r.astH || 0;
+                sumT += r.timesHit || 0;
+                sumS += r.score || 0;
+                sumBP += r.bountiesCount || 0;
+                sumBO += r.bountiesReceivedCount || 0;
+                sumBA += bAdj;
+                sumMA += mAdj;
+                sumBal += r.finalPayout || 0;
+
+                lines.push([
+                    idx + 1,
+                    r.name,
+                    r.id,
+                    r.warH || 0,
+                    r.avgFF,
+                    r.astH || 0,
+                    r.timesHit || 0,
+                    Number(r.score || 0).toFixed(2),
+                    r.bountiesCount || 0,
+                    r.bountiesReceivedCount || 0,
+                    fmt(bAdj),
+                    fmt(mAdj),
+                    fmt(r.finalPayout),
+                    status
+                ].join('\t'));
             });
-            navigator.clipboard.writeText(text).then(() => {
-                showToast('📋 Tab-separated payout ledger copied to clipboard!', 'green');
+
+            lines.push([
+                'TOTALS',
+                `${rows.length} Members`,
+                '',
+                sumH,
+                '',
+                sumA,
+                sumT,
+                sumS.toFixed(2),
+                sumBP,
+                sumBO,
+                fmt(sumBA),
+                fmt(sumMA),
+                fmt(sumBal),
+                ''
+            ].join('\t'));
+
+            navigator.clipboard.writeText(lines.join('\n')).then(() => {
+                showToast('📋 Clean spreadsheet TSV copied (paste into Google Sheets / Excel)!', 'green');
             });
         }
 
@@ -3571,7 +4085,7 @@
                     headers: getPayoutAuthHeaders({ 'Content-Type': 'application/json' }),
                     body: JSON.stringify({
                         warId,
-                        rows: rows.map(r => ({
+                        rows: rows.filter(r => r.finalPayout > 0).map(r => ({
                             playerId: r.id,
                             playerName: r.name,
                             expectedAmount: r.finalPayout
@@ -3596,47 +4110,434 @@
             }
         }
 
-        async function postPayoutsToDiscord() {
+        // ─── Faction Newsletter Payout Sheet Modal & Generators ───────────
+        let newsletterPreviewTheme = 'dark';
+
+        function openNewsletterModal() {
             const rows = window.lastRenderedLedgerRows || [];
             if (!rows.length) {
-                showToast('Load a war report first before posting to Discord.', 'amber');
+                showToast('Load a war report first before generating the Newsletter Sheet.', 'amber');
                 return;
             }
-            const btn = document.getElementById('btn-post-discord-payout');
-            if (btn) btn.disabled = true;
-            try {
-                const res = await fetch('/api/payout/post-discord', {
-                    method: 'POST',
-                    headers: getPayoutAuthHeaders({ 'Content-Type': 'application/json' }),
-                    body: JSON.stringify({
-                        warId: window.currentReportId || 'Latest',
-                        enemyName: window.currentWarMetadata?.enemyName || 'Enemy Faction',
-                        cacheSales: parseMoney(document.getElementById('inp-cache')?.value),
-                        deductions: parseMoney(document.getElementById('kpi-deductions')?.innerText),
-                        memberPool: parseMoney(document.getElementById('kpi-pool')?.innerText),
-                        totalHits: document.getElementById('kpi-hits')?.innerText || '0',
-                        effectivePph: document.getElementById('kpi-pph')?.innerText || '$0',
-                        rows: rows.slice(0, 25).map(r => ({
-                            id: r.id,
-                            name: r.name,
-                            warH: r.warH,
-                            finalPayout: r.finalPayout,
-                            isPaid: Boolean(r.isPaid),
-                            autoVerified: Boolean(r.autoVerified)
-                        }))
-                    })
+            const modal = document.getElementById('newsletter-sheet-modal');
+            if (!modal) return;
+            renderNewsletterPreview();
+            modal.classList.add('active');
+            modal.style.display = 'flex';
+        }
+
+        function closeNewsletterModal() {
+            const modal = document.getElementById('newsletter-sheet-modal');
+            if (!modal) return;
+            modal.classList.remove('active');
+            modal.style.display = 'none';
+        }
+
+        function setNewsletterTheme(mode) {
+            newsletterPreviewTheme = mode === 'light' ? 'light' : 'dark';
+            const prev = document.getElementById('nl-sheet-preview');
+            if (prev) prev.classList.toggle('light-preview', newsletterPreviewTheme === 'light');
+            const btnD = document.getElementById('nl-theme-dark');
+            const btnL = document.getElementById('nl-theme-light');
+            if (btnD) btnD.className = newsletterPreviewTheme === 'dark' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+            if (btnL) btnL.className = newsletterPreviewTheme === 'light' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+            renderNewsletterPreview();
+        }
+
+        function getNewsletterReportData() {
+            const rows = window.lastRenderedLedgerRows || [];
+            const warId = window.currentReportId || 'War';
+            const war = window.currentWarMetadata || {};
+            const selMeta = window.currentWarSelectionMeta || {};
+            const enemyName = war.enemyName || selMeta.enemy || 'Enemy Faction';
+            const ourScore = Number(war.ourScore || selMeta.ourScore || 0);
+            const theirScore = Number(war.theirScore || selMeta.theirScore || 0);
+            const isLive = Boolean(war.isOngoing);
+            const outcome = isLive ? 'LIVE WAR' : (ourScore > theirScore ? 'VICTORY' : 'DEFEAT');
+            const dateStr = war.start ? new Date(war.start * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+            const durStr = (war.start && war.end) ? fmtDuration(war.start, war.end) : '';
+
+            const cacheSales = parseMoney(document.getElementById('inp-cache')?.value);
+            const deductions = parseMoney(document.getElementById('kpi-deductions')?.innerText);
+            const memberPool = parseMoney(document.getElementById('kpi-pool')?.innerText);
+            const effectivePPH = document.getElementById('kpi-pph')?.innerText || '$0';
+            const totalHits = document.getElementById('kpi-hits')?.innerText || '0';
+
+            const positiveRows = rows.filter(r => r.finalPayout > 0);
+            const owedRows = rows.filter(r => r.finalPayout < 0).sort((a, b) => a.finalPayout - b.finalPayout);
+            const totalPayout = positiveRows.reduce((s, r) => s + r.finalPayout, 0);
+            const totalOwed = owedRows.reduce((s, r) => s + Math.abs(r.finalPayout), 0);
+            const sumHits = rows.reduce((s, r) => s + (r.warH || 0), 0);
+            const sumAssists = rows.reduce((s, r) => s + (r.astH || 0), 0);
+            const sumTaken = rows.reduce((s, r) => s + (r.timesHit || 0), 0);
+            const sumScore = rows.reduce((s, r) => s + (r.score || 0), 0);
+            const sumBntPlaced = rows.reduce((s, r) => s + (r.bountiesCount || 0), 0);
+            const sumBntOn = rows.reduce((s, r) => s + (r.bountiesReceivedCount || 0), 0);
+
+            return {
+                rows, warId, enemyName, ourScore, theirScore, outcome, dateStr, durStr,
+                cacheSales, deductions, memberPool, effectivePPH, totalHits,
+                positiveRows, owedRows, totalPayout, totalOwed,
+                sumHits, sumAssists, sumTaken, sumScore, sumBntPlaced, sumBntOn
+            };
+        }
+
+        function buildNewsletterHtml(mode = 'torn') {
+            const d = getNewsletterReportData();
+            const isLight = mode === 'light';
+            const hdrBg = isLight ? '#e2e8f0' : (mode === 'dark' ? '#1e293b' : '#334155');
+            const hdrTxt = isLight ? '#0f172a' : (mode === 'dark' ? '#f8fafc' : '#ffffff');
+            const borderCol = isLight ? '#cbd5e1' : '#64748b';
+            const zebraBg = mode === 'dark' ? 'rgba(255,255,255,0.025)' : (mode === 'light' ? '#f8fafc' : '');
+            const mutCol = isLight ? '#475569' : '#94a3b8';
+            const greenCol = isLight ? '#15803d' : '#16a34a';
+            const redCol = isLight ? '#dc2626' : '#ef4444';
+            const totBg = isLight ? '#f1f5f9' : (mode === 'dark' ? 'rgba(16,185,129,0.08)' : '');
+
+            let h = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.45;">`;
+            h += `<h2 style="margin:0 0 6px 0;font-size:17px;">🏆 Ranked War Payout Sheet — War #${escHtml(d.warId)} vs ${escHtml(d.enemyName)}</h2>`;
+            h += `<p style="margin:0 0 12px 0;color:${mutCol};font-size:12px;"><strong>${d.outcome}</strong> (${d.ourScore.toLocaleString()} – ${d.theirScore.toLocaleString()})${d.dateStr ? ' • ' + escHtml(d.dateStr) : ''}${d.durStr ? ' • ' + escHtml(d.durStr) : ''}</p>`;
+
+            h += `<table border="1" cellpadding="6" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${borderCol};margin-bottom:14px;font-size:12px;">`;
+            h += `<tr style="background:${hdrBg};color:${hdrTxt};">`;
+            h += `<th align="left" style="border:1px solid ${borderCol};padding:6px 8px;">Gross Caches</th>`;
+            h += `<th align="left" style="border:1px solid ${borderCol};padding:6px 8px;">Deductions</th>`;
+            h += `<th align="left" style="border:1px solid ${borderCol};padding:6px 8px;">Member Pool</th>`;
+            h += `<th align="left" style="border:1px solid ${borderCol};padding:6px 8px;">Adj. Hits</th>`;
+            h += `<th align="left" style="border:1px solid ${borderCol};padding:6px 8px;">Effective PPH</th>`;
+            h += `<th align="left" style="border:1px solid ${borderCol};padding:6px 8px;">${d.totalOwed > 0 ? 'Disbursal / Owed' : 'Total Payouts'}</th>`;
+            h += `</tr><tr>`;
+            h += `<td style="border:1px solid ${borderCol};padding:6px 8px;"><strong>${fmt(d.cacheSales)}</strong></td>`;
+            h += `<td style="border:1px solid ${borderCol};padding:6px 8px;"><strong>${fmt(d.deductions)}</strong></td>`;
+            h += `<td style="border:1px solid ${borderCol};padding:6px 8px;"><strong>${fmt(d.memberPool)}</strong></td>`;
+            h += `<td style="border:1px solid ${borderCol};padding:6px 8px;"><strong>${escHtml(d.totalHits)}</strong></td>`;
+            h += `<td style="border:1px solid ${borderCol};padding:6px 8px;"><strong>${escHtml(d.effectivePPH)}</strong></td>`;
+            h += `<td style="border:1px solid ${borderCol};padding:6px 8px;"><strong style="color:${greenCol};">${fmt(d.totalPayout)}</strong>${d.totalOwed > 0 ? ` <span style="color:${redCol};font-weight:bold;">(${fmt(-d.totalOwed)})</span>` : ''}</td>`;
+            h += `</tr></table>`;
+
+            h += `<table border="1" cellpadding="5" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${borderCol};font-size:12px;">`;
+            h += `<thead><tr style="background:${hdrBg};color:${hdrTxt};">`;
+            h += `<th align="center" style="border:1px solid ${borderCol};padding:6px 7px;">#</th>`;
+            h += `<th align="left" style="border:1px solid ${borderCol};padding:6px 8px;">Member</th>`;
+            h += `<th align="right" style="border:1px solid ${borderCol};padding:6px 7px;">Hits</th>`;
+            h += `<th align="right" style="border:1px solid ${borderCol};padding:6px 7px;">Ast</th>`;
+            h += `<th align="right" style="border:1px solid ${borderCol};padding:6px 7px;">Taken</th>`;
+            h += `<th align="right" style="border:1px solid ${borderCol};padding:6px 7px;">Score</th>`;
+            h += `<th align="center" style="border:1px solid ${borderCol};padding:6px 7px;">Bnt (P/On)</th>`;
+            h += `<th align="right" style="border:1px solid ${borderCol};padding:6px 7px;">Adj.</th>`;
+            h += `<th align="right" style="border:1px solid ${borderCol};padding:6px 8px;">Final Balance</th>`;
+            h += `</tr></thead><tbody>`;
+
+            d.rows.forEach((r, idx) => {
+                const bgStyle = (idx % 2 === 1 && zebraBg) ? `background:${zebraBg};` : '';
+                const netAdj = (r.netBountyAdj || 0) + (r.manualAdj || 0);
+                const adjTxt = netAdj === 0 ? '—' : ((netAdj > 0 ? '+' : '') + fmt(netAdj));
+                const adjCol = netAdj > 0 ? greenCol : (netAdj < 0 ? redCol : mutCol);
+                const balCol = r.finalPayout > 0 ? greenCol : (r.finalPayout < 0 ? redCol : mutCol);
+                const balTxt = r.finalPayout < 0 ? `${fmt(r.finalPayout)} (OWES)` : fmt(r.finalPayout);
+
+                h += `<tr style="${bgStyle}">`;
+                h += `<td align="center" style="border:1px solid ${borderCol};padding:5px 7px;">${idx + 1}</td>`;
+                h += `<td style="border:1px solid ${borderCol};padding:5px 8px;"><strong><a href="https://www.torn.com/profiles.php?XID=${r.id}" target="_blank" style="color:inherit;text-decoration:none;">${escHtml(r.name)}</a></strong> <span style="color:${mutCol};font-size:11px;">[${r.id}]</span></td>`;
+                h += `<td align="right" style="border:1px solid ${borderCol};padding:5px 7px;">${r.warH || 0}</td>`;
+                h += `<td align="right" style="border:1px solid ${borderCol};padding:5px 7px;">${r.astH || 0}</td>`;
+                h += `<td align="right" style="border:1px solid ${borderCol};padding:5px 7px;">${r.timesHit || 0}</td>`;
+                h += `<td align="right" style="border:1px solid ${borderCol};padding:5px 7px;">${fmtScore(r.score)}</td>`;
+                h += `<td align="center" style="border:1px solid ${borderCol};padding:5px 7px;">${r.bountiesCount || 0} / ${r.bountiesReceivedCount || 0}</td>`;
+                h += `<td align="right" style="border:1px solid ${borderCol};padding:5px 7px;color:${adjCol};">${adjTxt}</td>`;
+                h += `<td align="right" style="border:1px solid ${borderCol};padding:5px 8px;color:${balCol};"><strong>${balTxt}</strong></td>`;
+                h += `</tr>`;
+            });
+
+            h += `<tr style="${totBg ? 'background:' + totBg + ';' : ''}font-weight:bold;">`;
+            h += `<td align="center" style="border:1px solid ${borderCol};padding:6px 7px;">—</td>`;
+            h += `<td style="border:1px solid ${borderCol};padding:6px 8px;"><strong>TOTALS (${d.rows.length} Members)</strong></td>`;
+            h += `<td align="right" style="border:1px solid ${borderCol};padding:6px 7px;"><strong>${d.sumHits}</strong></td>`;
+            h += `<td align="right" style="border:1px solid ${borderCol};padding:6px 7px;"><strong>${d.sumAssists}</strong></td>`;
+            h += `<td align="right" style="border:1px solid ${borderCol};padding:6px 7px;"><strong>${d.sumTaken}</strong></td>`;
+            h += `<td align="right" style="border:1px solid ${borderCol};padding:6px 7px;"><strong>${fmtScore(d.sumScore)}</strong></td>`;
+            h += `<td align="center" style="border:1px solid ${borderCol};padding:6px 7px;"><strong>${d.sumBntPlaced} / ${d.sumBntOn}</strong></td>`;
+            h += `<td align="right" style="border:1px solid ${borderCol};padding:6px 7px;">—</td>`;
+            h += `<td align="right" style="border:1px solid ${borderCol};padding:6px 8px;"><strong style="color:${greenCol};">${fmt(d.totalPayout)}</strong></td>`;
+            h += `</tr></tbody></table>`;
+
+            if (d.owedRows.length > 0) {
+                h += `<h3 style="margin:14px 0 6px 0;font-size:14px;color:${redCol};">⚠️ Balances Owed Back to Faction (${d.owedRows.length} Member${d.owedRows.length > 1 ? 's' : ''} — Total ${fmt(-d.totalOwed)})</h3>`;
+                h += `<table border="1" cellpadding="5" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${borderCol};font-size:12px;">`;
+                h += `<thead><tr style="background:${hdrBg};color:${hdrTxt};"><th align="left" style="border:1px solid ${borderCol};padding:5px 8px;">Member</th><th align="center" style="border:1px solid ${borderCol};padding:5px 7px;">Bounties On Member</th><th align="right" style="border:1px solid ${borderCol};padding:5px 7px;">Bounty Cost (1.5×)</th><th align="right" style="border:1px solid ${borderCol};padding:5px 7px;">Manual Adj.</th><th align="right" style="border:1px solid ${borderCol};padding:5px 8px;">Amount Owed</th></tr></thead><tbody>`;
+                d.owedRows.forEach(r => {
+                    h += `<tr><td style="border:1px solid ${borderCol};padding:5px 8px;"><strong>${escHtml(r.name)}</strong> [${r.id}]</td><td align="center" style="border:1px solid ${borderCol};padding:5px 7px;">${r.bountiesReceivedCount || 0}</td><td align="right" style="border:1px solid ${borderCol};padding:5px 7px;">${r.targetBountyDeduct > 0 ? fmt(-r.targetBountyDeduct) : '—'}</td><td align="right" style="border:1px solid ${borderCol};padding:5px 7px;">${r.manualAdj !== 0 ? fmt(r.manualAdj) : '—'}</td><td align="right" style="border:1px solid ${borderCol};padding:5px 8px;color:${redCol};"><strong>${fmt(r.finalPayout)}</strong></td></tr>`;
                 });
-                const data = await res.json();
-                if (!data.success) {
-                    showToast(`Discord post failed: ${data.error || 'Unknown error'}`, 'red');
+                h += `</tbody></table>`;
+            }
+
+            h += `</div>`;
+            return h;
+        }
+
+        function renderNewsletterPreview() {
+            const prev = document.getElementById('nl-sheet-preview');
+            if (!prev) return;
+            prev.classList.toggle('light-preview', newsletterPreviewTheme === 'light');
+            prev.innerHTML = buildNewsletterHtml(newsletterPreviewTheme);
+        }
+
+        async function copyNewsletterRichTable() {
+            const htmlStr = buildNewsletterHtml('torn');
+            const d = getNewsletterReportData();
+            const plainLines = [`Ranked War Payout Sheet — War #${d.warId} vs ${d.enemyName} | Pool: ${fmt(d.memberPool)} | PPH: ${d.effectivePPH}`];
+            d.rows.forEach((r, idx) => {
+                plainLines.push(`${idx + 1}. ${r.name} [${r.id}] | Hits: ${r.warH} | Score: ${fmtScore(r.score)} | Balance: ${fmt(r.finalPayout)}${r.finalPayout < 0 ? ' (OWES)' : ''}`);
+            });
+            const plainStr = plainLines.join('\n');
+
+            try {
+                if (typeof ClipboardItem === 'function' && navigator.clipboard && navigator.clipboard.write) {
+                    const item = new ClipboardItem({
+                        'text/html': new Blob([htmlStr], { type: 'text/html' }),
+                        'text/plain': new Blob([plainStr], { type: 'text/plain' })
+                    });
+                    await navigator.clipboard.write([item]);
+                    showToast('📋 Rich newsletter table copied! Paste (Ctrl+V) directly into Torn Newsletter.', 'green');
                     return;
                 }
-                showToast('📢 Finalized payout summary posted to Discord!', 'green');
-            } catch (err) {
-                showToast(`Discord post failed: ${err.message}`, 'red');
-            } finally {
-                if (btn) btn.disabled = false;
+            } catch (_) {}
+
+            // Fallback: temporarily copy rendered HTML selection
+            const temp = document.createElement('div');
+            temp.style.position = 'fixed';
+            temp.style.left = '-9999px';
+            temp.style.background = '#ffffff';
+            temp.style.color = '#000000';
+            temp.innerHTML = htmlStr;
+            document.body.appendChild(temp);
+            const range = document.createRange();
+            range.selectNodeContents(temp);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            const ok = document.execCommand('copy');
+            sel.removeAllRanges();
+            document.body.removeChild(temp);
+            if (ok) {
+                showToast('📋 Rich newsletter table copied! Paste directly into Torn Newsletter.', 'green');
+            } else {
+                copyBBCode();
             }
+        }
+
+        function downloadNewsletterPNG() {
+            const d = getNewsletterReportData();
+            if (!d.rows.length) return;
+
+            const scale = 2;
+            const width = 980;
+            const padX = 28;
+            const hdrH = 128;
+            const colHdrH = 30;
+            const rowH = 26;
+            const owedSectionH = d.owedRows.length > 0 ? (64 + (d.owedRows.length + 1) * 26) : 0;
+            const footerH = 36;
+            const height = hdrH + colHdrH + (d.rows.length + 1) * rowH + owedSectionH + footerH;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = width * scale;
+            canvas.height = height * scale;
+            const ctx = canvas.getContext('2d');
+            ctx.scale(scale, scale);
+
+            // Background
+            ctx.fillStyle = '#0c1017';
+            ctx.fillRect(0, 0, width, height);
+
+            // Top accent bar
+            const grad = ctx.createLinearGradient(0, 0, width, 0);
+            grad.addColorStop(0, '#10b981');
+            grad.addColorStop(0.5, '#3b82f6');
+            grad.addColorStop(1, '#f59e0b');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, width, 4);
+
+            // Header title
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = 'bold 20px Inter, Arial, sans-serif';
+            ctx.fillText(`RANKED WAR PAYOUT SHEET — WAR #${d.warId} vs ${d.enemyName}`, padX, 34);
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '600 12px Inter, Arial, sans-serif';
+            ctx.fillText(`${d.outcome} (${d.ourScore.toLocaleString()} – ${d.theirScore.toLocaleString()})${d.dateStr ? '   •   ' + d.dateStr : ''}${d.durStr ? '   •   ' + d.durStr : ''}`, padX, 55);
+
+            // Summary KPI strip
+            const kpis = [
+                { lbl: 'GROSS CACHES', val: fmt(d.cacheSales), col: '#f8fafc' },
+                { lbl: 'DEDUCTIONS', val: fmt(d.deductions), col: '#f59e0b' },
+                { lbl: 'MEMBER POOL', val: fmt(d.memberPool), col: '#3b82f6' },
+                { lbl: 'EFFECTIVE PPH', val: d.effectivePPH, col: '#10b981' },
+                { lbl: 'TOTAL PAYOUTS', val: fmt(d.totalPayout), col: '#10b981' },
+                { lbl: 'OWED BACK', val: d.totalOwed > 0 ? fmt(-d.totalOwed) : '$0', col: d.totalOwed > 0 ? '#ef4444' : '#64748b' }
+            ];
+            const cardGap = 8;
+            const cardW = (width - padX * 2 - cardGap * (kpis.length - 1)) / kpis.length;
+            kpis.forEach((k, idx) => {
+                const cx = padX + idx * (cardW + cardGap);
+                ctx.fillStyle = '#121824';
+                ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+                ctx.lineWidth = 1;
+                ctx.fillRect(cx, 68, cardW, 46);
+                ctx.strokeRect(cx, 68, cardW, 46);
+
+                ctx.fillStyle = '#64748b';
+                ctx.font = 'bold 9.5px Inter, Arial, sans-serif';
+                ctx.fillText(k.lbl, cx + 10, 84);
+
+                ctx.fillStyle = k.col;
+                ctx.font = 'bold 13.5px "JetBrains Mono", Consolas, monospace';
+                ctx.fillText(k.val, cx + 10, 104);
+            });
+
+            // Table columns
+            const cols = [
+                { label: '#', x: padX + 8, align: 'left' },
+                { label: 'MEMBER', x: padX + 42, align: 'left' },
+                { label: 'HITS', x: padX + 340, align: 'right' },
+                { label: 'AST', x: padX + 400, align: 'right' },
+                { label: 'TAKEN', x: padX + 470, align: 'right' },
+                { label: 'SCORE', x: padX + 575, align: 'right' },
+                { label: 'BNT (P/ON)', x: padX + 675, align: 'right' },
+                { label: 'ADJ.', x: padX + 785, align: 'right' },
+                { label: 'FINAL BALANCE', x: width - padX - 8, align: 'right' }
+            ];
+
+            let y = hdrH;
+            ctx.fillStyle = '#182030';
+            ctx.fillRect(padX, y, width - padX * 2, colHdrH);
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = 'bold 10.5px Inter, Arial, sans-serif';
+            cols.forEach(c => {
+                ctx.textAlign = c.align;
+                ctx.fillText(c.label, c.x, y + 19);
+            });
+            y += colHdrH;
+
+            d.rows.forEach((r, idx) => {
+                ctx.fillStyle = idx % 2 === 1 ? '#111622' : '#0d121b';
+                ctx.fillRect(padX, y, width - padX * 2, rowH);
+                ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+                ctx.beginPath();
+                ctx.moveTo(padX, y + rowH);
+                ctx.lineTo(width - padX, y + rowH);
+                ctx.stroke();
+
+                const netAdj = (r.netBountyAdj || 0) + (r.manualAdj || 0);
+                const adjTxt = netAdj === 0 ? '—' : ((netAdj > 0 ? '+' : '') + fmt(netAdj));
+                const balTxt = r.finalPayout < 0 ? `${fmt(r.finalPayout)} OWES` : fmt(r.finalPayout);
+
+                ctx.font = '600 11.5px "JetBrains Mono", Consolas, monospace';
+                ctx.textAlign = 'left';
+                ctx.fillStyle = '#64748b';
+                ctx.fillText(String(idx + 1), cols[0].x, y + 17);
+
+                ctx.font = '700 12px Inter, Arial, sans-serif';
+                ctx.fillStyle = '#f8fafc';
+                ctx.fillText(`${r.name} [${r.id}]`.slice(0, 32), cols[1].x, y + 17);
+
+                ctx.font = '600 11.5px "JetBrains Mono", Consolas, monospace';
+                ctx.textAlign = 'right';
+                ctx.fillStyle = '#3b82f6';
+                ctx.fillText(String(r.warH || 0), cols[2].x, y + 17);
+                ctx.fillStyle = '#94a3b8';
+                ctx.fillText(String(r.astH || 0), cols[3].x, y + 17);
+                ctx.fillStyle = (r.timesHit || 0) > 0 ? '#e63946' : '#64748b';
+                ctx.fillText(String(r.timesHit || 0), cols[4].x, y + 17);
+                ctx.fillStyle = '#f59e0b';
+                ctx.fillText(fmtScore(r.score), cols[5].x, y + 17);
+                ctx.fillStyle = '#cbd5e1';
+                ctx.fillText(`${r.bountiesCount || 0} / ${r.bountiesReceivedCount || 0}`, cols[6].x, y + 17);
+
+                ctx.fillStyle = netAdj > 0 ? '#10b981' : (netAdj < 0 ? '#ef4444' : '#64748b');
+                ctx.fillText(adjTxt, cols[7].x, y + 17);
+
+                ctx.font = 'bold 12px "JetBrains Mono", Consolas, monospace';
+                ctx.fillStyle = r.finalPayout > 0 ? '#10b981' : (r.finalPayout < 0 ? '#ef4444' : '#64748b');
+                ctx.fillText(balTxt, cols[8].x, y + 17);
+                y += rowH;
+            });
+
+            // Totals row
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.10)';
+            ctx.fillRect(padX, y, width - padX * 2, rowH);
+            ctx.font = 'bold 11.5px Inter, Arial, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillText(`TOTALS (${d.rows.length} Members)`, cols[1].x, y + 17);
+            ctx.font = 'bold 11.5px "JetBrains Mono", Consolas, monospace';
+            ctx.textAlign = 'right';
+            ctx.fillText(String(d.sumHits), cols[2].x, y + 17);
+            ctx.fillText(String(d.sumAssists), cols[3].x, y + 17);
+            ctx.fillText(String(d.sumTaken), cols[4].x, y + 17);
+            ctx.fillText(fmtScore(d.sumScore), cols[5].x, y + 17);
+            ctx.fillText(`${d.sumBntPlaced} / ${d.sumBntOn}`, cols[6].x, y + 17);
+            ctx.fillStyle = '#10b981';
+            ctx.fillText(fmt(d.totalPayout), cols[8].x, y + 17);
+            y += rowH;
+
+            // Owed back section if applicable
+            if (d.owedRows.length > 0) {
+                y += 18;
+                ctx.textAlign = 'left';
+                ctx.fillStyle = '#ef4444';
+                ctx.font = 'bold 13px Inter, Arial, sans-serif';
+                ctx.fillText(`⚠️ BALANCES OWED BACK TO FACTION (${d.owedRows.length} Member${d.owedRows.length > 1 ? 's' : ''} — Total ${fmt(-d.totalOwed)})`, padX, y + 12);
+                y += 22;
+
+                ctx.fillStyle = '#182030';
+                ctx.fillRect(padX, y, width - padX * 2, 24);
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = 'bold 10.5px Inter, Arial, sans-serif';
+                ctx.fillText('MEMBER', padX + 10, y + 16);
+                ctx.textAlign = 'right';
+                ctx.fillText('BOUNTIES ON MEMBER', padX + 540, y + 16);
+                ctx.fillText('BOUNTY COST (1.5×)', padX + 740, y + 16);
+                ctx.fillText('AMOUNT OWED', width - padX - 10, y + 16);
+                y += 24;
+
+                d.owedRows.forEach((r, idx) => {
+                    ctx.fillStyle = idx % 2 === 1 ? '#111622' : '#0d121b';
+                    ctx.fillRect(padX, y, width - padX * 2, 26);
+                    ctx.textAlign = 'left';
+                    ctx.fillStyle = '#f8fafc';
+                    ctx.font = '700 12px Inter, Arial, sans-serif';
+                    ctx.fillText(`${r.name} [${r.id}]`, padX + 10, y + 17);
+                    ctx.textAlign = 'right';
+                    ctx.font = '600 11.5px "JetBrains Mono", Consolas, monospace';
+                    ctx.fillStyle = '#cbd5e1';
+                    ctx.fillText(String(r.bountiesReceivedCount || 0), padX + 540, y + 17);
+                    ctx.fillText(r.targetBountyDeduct > 0 ? fmt(-r.targetBountyDeduct) : '—', padX + 740, y + 17);
+                    ctx.fillStyle = '#ef4444';
+                    ctx.font = 'bold 12px "JetBrains Mono", Consolas, monospace';
+                    ctx.fillText(fmt(r.finalPayout), width - padX - 10, y + 17);
+                    y += 26;
+                });
+            }
+
+            // Footer
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#64748b';
+            ctx.font = '600 10.5px Inter, Arial, sans-serif';
+            ctx.fillText(`Generated by FactionOS War Payouts  •  War #${d.warId}  •  Adj. Hits: ${d.totalHits}`, padX, height - 12);
+
+            canvas.toBlob((blob) => {
+                if (!blob) return;
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `war_${d.warId}_payout_sheet.png`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast('🖼️ High-res War Payout Sheet PNG downloaded!', 'green');
+            }, 'image/png');
         }
 
         let myVaultLoaded = false;
