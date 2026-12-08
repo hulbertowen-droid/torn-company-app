@@ -3814,8 +3814,8 @@
                 markPaid(uid, true);
             }
 
-            showToast(`💸 Copied $${integerAmt.toLocaleString()} for ${name || ('User #' + uid)}! Opening Torn Vault...`, 'green');
-            window.open(`https://www.torn.com/factions.php?step=your#/tab=controls&option=give-to-user&giveMoneyTo=${uid}&money=${integerAmt}`, '_blank');
+            showToast(`💸 Copied $${integerAmt.toLocaleString()} for ${name || ('User #' + uid)}! Opening Torn Vault (Add to balance)...`, 'green');
+            window.open(`https://www.torn.com/factions.php?step=your#/tab=controls&option=give-to-user&addMoneyTo=${uid}&money=${integerAmt}`, '_blank');
         }
 
         function copyOwedNotice(uid, absAmt, name) {
