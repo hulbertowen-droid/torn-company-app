@@ -3815,7 +3815,7 @@
             }
 
             showToast(`💸 Copied $${integerAmt.toLocaleString()} for ${name || ('User #' + uid)}! Opening Torn Vault...`, 'green');
-            window.open(`https://www.torn.com/factions.php?step=your&giveMoneyTo=${uid}&money=${integerAmt}#/tab=controls&option=give-to-user`, '_blank');
+            window.open(`https://www.torn.com/factions.php?step=your#/tab=controls&option=give-to-user&giveMoneyTo=${uid}&money=${integerAmt}`, '_blank');
         }
 
         function copyOwedNotice(uid, absAmt, name) {

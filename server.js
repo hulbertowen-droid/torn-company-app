@@ -24500,7 +24500,7 @@ function buildBankRequestEmbed(req) {
 function getPreFilledVaultUrl(tornId, amount) {
     const id = String(tornId || '').trim();
     const amt = parseInt(amount, 10) || 0;
-    return `https://www.torn.com/factions.php?step=your&option=give-to-user&giveMoneyTo=${id}&addMoneyTo=${id}&money=${amt}#/tab=controls&option=give-to-user&giveMoneyTo=${id}&addMoneyTo=${id}&money=${amt}`;
+    return `https://www.torn.com/factions.php?step=your#/tab=controls&option=give-to-user&giveMoneyTo=${id}&money=${amt}`;
 }
 
 function buildBankRequestButtons(req) {
