@@ -17477,6 +17477,1093 @@ app.get('/api/travel-profits', async (req, res) => {
     }
 });
 
+// =====================================================
+// TRAVEL PROFIT DESK — PERSONAL BAZAAR EMPIRE & TRADE COST-BASIS ENGINE
+// Strictly player-isolated per authenticated Torn user
+// =====================================================
+const BAZAAR_PROFILES_DIR = path.join(__dirname, 'data', 'bazaar_profiles');
+try {
+    if (!fs.existsSync(BAZAAR_PROFILES_DIR)) fs.mkdirSync(BAZAAR_PROFILES_DIR, { recursive: true });
+} catch (_) {}
+
+const bazaarRollingPsCache = new Map(); // playerId -> { ts, d7, d30 }
+
+function resolveStrictPersonalUserKey(req) {
+    const rawKey = req.userTornKey || req.headers?.['x-api-key'] || req.query?.apiKey || '';
+    if (rawKey && rawKey !== 'null' && rawKey !== 'undefined' && String(rawKey).trim().length >= 16) {
+        return String(rawKey).trim();
+    }
+    const sessionPlayerId = req.userSession?.playerId ? String(req.userSession.playerId).trim() : '';
+    if (sessionPlayerId && typeof userKeys !== 'undefined' && userKeys && typeof userKeys.resolveUserApiKeyByTornId === 'function') {
+        const rec = userKeys.resolveUserApiKeyByTornId(sessionPlayerId);
+        if (rec && rec.key && rec.key.length >= 16) return rec.key;
+    }
+    return null;
+}
+
+function loadBazaarPlayerProfile(playerId) {
+    const safeId = String(playerId || '').replace(/\D+/g, '');
+    if (!safeId) return null;
+    const file = path.join(BAZAAR_PROFILES_DIR, `${safeId}.json`);
+    try {
+        if (fs.existsSync(file)) {
+            const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+            if (parsed && typeof parsed === 'object') {
+                parsed.salesById = parsed.salesById || {};
+                parsed.tradesById = parsed.tradesById || {};
+                parsed.itemSources = parsed.itemSources || {};
+                parsed.webTradeHints = parsed.webTradeHints || {};
+                parsed.yearlySnapshots = parsed.yearlySnapshots || {};
+                return parsed;
+            }
+        }
+    } catch (_) {}
+    return {
+        playerId: Number(safeId),
+        salesById: {},
+        tradesById: {},
+        itemSources: {},
+        webTradeHints: {},
+        yearlySnapshots: {},
+        oldestEventTsScanned: 0,
+        lastSyncAt: 0
+    };
+}
+
+function saveBazaarPlayerProfile(playerId, profile) {
+    const safeId = String(playerId || '').replace(/\D+/g, '');
+    if (!safeId || !profile) return;
+    // Cap stored sales events at 15,000 most recent to keep disk footprint compact
+    const saleEntries = Object.entries(profile.salesById || {});
+    if (saleEntries.length > 15000) {
+        saleEntries.sort((a, b) => (Number(b[1]?.ts || 0) - Number(a[1]?.ts || 0)));
+        const trimmed = {};
+        for (let i = 0; i < 15000; i++) trimmed[saleEntries[i][0]] = saleEntries[i][1];
+        profile.salesById = trimmed;
+    }
+    const file = path.join(BAZAAR_PROFILES_DIR, `${safeId}.json`);
+    try {
+        fs.writeFileSync(file, JSON.stringify(profile));
+    } catch (e) {
+        console.warn(`[BazaarProfile] Failed to write ${safeId}.json:`, e.message);
+    }
+}
+
+function buildForeignCheapestLookup(itemsCatalog) {
+    const map = {}; // itemId -> { country, flag, code, cost }
+    const merged = mergeYataAndPrometheusFeeds(cachedYataStocks, cachedPrometheusStocks);
+    for (const [cCode, prof] of Object.entries(TRAVEL_2_PROFILES)) {
+        const yStocks = Array.isArray(merged?.stocks?.[cCode]?.stocks) ? merged.stocks[cCode].stocks : [];
+        const fbList = (typeof FALLBACK_DESTINATIONS === 'object' && FALLBACK_DESTINATIONS[cCode]) ? FALLBACK_DESTINATIONS[cCode] : [];
+        const combined = [...yStocks, ...fbList];
+        for (const entry of combined) {
+            const id = Number(entry?.id || 0);
+            const cost = Number(entry?.cost || 0);
+            if (!id || cost <= 0) continue;
+            if (!map[id] || cost < map[id].cost) {
+                map[id] = { country: prof.country, flag: prof.flag, code: cCode, cost };
+            }
+        }
+    }
+    if (typeof CONTRABAND_ITEMS_META === 'object' && CONTRABAND_ITEMS_META) {
+        for (const cb of Object.values(CONTRABAND_ITEMS_META)) {
+            if (!cb?.id || !cb?.baseCost) continue;
+            if (!map[cb.id]) {
+                const cProf = Object.values(TRAVEL_2_PROFILES).find(p => p.country.toLowerCase() === String(cb.country || '').toLowerCase());
+                map[cb.id] = {
+                    country: cb.country || 'Abroad',
+                    flag: cProf?.flag || '✈️',
+                    code: cProf?.code || '',
+                    cost: Number(cb.baseCost)
+                };
+            }
+        }
+    }
+    return map;
+}
+
+function parseTradeDetailForPlayer(rawTrade, playerId, itemsCatalog) {
+    if (!rawTrade || !rawTrade.id) return null;
+    const myId = Number(playerId);
+    const u1 = rawTrade.user || {};
+    const u2 = rawTrade.trader || {};
+    const counterparty = Number(u1.id) === myId ? u2 : u1;
+
+    let myMoney = 0;
+    let theirMoney = 0;
+    const itemsReceived = [];
+    const itemsGiven = [];
+
+    for (const entry of (rawTrade.items || [])) {
+        const ownerId = Number(entry.user_id || 0);
+        const type = String(entry.type || '');
+        const det = entry.details || {};
+        if (type === 'Money') {
+            if (ownerId === myId) myMoney += Number(det.amount || 0);
+            else theirMoney += Number(det.amount || 0);
+        } else if (type === 'Item') {
+            const itemId = Number(det.id || 0);
+            const qty = Math.max(1, Number(det.amount || 1));
+            const catItem = itemsCatalog?.[itemId] || {};
+            const itemObj = {
+                itemId,
+                itemName: catItem.name || `Item #${itemId}`,
+                qty,
+                marketValue: Number(catItem.market_value || 0)
+            };
+            if (ownerId === myId) itemsGiven.push(itemObj);
+            else itemsReceived.push(itemObj);
+        }
+    }
+
+    const netCashPaid = Math.max(0, myMoney - theirMoney);
+    const netCashReceived = Math.max(0, theirMoney - myMoney);
+    const givenItemsMvTotal = itemsGiven.reduce((s, it) => s + (it.qty * it.marketValue), 0);
+    const receivedItemsMvTotal = itemsReceived.reduce((s, it) => s + (it.qty * it.marketValue), 0);
+    const totalOutlayValue = netCashPaid + (netCashReceived === 0 ? givenItemsMvTotal : 0);
+
+    let direction = 'other';
+    if (itemsReceived.length > 0 && (netCashPaid > 0 || (itemsGiven.length > 0 && netCashReceived === 0))) {
+        direction = 'buy'; // We acquired items!
+    } else if (itemsReceived.length > 0 && totalOutlayValue === 0 && netCashReceived === 0) {
+        direction = 'gift_in'; // Free items sent to us in trade
+    } else if (itemsGiven.length > 0 && netCashReceived > 0) {
+        direction = 'sell'; // We sold items via trade
+    }
+
+    const effectiveMvPct = (receivedItemsMvTotal > 0 && totalOutlayValue > 0)
+        ? Number(((totalOutlayValue / receivedItemsMvTotal) * 100).toFixed(2))
+        : (direction === 'gift_in' ? 0 : null);
+
+    // Allocate exact per-unit acquisition cost across received items
+    for (const it of itemsReceived) {
+        if (direction === 'gift_in') {
+            it.allocatedUnitCost = 0;
+        } else if (itemsReceived.length === 1 && totalOutlayValue > 0) {
+            it.allocatedUnitCost = Math.round(totalOutlayValue / it.qty);
+        } else if (receivedItemsMvTotal > 0 && totalOutlayValue > 0 && it.marketValue > 0) {
+            const shareOfTrade = (it.qty * it.marketValue) / receivedItemsMvTotal;
+            it.allocatedUnitCost = Math.round((totalOutlayValue * shareOfTrade) / it.qty);
+        } else {
+            it.allocatedUnitCost = it.marketValue > 0 ? Math.round(it.marketValue * 0.95) : 0;
+        }
+    }
+
+    // For outbound wholesale trades, also compute unit sell price in case user inspects them
+    for (const it of itemsGiven) {
+        if (itemsGiven.length === 1 && netCashReceived > 0) {
+            it.allocatedUnitPrice = Math.round(netCashReceived / it.qty);
+        } else if (givenItemsMvTotal > 0 && netCashReceived > 0 && it.marketValue > 0) {
+            const share = (it.qty * it.marketValue) / givenItemsMvTotal;
+            it.allocatedUnitPrice = Math.round((netCashReceived * share) / it.qty);
+        } else {
+            it.allocatedUnitPrice = it.marketValue;
+        }
+    }
+
+    return {
+        id: Number(rawTrade.id),
+        ts: Number(rawTrade.completed_at || rawTrade.timestamp || 0),
+        description: String(rawTrade.description || '').trim() || 'Trade',
+        traderId: Number(counterparty?.id || 0),
+        traderName: String(counterparty?.name || 'Trader'),
+        direction,
+        netCashPaid,
+        netCashReceived,
+        receivedItemsMvTotal,
+        effectiveMvPct,
+        itemsReceived,
+        itemsGiven
+    };
+}
+
+function parseBazaarEventsIntoProfile(eventsArr, profile, nameToIdMap) {
+    let addedSales = 0;
+    let oldestTsInBatch = Infinity;
+    let hitKnownEvent = false;
+
+    for (const ev of (eventsArr || [])) {
+        const evId = String(ev?.id || '');
+        const ts = Number(ev?.timestamp || 0);
+        const txt = String(ev?.event || '');
+        if (!evId || !ts || !txt) continue;
+        if (ts < oldestTsInBatch) oldestTsInBatch = ts;
+        if (profile.salesById[evId]) {
+            hitKnownEvent = true;
+            continue;
+        }
+
+        // Capture web trade hints (trade.php#step=view&ID=14101131) for web-URL Trade ID lookup
+        if (/trade\.php#step=view&ID=\d+/i.test(txt)) {
+            const idMatch = txt.match(/trade\.php#step=view&ID=(\d+)/i);
+            const pMatch = txt.match(/XID=(\d+)[^>]*>([^<]+)<\/a>/i);
+            const titleMatch = txt.match(/titled\s+"([^"]+)"/i);
+            if (idMatch) {
+                profile.webTradeHints[idMatch[1]] = {
+                    webId: idMatch[1],
+                    traderId: pMatch ? Number(pMatch[1]) : 0,
+                    traderName: pMatch ? pMatch[2].trim() : '',
+                    title: titleMatch ? titleMatch[1].trim() : '',
+                    ts
+                };
+            }
+        }
+
+        if (!/from your bazaar for \$/i.test(txt)) continue;
+
+        const linked = txt.match(/XID=(\d+)[^>]*>([^<]+)<\/a>\s+bought\s+([0-9,]+)\s*x\s+(.+?)\s+from your bazaar for \$([0-9,]+)/i);
+        if (linked) {
+            const buyerId = Number(linked[1]);
+            const buyerName = linked[2].trim();
+            const qty = Math.max(1, parseInt(linked[3].replace(/,/g, ''), 10) || 1);
+            const itemName = linked[4].trim();
+            const totalPrice = parseInt(linked[5].replace(/,/g, ''), 10) || 0;
+            const itemId = nameToIdMap.get(itemName.toLowerCase()) || 0;
+            profile.salesById[evId] = {
+                id: evId,
+                ts,
+                buyerId,
+                buyerName,
+                itemId,
+                itemName,
+                qty,
+                totalPrice,
+                unitPrice: Math.round(totalPrice / qty)
+            };
+            addedSales++;
+            continue;
+        }
+
+        const anon = txt.match(/([A-Za-z0-9_-]+)\s+bought\s+([0-9,]+)\s*x\s+(.+?)\s+from your bazaar for \$([0-9,]+)/i);
+        if (anon) {
+            const buyerName = anon[1].trim();
+            const qty = Math.max(1, parseInt(anon[2].replace(/,/g, ''), 10) || 1);
+            const itemName = anon[3].trim();
+            const totalPrice = parseInt(anon[4].replace(/,/g, ''), 10) || 0;
+            const itemId = nameToIdMap.get(itemName.toLowerCase()) || 0;
+            profile.salesById[evId] = {
+                id: evId,
+                ts,
+                buyerId: 0,
+                buyerName,
+                itemId,
+                itemName,
+                qty,
+                totalPrice,
+                unitPrice: Math.round(totalPrice / qty)
+            };
+            addedSales++;
+        }
+    }
+
+    return { addedSales, oldestTsInBatch, hitKnownEvent };
+}
+
+function assembleBazaarAnalyticsPayload(profile, userLive, psDeltas, itemsCatalog, foreignMap) {
+    const myId = Number(userLive.player_id);
+    const salesList = Object.values(profile.salesById || {}).sort((a, b) => b.ts - a.ts);
+    const tradesList = Object.values(profile.tradesById || {}).sort((a, b) => b.ts - a.ts);
+
+    // Map inbound trade purchases by itemKey (prefer itemId if > 0, else lowercase name)
+    const inboundTradesByItem = {};
+    for (const tr of tradesList) {
+        if (tr.direction !== 'buy' && tr.direction !== 'gift_in') continue;
+        for (const it of (tr.itemsReceived || [])) {
+            const key = it.itemId ? `id_${it.itemId}` : `nm_${String(it.itemName || '').toLowerCase()}`;
+            if (!inboundTradesByItem[key]) inboundTradesByItem[key] = [];
+            inboundTradesByItem[key].push({
+                tradeId: tr.id,
+                ts: tr.ts,
+                traderId: tr.traderId,
+                traderName: tr.traderName,
+                description: tr.description,
+                qty: it.qty,
+                unitCost: it.allocatedUnitCost,
+                effectiveMvPct: tr.effectiveMvPct
+            });
+        }
+    }
+
+    // Active bazaar shelf lookup
+    const rawShelf = Array.isArray(userLive.bazaar) ? userLive.bazaar : [];
+    const shelfByItemKey = {};
+    for (const b of rawShelf) {
+        const id = Number(b.ID || b.id || 0);
+        const nm = String(b.name || itemsCatalog?.[id]?.name || `Item #${id}`);
+        const key = id ? `id_${id}` : `nm_${nm.toLowerCase()}`;
+        shelfByItemKey[key] = {
+            itemId: id,
+            itemName: nm,
+            type: String(b.type || itemsCatalog?.[id]?.type || 'Item'),
+            qty: Number(b.quantity || 0),
+            price: Number(b.price || 0),
+            marketValue: Number(b.market_price || itemsCatalog?.[id]?.market_value || 0)
+        };
+    }
+
+    // Aggregate customers & hourly TCT heatmap & biggest single checkout
+    const customerMap = {};
+    const hourlySalesTct = new Array(24).fill(0);
+    const hourlyRevTct = new Array(24).fill(0);
+    let biggestSale = null;
+
+    // Group sales by buyer for visit detection (purchases separated by >15 mins count as a fresh return visit)
+    const salesAsc = [...salesList].reverse();
+    for (const s of salesAsc) {
+        const hr = new Date(s.ts * 1000).getUTCHours();
+        hourlySalesTct[hr] += 1;
+        hourlyRevTct[hr] += Number(s.totalPrice || 0);
+
+        if (!biggestSale || s.totalPrice > biggestSale.totalPrice) {
+            biggestSale = s;
+        }
+
+        const cKey = s.buyerId ? `id_${s.buyerId}` : `nm_${s.buyerName.toLowerCase()}`;
+        if (!customerMap[cKey]) {
+            customerMap[cKey] = {
+                buyerId: s.buyerId,
+                buyerName: s.buyerName,
+                totalSpent: 0,
+                totalItems: 0,
+                orderCount: 0,
+                visitCount: 0,
+                lastVisitTs: 0,
+                firstSeenTs: s.ts,
+                lastSeenTs: s.ts,
+                itemsBySpend: {}
+            };
+        }
+        const c = customerMap[cKey];
+        c.buyerName = s.buyerName || c.buyerName;
+        c.totalSpent += Number(s.totalPrice || 0);
+        c.totalItems += Number(s.qty || 0);
+        c.orderCount += 1;
+        if (!c.lastVisitTs || (s.ts - c.lastVisitTs) > 900) {
+            c.visitCount += 1;
+        }
+        c.lastVisitTs = s.ts;
+        if (s.ts > c.lastSeenTs) c.lastSeenTs = s.ts;
+        if (s.ts < c.firstSeenTs) c.firstSeenTs = s.ts;
+
+        const iName = s.itemName;
+        if (!c.itemsBySpend[iName]) c.itemsBySpend[iName] = { name: iName, qty: 0, spent: 0 };
+        c.itemsBySpend[iName].qty += Number(s.qty || 0);
+        c.itemsBySpend[iName].spent += Number(s.totalPrice || 0);
+    }
+
+    const trackedGrossRevenue = salesList.reduce((acc, s) => acc + Number(s.totalPrice || 0), 0);
+    const allCustomers = Object.values(customerMap).map(c => {
+        const topItemObj = Object.values(c.itemsBySpend).sort((a, b) => b.spent - a.spent)[0] || null;
+        return {
+            buyerId: c.buyerId,
+            buyerName: c.buyerName,
+            totalSpent: c.totalSpent,
+            totalItems: c.totalItems,
+            orderCount: c.orderCount,
+            visitCount: c.visitCount,
+            avgOrder: c.orderCount > 0 ? Math.round(c.totalSpent / c.orderCount) : 0,
+            sharePct: trackedGrossRevenue > 0 ? Number(((c.totalSpent / trackedGrossRevenue) * 100).toFixed(1)) : 0,
+            topItem: topItemObj ? `${topItemObj.name} (×${topItemObj.qty})` : '—',
+            firstSeenTs: c.firstSeenTs,
+            lastSeenTs: c.lastSeenTs
+        };
+    });
+
+    const bySpend = [...allCustomers].sort((a, b) => (b.totalSpent - a.totalSpent) || (b.orderCount - a.orderCount));
+    const byRepeat = [...allCustomers].sort((a, b) => (b.visitCount - a.visitCount) || (b.orderCount - a.orderCount) || (b.totalSpent - a.totalSpent));
+
+    const topWhaleBuyer = bySpend[0] || null;
+    const topRepeatBuyer = byRepeat[0] || null;
+
+    // Aggregate per-item sales + merge active shelf items so users can also configure cost basis on unsold shelf stock
+    const itemAggMap = {};
+    for (const s of salesList) {
+        const id = Number(s.itemId || 0);
+        const key = id ? `id_${id}` : `nm_${s.itemName.toLowerCase()}`;
+        if (!itemAggMap[key]) {
+            const catMeta = id ? (itemsCatalog?.[id] || {}) : {};
+            itemAggMap[key] = {
+                itemKey: key,
+                itemId: id,
+                itemName: catMeta.name || s.itemName,
+                type: String(catMeta.type || 'Item'),
+                marketValue: Number(catMeta.market_value || 0),
+                npcBuyPrice: Number(catMeta.buy_price || 0),
+                npcSellPrice: Number(catMeta.sell_price || 0),
+                qtySold: 0,
+                txCount: 0,
+                grossRevenue: 0,
+                lastSoldTs: 0
+            };
+        }
+        const agg = itemAggMap[key];
+        agg.qtySold += Number(s.qty || 0);
+        agg.txCount += 1;
+        agg.grossRevenue += Number(s.totalPrice || 0);
+        if (s.ts > agg.lastSoldTs) agg.lastSoldTs = s.ts;
+    }
+
+    for (const [key, sh] of Object.entries(shelfByItemKey)) {
+        if (!itemAggMap[key]) {
+            const catMeta = sh.itemId ? (itemsCatalog?.[sh.itemId] || {}) : {};
+            itemAggMap[key] = {
+                itemKey: key,
+                itemId: sh.itemId,
+                itemName: sh.itemName,
+                type: sh.type,
+                marketValue: sh.marketValue || Number(catMeta.market_value || 0),
+                npcBuyPrice: Number(catMeta.buy_price || 0),
+                npcSellPrice: Number(catMeta.sell_price || 0),
+                qtySold: 0,
+                txCount: 0,
+                grossRevenue: 0,
+                lastSoldTs: 0
+            };
+        }
+    }
+
+    const resolveEffectiveSource = (agg) => {
+        const key = agg.itemKey;
+        const matchedTrades = inboundTradesByItem[key] || [];
+        const abroadOpt = agg.itemId ? (foreignMap[agg.itemId] || null) : null;
+        const saved = profile.itemSources?.[key] || null;
+
+        // Weighted average trade cost if matchedTrades exist
+        let tradeWeightedCost = 0;
+        let latestTrade = matchedTrades[0] || null;
+        if (matchedTrades.length > 0) {
+            const totQ = matchedTrades.reduce((s, x) => s + x.qty, 0);
+            const totC = matchedTrades.reduce((s, x) => s + (x.qty * x.unitCost), 0);
+            tradeWeightedCost = totQ > 0 ? Math.round(totC / totQ) : latestTrade.unitCost;
+        }
+
+        if (saved && saved.mode && saved.mode !== 'auto') {
+            if (saved.mode === 'trade') {
+                const specificTr = saved.tradeId
+                    ? (matchedTrades.find(x => String(x.tradeId) === String(saved.tradeId)) || profile.tradesById?.[String(saved.tradeId)])
+                    : null;
+                let uCost = Number(saved.unitCost);
+                let trLabelName = '';
+                if (specificTr) {
+                    if (specificTr.unitCost !== undefined) {
+                        uCost = specificTr.unitCost;
+                        trLabelName = specificTr.traderName;
+                    } else if (Array.isArray(specificTr.itemsReceived)) {
+                        const found = specificTr.itemsReceived.find(it => it.itemId === agg.itemId || it.itemName.toLowerCase() === agg.itemName.toLowerCase());
+                        if (found) uCost = found.allocatedUnitCost;
+                        trLabelName = specificTr.traderName;
+                    }
+                } else if (!(uCost >= 0) && matchedTrades.length > 0) {
+                    uCost = tradeWeightedCost;
+                    trLabelName = latestTrade?.traderName || '';
+                }
+                if (!(uCost >= 0)) uCost = Math.round(agg.marketValue * 0.95);
+                const tid = saved.tradeId || latestTrade?.tradeId || null;
+                return {
+                    mode: 'trade',
+                    isAuto: false,
+                    unitCost: uCost,
+                    tradeId: tid,
+                    traderName: trLabelName,
+                    label: tid ? `Trade #${tid}${trLabelName ? ' (' + trLabelName + ')' : ''}` : 'Trade Purchase'
+                };
+            }
+            if (saved.mode === 'travel') {
+                const uCost = abroadOpt ? abroadOpt.cost : (Number(saved.unitCost) >= 0 ? Number(saved.unitCost) : 0);
+                return {
+                    mode: 'travel',
+                    isAuto: false,
+                    unitCost: uCost,
+                    country: abroadOpt?.country || saved.country || 'Abroad',
+                    label: abroadOpt ? `${abroadOpt.flag} ${abroadOpt.country} (${uCost.toLocaleString()})` : 'Imported Abroad'
+                };
+            }
+            if (saved.mode === 'free') {
+                return { mode: 'free', isAuto: false, unitCost: 0, label: 'Crime / Find / Mug ($0)' };
+            }
+            if (saved.mode === 'shop') {
+                const uCost = agg.npcBuyPrice > 0 ? agg.npcBuyPrice : (Number(saved.unitCost) || 0);
+                return { mode: 'shop', isAuto: false, unitCost: uCost, label: 'Torn City Shop' };
+            }
+            if (saved.mode === 'market' || saved.mode === 'custom') {
+                const uCost = Number(saved.unitCost) >= 0 ? Number(saved.unitCost) : Math.round(agg.marketValue * 0.95);
+                return {
+                    mode: saved.mode,
+                    isAuto: false,
+                    unitCost: uCost,
+                    label: saved.mode === 'market' ? 'Market / Bazaar Snipe' : 'Custom Cost'
+                };
+            }
+        }
+
+        // Smart Automatic Cost-Basis Detection
+        if (matchedTrades.length > 0) {
+            return {
+                mode: 'trade',
+                isAuto: true,
+                unitCost: tradeWeightedCost,
+                tradeId: latestTrade.tradeId,
+                traderName: latestTrade.traderName,
+                label: `Auto Trade #${latestTrade.tradeId} (${latestTrade.traderName})`
+            };
+        }
+        if (abroadOpt && abroadOpt.cost > 0 && (agg.marketValue === 0 || abroadOpt.cost < agg.marketValue * 0.96)) {
+            return {
+                mode: 'travel',
+                isAuto: true,
+                unitCost: abroadOpt.cost,
+                country: abroadOpt.country,
+                label: `Auto ${abroadOpt.flag} ${abroadOpt.country}`
+            };
+        }
+        if (agg.npcBuyPrice > 0 && (agg.marketValue === 0 || agg.npcBuyPrice < agg.marketValue * 0.85)) {
+            return {
+                mode: 'shop',
+                isAuto: true,
+                unitCost: agg.npcBuyPrice,
+                label: 'Auto Torn City Shop'
+            };
+        }
+        // Fallback: 95% Market Value trader estimate (or 0 if Crime/Collectible with 0 buy price & tiny MV)
+        const estCost = agg.marketValue > 0 ? Math.round(agg.marketValue * 0.95) : 0;
+        return {
+            mode: 'market',
+            isAuto: true,
+            unitCost: estCost,
+            label: 'Est. 95% MV (Select Source)'
+        };
+    };
+
+    const itemsAnalytics = [];
+    let trackedTotalCost = 0;
+    let trackedNetProfit = 0;
+
+    for (const agg of Object.values(itemAggMap)) {
+        const matchedTrades = inboundTradesByItem[agg.itemKey] || [];
+        const abroadOption = agg.itemId ? (foreignMap[agg.itemId] || null) : null;
+        const shelf = shelfByItemKey[agg.itemKey] || null;
+        const activeSource = resolveEffectiveSource(agg);
+        const avgSellPrice = agg.qtySold > 0 ? Math.round(agg.grossRevenue / agg.qtySold) : (shelf?.price || agg.marketValue);
+        const totalCost = agg.qtySold * activeSource.unitCost;
+        const netProfit = agg.grossRevenue - totalCost;
+        const roiPct = totalCost > 0
+            ? Number(((netProfit / totalCost) * 100).toFixed(1))
+            : (agg.grossRevenue > 0 ? 100 : 0);
+
+        if (agg.qtySold > 0) {
+            trackedTotalCost += totalCost;
+            trackedNetProfit += netProfit;
+        }
+
+        itemsAnalytics.push({
+            ...agg,
+            avgSellPrice,
+            abroadOption,
+            matchedTrades: matchedTrades.slice(0, 8),
+            activeSource,
+            totalCost,
+            netProfit,
+            roiPct,
+            shelfQty: shelf ? shelf.qty : 0,
+            shelfPrice: shelf ? shelf.price : 0
+        });
+    }
+
+    itemsAnalytics.sort((a, b) => (b.netProfit - a.netProfit) || (b.grossRevenue - a.grossRevenue));
+
+    // Live Storefront & Price Radar
+    let totalShelfValue = 0;
+    let projectedShelfProfit = 0;
+    let largestShelfStack = null;
+    const shelfItems = [];
+
+    for (const [key, sh] of Object.entries(shelfByItemKey)) {
+        const stackVal = sh.qty * sh.price;
+        totalShelfValue += stackVal;
+        if (!largestShelfStack || stackVal > largestShelfStack.stackVal) {
+            largestShelfStack = { ...sh, stackVal };
+        }
+        const matchItem = itemsAnalytics.find(x => x.itemKey === key);
+        const unitCost = matchItem ? matchItem.activeSource.unitCost : Math.round(sh.marketValue * 0.95);
+        const estProfit = stackVal - (sh.qty * unitCost);
+        projectedShelfProfit += estProfit;
+
+        const diffPct = sh.marketValue > 0 ? Number((((sh.price - sh.marketValue) / sh.marketValue) * 100).toFixed(1)) : 0;
+        let radarTag = 'sweet'; // -4% to +2%
+        if (sh.marketValue > 0 && diffPct <= -8) radarTag = 'underpriced';
+        else if (sh.marketValue > 0 && diffPct >= 5) radarTag = 'overpriced';
+
+        shelfItems.push({
+            ...sh,
+            itemKey: key,
+            stackVal,
+            unitCost,
+            estProfit,
+            diffPct,
+            radarTag,
+            sourceLabel: matchItem?.activeSource?.label || 'Auto'
+        });
+    }
+    shelfItems.sort((a, b) => b.stackVal - a.stackVal);
+
+    // Buy-Mug Risk Shield
+    const statusState = String(userLive?.status?.state || 'Okay');
+    const statusDesc = String(userLive?.status?.description || statusState);
+    const isProtectedState = /traveling|abroad|hospital|federal|jail/i.test(statusState) || /traveling|in |hospital/i.test(statusDesc);
+    const maxSingleExposure = largestShelfStack ? largestShelfStack.stackVal : 0;
+    let mugRiskLevel = 'low';
+    let mugRiskHeadline = 'Low Buy-Mug Exposure';
+    let mugRiskAdvice = 'Your shelf stacks are modest or you are currently protected from Torn muggers.';
+    if (totalShelfValue > 0 && !isProtectedState) {
+        if (maxSingleExposure >= 15000000 || totalShelfValue >= 40000000) {
+            mugRiskLevel = 'high';
+            mugRiskHeadline = `High Buy-Mug Alert — ${largestShelfStack.itemName} ($${maxSingleExposure.toLocaleString()}) Live While Okay!`;
+            mugRiskAdvice = 'You are currently Okay in Torn with big-ticket shelf stock open. Fly abroad, self-hosp, or set up a ghost trade before whales check out.';
+        } else if (maxSingleExposure >= 3500000 || totalShelfValue >= 10000000) {
+            mugRiskLevel = 'medium';
+            mugRiskHeadline = `Moderate Shelf Exposure ($${totalShelfValue.toLocaleString()} Listed While Okay)`;
+            mugRiskAdvice = 'Keep a ghost trade or faction vault tab open when whales buy multiple stacks.';
+        }
+    } else if (totalShelfValue > 0 && isProtectedState) {
+        mugRiskLevel = 'safe';
+        mugRiskHeadline = `Mug Shield Active (${statusDesc})`;
+        mugRiskAdvice = `Your $${totalShelfValue.toLocaleString()} shelf can safely sell while you are ${statusState.toLowerCase()}. Deposit cash within 15s of landing!`;
+    }
+
+    // Peak TCT Selling Hour
+    let peakHourIdx = 0;
+    for (let h = 1; h < 24; h++) {
+        if (hourlyRevTct[h] > hourlyRevTct[peakHourIdx]) peakHourIdx = h;
+    }
+
+    const trackedMarginPct = trackedGrossRevenue > 0
+        ? Number(((trackedNetProfit / trackedGrossRevenue) * 100).toFixed(1))
+        : 0;
+
+    return {
+        player: {
+            id: myId,
+            name: userLive.name || `Player #${myId}`,
+            statusState,
+            statusDesc
+        },
+        yearlyAndTotals: {
+            currentYear: psDeltas.currentYear,
+            madeThisYear: psDeltas.madeThisYear,
+            salesThisYear: psDeltas.salesThisYear,
+            newCustomersThisYear: psDeltas.newCustomersThisYear,
+            dailyAvgThisYear: psDeltas.dailyAvgThisYear,
+            projectedFullYear: psDeltas.projectedFullYear,
+            taxSaved5PctThisYear: Math.round(psDeltas.madeThisYear * 0.05),
+            madeLast30d: psDeltas.madeLast30d,
+            madeLast7d: psDeltas.madeLast7d,
+            allTimeRevenue: psDeltas.allTimeRevenue,
+            allTimeSales: psDeltas.allTimeSales,
+            allTimeCustomers: psDeltas.allTimeCustomers,
+            trackedSalesCount: salesList.length,
+            trackedGrossRevenue,
+            trackedTotalCost,
+            trackedNetProfit,
+            trackedMarginPct
+        },
+        highlights: {
+            topWhaleBuyer,
+            topRepeatBuyer,
+            biggestSale,
+            peakHourTct: hourlyRevTct[peakHourIdx] > 0 ? `${String(peakHourIdx).padStart(2, '0')}:00 TCT` : '—',
+            peakHourRevenue: hourlyRevTct[peakHourIdx] || 0,
+            uniqueTrackedBuyers: allCustomers.length,
+            syncedTradesCount: tradesList.length
+        },
+        mugShield: {
+            level: mugRiskLevel,
+            headline: mugRiskHeadline,
+            advice: mugRiskAdvice,
+            totalShelfValue,
+            projectedShelfProfit,
+            shelfItemCount: shelfItems.length,
+            taxSavedOnShelf5Pct: Math.round(totalShelfValue * 0.05),
+            underpricedCount: shelfItems.filter(s => s.radarTag === 'underpriced').length,
+            overpricedCount: shelfItems.filter(s => s.radarTag === 'overpriced').length
+        },
+        hourlyHeatmap: hourlyRevTct.map((rev, hr) => ({
+            hour: hr,
+            label: `${String(hr).padStart(2, '0')}:00`,
+            revenue: rev,
+            orders: hourlySalesTct[hr]
+        })),
+        customerLeaderboard: {
+            bySpend: bySpend.slice(0, 25),
+            byRepeat: byRepeat.slice(0, 25)
+        },
+        items: itemsAnalytics,
+        shelfItems,
+        recentSales: salesList.slice(0, 40),
+        syncedTrades: tradesList.slice(0, 35)
+    };
+}
+
+async function syncAndBuildBazaarDashboard(userKey, opts = {}) {
+    const deep = Boolean(opts.deep);
+    const [userRes, catalogData] = await Promise.all([
+        fetch(`https://api.torn.com/user/?selections=profile,bazaar,personalstats&key=${encodeURIComponent(userKey)}`, {
+            signal: AbortSignal.timeout(9000)
+        }).then(r => r.json()),
+        cachedTornFetch(`https://api.torn.com/torn/?selections=items&key=${encodeURIComponent(userKey)}`, 'torn_items_catalog', 3600000).catch(() => globalTornCache['torn_items_catalog']?.data || null)
+    ]);
+
+    if (!userRes || userRes.error) {
+        const errMsg = userRes?.error?.error || 'Failed to authenticate Torn API key';
+        const err = new Error(errMsg);
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const myId = Number(userRes.player_id);
+    const itemsCatalog = catalogData?.items || {};
+    const nameToIdMap = new Map();
+    for (const [idStr, meta] of Object.entries(itemsCatalog)) {
+        if (meta && meta.name) nameToIdMap.set(String(meta.name).trim().toLowerCase(), Number(idStr));
+    }
+
+    const profile = loadBazaarPlayerProfile(myId);
+    profile.playerName = userRes.name || profile.playerName;
+
+    // 1. Official Yearly & Rolling 7d/30d Torn personalstats deltas
+    const nowUtc = new Date();
+    const currentYear = nowUtc.getUTCFullYear();
+    const yearStartTs = Math.floor(Date.UTC(currentYear, 0, 1, 0, 0, 0) / 1000);
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    let janSnap = profile.yearlySnapshots?.[String(currentYear)] || null;
+    if (!janSnap) {
+        try {
+            const janRes = await fetch(
+                `https://api.torn.com/user/${myId}?selections=personalstats&stat=bazaarcustomers,bazaarsales,bazaarprofit&timestamp=${yearStartTs}&key=${encodeURIComponent(userKey)}`,
+                { signal: AbortSignal.timeout(7000) }
+            ).then(r => r.json());
+            if (janRes && !janRes.error && janRes.personalstats) {
+                janSnap = {
+                    bazaarcustomers: Number(janRes.personalstats.bazaarcustomers || 0),
+                    bazaarsales: Number(janRes.personalstats.bazaarsales || 0),
+                    bazaarprofit: Number(janRes.personalstats.bazaarprofit || 0)
+                };
+                profile.yearlySnapshots[String(currentYear)] = janSnap;
+            }
+        } catch (_) {}
+    }
+
+    let rolling = bazaarRollingPsCache.get(myId);
+    if (!rolling || (Date.now() - rolling.ts) > 15 * 60 * 1000 || deep) {
+        try {
+            const [r7, r30] = await Promise.all([
+                fetch(`https://api.torn.com/user/${myId}?selections=personalstats&stat=bazaarprofit&timestamp=${nowSec - 7 * 86400}&key=${encodeURIComponent(userKey)}`, { signal: AbortSignal.timeout(6500) }).then(r => r.json()),
+                fetch(`https://api.torn.com/user/${myId}?selections=personalstats&stat=bazaarprofit&timestamp=${nowSec - 30 * 86400}&key=${encodeURIComponent(userKey)}`, { signal: AbortSignal.timeout(6500) }).then(r => r.json())
+            ]);
+            rolling = {
+                ts: Date.now(),
+                p7: Number(r7?.personalstats?.bazaarprofit || 0),
+                p30: Number(r30?.personalstats?.bazaarprofit || 0)
+            };
+            bazaarRollingPsCache.set(myId, rolling);
+        } catch (_) {
+            rolling = rolling || { ts: Date.now(), p7: 0, p30: 0 };
+        }
+    }
+
+    const livePs = userRes.personalstats || {};
+    const allTimeRevenue = Number(livePs.bazaarprofit || 0);
+    const allTimeSales = Number(livePs.bazaarsales || 0);
+    const allTimeCustomers = Number(livePs.bazaarcustomers || 0);
+
+    const madeThisYear = janSnap ? Math.max(0, allTimeRevenue - janSnap.bazaarprofit) : allTimeRevenue;
+    const salesThisYear = janSnap ? Math.max(0, allTimeSales - janSnap.bazaarsales) : allTimeSales;
+    const newCustomersThisYear = janSnap ? Math.max(0, allTimeCustomers - janSnap.bazaarcustomers) : allTimeCustomers;
+    const daysElapsedYtd = Math.max(1, (nowSec - yearStartTs) / 86400);
+    const dailyAvgThisYear = Math.round(madeThisYear / daysElapsedYtd);
+    const projectedFullYear = Math.round(dailyAvgThisYear * 365);
+
+    const psDeltas = {
+        currentYear,
+        madeThisYear,
+        salesThisYear,
+        newCustomersThisYear,
+        dailyAvgThisYear,
+        projectedFullYear,
+        madeLast7d: rolling?.p7 > 0 ? Math.max(0, allTimeRevenue - rolling.p7) : 0,
+        madeLast30d: rolling?.p30 > 0 ? Math.max(0, allTimeRevenue - rolling.p30) : 0,
+        allTimeRevenue,
+        allTimeSales,
+        allTimeCustomers
+    };
+
+    // 2. Incremental v2/user/events scan for Bazaar sales & Trade hints
+    const isFirstSync = Object.keys(profile.salesById || {}).length === 0;
+    const maxPages = deep ? 18 : (isFirstSync ? 10 : 3);
+    let cursorTo = nowSec + 5;
+    for (let page = 0; page < maxPages; page++) {
+        try {
+            const evData = await fetch(
+                `https://api.torn.com/v2/user/events?key=${encodeURIComponent(userKey)}&limit=100&to=${cursorTo}`,
+                { signal: AbortSignal.timeout(6500) }
+            ).then(r => r.json());
+            const evs = Array.isArray(evData?.events) ? evData.events : [];
+            if (!evs.length) break;
+
+            const { oldestTsInBatch, hitKnownEvent } = parseBazaarEventsIntoProfile(evs, profile, nameToIdMap);
+            if (!profile.oldestEventTsScanned || oldestTsInBatch < profile.oldestEventTsScanned) {
+                profile.oldestEventTsScanned = oldestTsInBatch;
+            }
+            if (!deep && !isFirstSync && hitKnownEvent) break;
+            if (!Number.isFinite(oldestTsInBatch) || oldestTsInBatch <= 0) break;
+            cursorTo = oldestTsInBatch - 1;
+        } catch (_) {
+            break;
+        }
+    }
+
+    // If deep sync is requested and user still has older unscanned events, dig further back from oldestEventTsScanned
+    if (deep && profile.oldestEventTsScanned > yearStartTs) {
+        let deepCursor = profile.oldestEventTsScanned - 1;
+        for (let page = 0; page < 12; page++) {
+            try {
+                const evData = await fetch(
+                    `https://api.torn.com/v2/user/events?key=${encodeURIComponent(userKey)}&limit=100&to=${deepCursor}`,
+                    { signal: AbortSignal.timeout(6500) }
+                ).then(r => r.json());
+                const evs = Array.isArray(evData?.events) ? evData.events : [];
+                if (!evs.length) break;
+                const { oldestTsInBatch } = parseBazaarEventsIntoProfile(evs, profile, nameToIdMap);
+                if (!Number.isFinite(oldestTsInBatch) || oldestTsInBatch <= 0) break;
+                profile.oldestEventTsScanned = Math.min(profile.oldestEventTsScanned, oldestTsInBatch);
+                if (oldestTsInBatch < yearStartTs) break;
+                deepCursor = oldestTsInBatch - 1;
+            } catch (_) {
+                break;
+            }
+        }
+    }
+
+    // 3. Auto-Sync Completed Trades (v2/user/trades?cat=finished)
+    try {
+        const trListRes = await fetch(
+            `https://api.torn.com/v2/user/trades?cat=finished&limit=${deep ? 60 : 30}&key=${encodeURIComponent(userKey)}`,
+            { signal: AbortSignal.timeout(7000) }
+        ).then(r => r.json());
+        const finishedTrades = Array.isArray(trListRes?.trades) ? trListRes.trades : [];
+        const missingTrades = finishedTrades.filter(t => t && t.id && !profile.tradesById[String(t.id)]);
+        const toFetch = missingTrades.slice(0, deep ? 24 : 10);
+
+        const BATCH = 4;
+        for (let i = 0; i < toFetch.length; i += BATCH) {
+            const slice = toFetch.slice(i, i + BATCH);
+            await Promise.all(slice.map(async (trMeta) => {
+                try {
+                    const detRes = await fetch(
+                        `https://api.torn.com/v2/user/${trMeta.id}/trade?key=${encodeURIComponent(userKey)}`,
+                        { signal: AbortSignal.timeout(6500) }
+                    ).then(r => r.json());
+                    if (detRes && detRes.trade) {
+                        const parsed = parseTradeDetailForPlayer(detRes.trade, myId, itemsCatalog);
+                        if (parsed) profile.tradesById[String(parsed.id)] = parsed;
+                    }
+                } catch (_) {}
+            }));
+        }
+    } catch (_) {}
+
+    profile.lastSyncAt = Date.now();
+    saveBazaarPlayerProfile(myId, profile);
+
+    const foreignMap = buildForeignCheapestLookup(itemsCatalog);
+    const analytics = assembleBazaarAnalyticsPayload(profile, userRes, psDeltas, itemsCatalog, foreignMap);
+    return { success: true, ...analytics };
+}
+
+app.get('/api/travel/bazaar/dashboard', async (req, res) => {
+    const userKey = resolveStrictPersonalUserKey(req);
+    if (!userKey) {
+        return res.status(401).json({
+            success: false,
+            error: 'Connect your personal Torn API key in Settings (⚙️) to load your Bazaar Empire.'
+        });
+    }
+    try {
+        const deep = req.query.sync === 'deep' || req.query.deep === '1';
+        const payload = await syncAndBuildBazaarDashboard(userKey, { deep });
+        res.json(payload);
+    } catch (err) {
+        res.status(err.statusCode || 500).json({ success: false, error: err.message });
+    }
+});
+
+app.post('/api/travel/bazaar/item-source', async (req, res) => {
+    const userKey = resolveStrictPersonalUserKey(req);
+    if (!userKey) return res.status(401).json({ success: false, error: 'Authentication required' });
+    try {
+        const profRes = await fetch(`https://api.torn.com/user/?selections=profile&key=${encodeURIComponent(userKey)}`, {
+            signal: AbortSignal.timeout(7000)
+        }).then(r => r.json());
+        if (!profRes || profRes.error) {
+            return res.status(400).json({ success: false, error: profRes?.error?.error || 'Invalid API key' });
+        }
+        const myId = Number(profRes.player_id);
+        const profile = loadBazaarPlayerProfile(myId);
+
+        const itemKey = String(req.body?.itemKey || '').trim();
+        const mode = String(req.body?.mode || 'auto').trim();
+        if (!itemKey) return res.status(400).json({ success: false, error: 'itemKey is required' });
+
+        if (mode === 'auto') {
+            delete profile.itemSources[itemKey];
+        } else {
+            const rawTradeId = String(req.body?.tradeId || '').replace(/\D+/g, '');
+            const unitCost = req.body?.unitCost !== undefined && req.body?.unitCost !== '' && req.body?.unitCost !== null
+                ? Math.max(0, Math.round(Number(req.body.unitCost) || 0))
+                : undefined;
+            profile.itemSources[itemKey] = {
+                mode,
+                unitCost,
+                tradeId: rawTradeId ? Number(rawTradeId) : null,
+                country: req.body?.country ? String(req.body.country) : null,
+                updatedAt: Date.now()
+            };
+        }
+
+        saveBazaarPlayerProfile(myId, profile);
+        const payload = await syncAndBuildBazaarDashboard(userKey, { deep: false });
+        res.json(payload);
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.post('/api/travel/bazaar/import-trade', async (req, res) => {
+    const userKey = resolveStrictPersonalUserKey(req);
+    if (!userKey) return res.status(401).json({ success: false, error: 'Authentication required' });
+    try {
+        const rawInput = String(req.body?.tradeInput || req.body?.tradeId || '').trim();
+        const urlIdMatch = rawInput.match(/ID=(\d+)/i);
+        const numericId = urlIdMatch ? urlIdMatch[1] : rawInput.replace(/\D+/g, '');
+        if (!numericId) {
+            return res.status(400).json({ success: false, error: 'Enter a valid Torn Trade ID or paste a Torn trade.php link.' });
+        }
+
+        const [profRes, catalogData] = await Promise.all([
+            fetch(`https://api.torn.com/user/?selections=profile&key=${encodeURIComponent(userKey)}`, { signal: AbortSignal.timeout(7000) }).then(r => r.json()),
+            cachedTornFetch(`https://api.torn.com/torn/?selections=items&key=${encodeURIComponent(userKey)}`, 'torn_items_catalog', 3600000).catch(() => globalTornCache['torn_items_catalog']?.data || null)
+        ]);
+        if (!profRes || profRes.error) {
+            return res.status(400).json({ success: false, error: profRes?.error?.error || 'Invalid API key' });
+        }
+
+        const myId = Number(profRes.player_id);
+        const itemsCatalog = catalogData?.items || {};
+        const profile = loadBazaarPlayerProfile(myId);
+
+        // Step A: Direct v2 trade ID lookup
+        let tradeObj = null;
+        const directRes = await fetch(`https://api.torn.com/v2/user/${numericId}/trade?key=${encodeURIComponent(userKey)}`, {
+            signal: AbortSignal.timeout(7000)
+        }).then(r => r.json());
+
+        if (directRes && !directRes.error && directRes.trade) {
+            tradeObj = directRes.trade;
+        } else {
+            // Step B: Web Trade URL ID fallback (trade.php#step=view&ID=14101131 -> resolve via events & finished trades)
+            let hint = profile.webTradeHints?.[numericId] || null;
+            if (!hint) {
+                const evRes = await fetch(`https://api.torn.com/v2/user/events?key=${encodeURIComponent(userKey)}&limit=100`, {
+                    signal: AbortSignal.timeout(6500)
+                }).then(r => r.json());
+                for (const ev of (evRes?.events || [])) {
+                    const txt = String(ev?.event || '');
+                    if (txt.includes(`ID=${numericId}`)) {
+                        const pMatch = txt.match(/XID=(\d+)[^>]*>([^<]+)<\/a>/i);
+                        const titleMatch = txt.match(/titled\s+"([^"]+)"/i);
+                        hint = {
+                            webId: numericId,
+                            traderId: pMatch ? Number(pMatch[1]) : 0,
+                            title: titleMatch ? titleMatch[1].trim() : '',
+                            ts: Number(ev.timestamp || 0)
+                        };
+                        profile.webTradeHints[numericId] = hint;
+                        break;
+                    }
+                }
+            }
+
+            if (hint) {
+                const trListRes = await fetch(`https://api.torn.com/v2/user/trades?cat=finished&limit=100&key=${encodeURIComponent(userKey)}`, {
+                    signal: AbortSignal.timeout(7000)
+                }).then(r => r.json());
+                const candidates = (trListRes?.trades || []).filter(t => {
+                    const cId = Number(t.user?.id) === myId ? Number(t.trader?.id) : Number(t.user?.id);
+                    const sameTrader = !hint.traderId || cId === hint.traderId;
+                    const sameTitle = !hint.title || String(t.description || '').trim().toLowerCase() === hint.title.toLowerCase();
+                    const closeTime = !hint.ts || Math.abs(Number(t.completed_at || t.timestamp || 0) - hint.ts) < 7 * 86400;
+                    return sameTrader && sameTitle && closeTime;
+                });
+                candidates.sort((a, b) => Math.abs((a.completed_at || a.timestamp) - hint.ts) - Math.abs((b.completed_at || b.timestamp) - hint.ts));
+                if (candidates[0]) {
+                    const resolvedRes = await fetch(`https://api.torn.com/v2/user/${candidates[0].id}/trade?key=${encodeURIComponent(userKey)}`, {
+                        signal: AbortSignal.timeout(7000)
+                    }).then(r => r.json());
+                    if (resolvedRes && resolvedRes.trade) tradeObj = resolvedRes.trade;
+                }
+            }
+        }
+
+        if (!tradeObj) {
+            return res.status(404).json({
+                success: false,
+                error: `Could not find completed Trade #${numericId} on your account. Make sure the trade is completed (or click Auto-Sync Trades).`
+            });
+        }
+
+        const parsedTrade = parseTradeDetailForPlayer(tradeObj, myId, itemsCatalog);
+        profile.tradesById[String(parsedTrade.id)] = parsedTrade;
+
+        const targetItemKey = req.body?.targetItemKey ? String(req.body.targetItemKey).trim() : '';
+        const applyToAll = req.body?.applyToItems !== false;
+        let boundCount = 0;
+
+        if (targetItemKey) {
+            const matchIt = (parsedTrade.itemsReceived || []).find(it => (`id_${it.itemId}` === targetItemKey) || (`nm_${it.itemName.toLowerCase()}` === targetItemKey));
+            const fallbackGiven = !matchIt ? (parsedTrade.itemsGiven || []).find(it => (`id_${it.itemId}` === targetItemKey) || (`nm_${it.itemName.toLowerCase()}` === targetItemKey)) : null;
+            const unitCost = matchIt ? matchIt.allocatedUnitCost : (fallbackGiven ? fallbackGiven.allocatedUnitPrice : undefined);
+            profile.itemSources[targetItemKey] = {
+                mode: 'trade',
+                tradeId: parsedTrade.id,
+                unitCost,
+                updatedAt: Date.now()
+            };
+            boundCount = 1;
+        } else if (applyToAll && (parsedTrade.itemsReceived || []).length > 0) {
+            for (const it of parsedTrade.itemsReceived) {
+                const k = it.itemId ? `id_${it.itemId}` : `nm_${it.itemName.toLowerCase()}`;
+                profile.itemSources[k] = {
+                    mode: 'trade',
+                    tradeId: parsedTrade.id,
+                    unitCost: it.allocatedUnitCost,
+                    updatedAt: Date.now()
+                };
+                boundCount++;
+            }
+        }
+
+        saveBazaarPlayerProfile(myId, profile);
+        const dashboard = await syncAndBuildBazaarDashboard(userKey, { deep: false });
+        res.json({
+            ...dashboard,
+            importedTrade: parsedTrade,
+            boundItemsCount: boundCount
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 
 // =====================================================
 // ELIMINATION SNIPER API v2 — Elimination-only, no fallbacks
