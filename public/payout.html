@@ -955,6 +955,33 @@
         color: #fff;
         box-shadow: 0 0 12px rgba(230, 57, 70, 0.35);
     }
+    .btn-set-bal {
+        background: rgba(59, 130, 246, 0.16);
+        border: 1px solid rgba(59, 130, 246, 0.45);
+        color: var(--accent-cobalt);
+        padding: 4px 9px;
+        border-radius: var(--radius-sm);
+        font-weight: 800;
+        font-size: 0.76em;
+        cursor: pointer;
+        transition: all var(--transition-fast);
+        font-family: inherit;
+        white-space: nowrap;
+    }
+    .btn-set-bal:hover {
+        background: var(--accent-cobalt);
+        color: #fff;
+        box-shadow: 0 0 12px rgba(59, 130, 246, 0.35);
+    }
+    .bal-sub-line {
+        font-size: 0.67em;
+        font-weight: 600;
+        color: var(--text-muted);
+        font-family: var(--font-mono);
+        margin-top: 2px;
+        line-height: 1.25;
+        white-space: nowrap;
+    }
 
     .btn-copy-sm {
         background: rgba(255, 255, 255, 0.06);
@@ -2091,6 +2118,7 @@
                             <input type="text" id="ledger-search" placeholder="🔍 Search member..." oninput="recalc()" style="background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); padding:6px 12px; border-radius:var(--radius-sm); font-size:0.82em; width:160px; outline:none;">
                             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                                 <button type="button" class="btn btn-primary btn-sm" id="btn-sync-fundsnews" onclick="syncFundsNewsPaid()" title="Check Torn faction fundsnews and auto-verify matching payouts">🔄 Sync Torn Paid</button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="btn-sync-balances" onclick="refreshFactionBalances()" title="Refresh live member faction vault balances from Torn">🏦 Sync Balances</button>
                                 <button type="button" class="btn btn-action btn-sm" id="btn-newsletter-sheet" onclick="openNewsletterModal()" title="Preview & copy a clean, formatted table sheet for Torn faction newsletters or download as PNG">📰 Newsletter Sheet</button>
                                 <button type="button" class="btn btn-secondary btn-sm" onclick="copyBBCode()" title="Copy Torn Forum / Newsletter BBCode table">📝 BBCode</button>
                                 <button type="button" class="btn btn-secondary btn-sm" onclick="copyDiscordSummary()" title="Copy compact Discord-ready payout & owed summary">💬 Discord Copy</button>
@@ -2584,6 +2612,8 @@
             placerDetailsMap.clear();
             targetBountyDetailsMap.clear();
             window.verifiedPaidMap = {};
+            window.factionMemberBalances = {};
+            window.factionMemberBalancesLoaded = false;
             totalCacheVal = 0;
             lastAutoBountyDeduction = 0;
 
@@ -2712,8 +2742,8 @@
 
                 // Step 4: Vault reconciliation & Workspace Assembly
                 latestPct = Math.max(latestPct, 96);
-                setProgressUI(96, 'Checking Torn vault payment receipts & assembling ledger...', `${rawMembers.length} war members • ${placerDetailsMap.size} bounty placers`, 4);
-                await loadVerifiedPayoutStatus(id);
+                setProgressUI(96, 'Checking Torn vault payment receipts & member balances...', `${rawMembers.length} war members • ${placerDetailsMap.size} bounty placers`, 4);
+                await Promise.all([loadVerifiedPayoutStatus(id), loadFactionBalances(force)]);
 
                 updateWorkspaceContextUI(combatData, bountyReimbursementData);
                 setProgressUI(100, 'War Payout Audit Complete!', `Loaded ${rawMembers.length} members & ${bountyReimbursementData.stats?.totalBountiesCount || 0} war bounties`, 4);
@@ -3479,6 +3509,8 @@
                     r.netBountyAdj = reimbursement - actualTargetDeducted;
                     r.manualAdj = manualAdj;
                     r.finalPayout = finalPayout;
+                    r.curFactionBal = window.factionMemberBalancesLoaded ? Number(window.factionMemberBalances?.[String(r.id)] || 0) : null;
+                    r.newFactionBal = r.curFactionBal !== null ? (r.curFactionBal + finalPayout) : null;
                     actualTargetRecoveredSum += actualTargetDeducted;
                 });
                 return { passActPph, actualTargetRecoveredSum };
@@ -3610,14 +3642,33 @@
                 const owesTag = m.finalPayout < 0 ? `<span class="owes-pill" title="Member owes faction ${fmt(Math.abs(m.finalPayout))}">OWES</span>` : '';
                 const safeName = String(m.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
+                let balSubHtml = '';
+                if (m.finalPayout < 0 && m.curFactionBal !== null) {
+                    const owedAbs = Math.abs(m.finalPayout);
+                    if (m.curFactionBal <= 0) {
+                        balSubHtml = `<div class="bal-sub-line" title="Current Torn faction balance is ${fmt(m.curFactionBal)}">Bal: ${fmt(m.curFactionBal)} (no vault funds)</div>`;
+                    } else if (m.newFactionBal >= 0) {
+                        balSubHtml = `<div class="bal-sub-line" title="Current balance ${fmt(m.curFactionBal)} minus ${fmt(owedAbs)} owed = ${fmt(m.newFactionBal)}">Bal: ${fmt(m.curFactionBal)} → Set: <strong style="color:var(--accent-cobalt);">${fmt(m.newFactionBal)}</strong></div>`;
+                    } else {
+                        balSubHtml = `<div class="bal-sub-line" title="Current balance ${fmt(m.curFactionBal)} covers part of ${fmt(owedAbs)} owed; ${fmt(Math.abs(m.newFactionBal))} still owed after zeroing balance">Bal: ${fmt(m.curFactionBal)} → Set: <strong style="color:var(--accent-amber);">$0</strong> (owes ${fmt(Math.abs(m.newFactionBal))})</div>`;
+                    }
+                }
+
                 let actionButtonsHtml = '';
                 if (m.finalPayout > 0) {
-                    actionButtonsHtml = `<button type="button" class="btn-pay" onclick="openPay(this, ${m.id}, ${m.finalPayout}, '${safeName}')" title="Copy amount, mark paid, and open Torn Vault Give-to-User">💸 Pay</button>
+                    actionButtonsHtml = `<button type="button" class="btn-pay" onclick="openPay(this, ${m.id}, ${m.finalPayout}, '${safeName}')" title="Copy amount, mark paid, and open Torn Vault Add-to-balance">💸 Pay</button>
                         <button type="button" class="btn-copy-sm" onclick="copyAmount(${m.finalPayout})" title="Copy exact dollar amount">📋 $</button>`;
                 } else if (m.finalPayout < 0) {
                     const owedAbs = Math.abs(m.finalPayout);
-                    actionButtonsHtml = `<button type="button" class="btn-owes" onclick="copyOwedNotice(${m.id}, ${owedAbs}, '${safeName}')" title="Copy repayment notice for ${escHtml(m.name)} (${fmt(m.finalPayout)})">⚠️ Owes</button>
-                        <button type="button" class="btn-copy-sm" onclick="copyAmount(${owedAbs})" title="Copy owed dollar amount (${owedAbs.toLocaleString()})">📋 $</button>`;
+                    if (m.curFactionBal !== null && m.curFactionBal > 0) {
+                        const targetSetBal = Math.max(0, m.newFactionBal);
+                        actionButtonsHtml = `<button type="button" class="btn-set-bal" onclick="openChangeBalance(this, ${m.id}, ${targetSetBal}, ${m.curFactionBal}, ${owedAbs}, '${safeName}')" title="Copy new balance (${fmt(targetSetBal)}) and open Torn Faction Controls to take ${fmt(Math.min(m.curFactionBal, owedAbs))} from ${escHtml(m.name)}'s balance">🏦 Set ${fmtShort(targetSetBal)}</button>
+                            <button type="button" class="btn-owes" onclick="copyOwedNotice(${m.id}, ${owedAbs}, '${safeName}')" title="Copy repayment notice">⚠️</button>
+                            <button type="button" class="btn-copy-sm" onclick="copyAmount(${targetSetBal})" title="Copy exact target balance (${targetSetBal.toLocaleString()})">📋</button>`;
+                    } else {
+                        actionButtonsHtml = `<button type="button" class="btn-owes" onclick="copyOwedNotice(${m.id}, ${owedAbs}, '${safeName}')" title="Copy repayment notice for ${escHtml(m.name)} (${fmt(m.finalPayout)})">⚠️ Owes</button>
+                            <button type="button" class="btn-copy-sm" onclick="copyAmount(${owedAbs})" title="Copy owed dollar amount (${owedAbs.toLocaleString()})">📋 $</button>`;
+                    }
                 } else {
                     actionButtonsHtml = `<span style="color:var(--text-muted); font-size:0.78em; margin-right:6px;">Settled</span>
                         <button type="button" class="btn-copy-sm" onclick="copyAmount(0)" title="Copy $0">📋 $</button>`;
@@ -3654,7 +3705,7 @@
                     <td style="text-align:right;">
                         <input class="manual-adj-input ${manualAdjClass}" type="text" placeholder="± $0" value="${manualAdjVal}" onchange="updateManualAdj(${m.id}, this.value)" onblur="onManualAdjBlur(this)">
                     </td>
-                    <td class="${payClass}" style="text-align:right;">${fmt(m.finalPayout)}${owesTag}</td>
+                    <td class="${payClass}" style="text-align:right;">${fmt(m.finalPayout)}${owesTag}${balSubHtml}</td>
                     <td style="text-align:right; white-space:nowrap;">${actionButtonsHtml}</td>
                 </tr>`;
             });
@@ -3821,10 +3872,33 @@
         function copyOwedNotice(uid, absAmt, name) {
             const owed = Math.abs(Math.round(absAmt || 0));
             const warId = window.currentReportId || 'War';
-            const msg = `${name || ('User #' + uid)} [${uid}] owes the faction $${owed.toLocaleString('en-US')} from War #${warId} (bounty costs / adjustments).`;
+            const curBal = window.factionMemberBalancesLoaded ? Number(window.factionMemberBalances?.[String(uid)] || 0) : null;
+            const balNote = (curBal !== null && curBal > 0)
+                ? ` Current faction balance: $${curBal.toLocaleString('en-US')} → Change balance to $${Math.max(0, curBal - owed).toLocaleString('en-US')}${curBal < owed ? ` (still owes $${(owed - curBal).toLocaleString('en-US')})` : ''}.`
+                : '';
+            const msg = `${name || ('User #' + uid)} [${uid}] owes the faction $${owed.toLocaleString('en-US')} from War #${warId} (bounty costs / adjustments).${balNote}`;
             navigator.clipboard.writeText(msg).then(() => {
                 showToast(`⚠️ Copied repayment notice (-$${owed.toLocaleString()}) for ${name || ('User #' + uid)}!`, 'amber');
             }).catch(() => {});
+        }
+
+        function openChangeBalance(btn, uid, targetSetBal, curBal, owedAbs, name) {
+            const newBalInt = Math.max(0, Math.round(targetSetBal || 0));
+            navigator.clipboard.writeText(newBalInt).catch(() => {});
+            if (btn) {
+                const oldText = btn.innerText;
+                btn.innerText = 'Copied!';
+                setTimeout(() => { if (btn) btn.innerText = oldText; }, 2000);
+            }
+            if (curBal >= owedAbs) {
+                const cb = document.getElementById('cb-paid-' + uid);
+                if (cb && !cb.checked) {
+                    cb.checked = true;
+                    markPaid(uid, true);
+                }
+            }
+            showToast(`🏦 Copied new balance $${newBalInt.toLocaleString('en-US')} (was $${Math.round(curBal).toLocaleString('en-US')} − $${Math.round(owedAbs).toLocaleString('en-US')}) for ${name || ('User #' + uid)}!`, 'blue');
+            window.open(`https://www.torn.com/factions.php?step=your#/tab=controls`, '_blank');
         }
 
         function copyAmount(amt) {
@@ -4056,8 +4130,38 @@
             });
         }
 
-        // ─── fundsnews Auto-Reconciliation, Discord Export & Personal Vault Statement ───
+        // ─── fundsnews Auto-Reconciliation, Faction Balances & Personal Vault Statement ───
         window.verifiedPaidMap = {};
+        window.factionMemberBalances = {};
+        window.factionMemberBalancesLoaded = false;
+
+        async function loadFactionBalances(force = false) {
+            try {
+                const res = await fetch(`/api/payout/faction-balances${force ? '?force=1' : ''}`, { headers: getPayoutAuthHeaders() });
+                const data = await res.json();
+                if (data && data.success && data.balances) {
+                    window.factionMemberBalances = data.balances;
+                    window.factionMemberBalancesLoaded = true;
+                }
+            } catch (_) {}
+        }
+
+        async function refreshFactionBalances() {
+            const btn = document.getElementById('btn-sync-balances');
+            if (btn) btn.disabled = true;
+            try {
+                await loadFactionBalances(true);
+                recalc();
+                const cnt = Object.keys(window.factionMemberBalances || {}).length;
+                if (window.factionMemberBalancesLoaded) {
+                    showToast(`🏦 Synced live Torn vault balances for ${cnt} faction member(s)!`, 'green');
+                } else {
+                    showToast('Unable to read faction balances (requires Faction API access).', 'amber');
+                }
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
 
         async function loadVerifiedPayoutStatus(warId) {
             try {
@@ -4262,11 +4366,19 @@
             h += `</tr></tbody></table>`;
 
             if (d.owedRows.length > 0) {
+                const hasBal = Boolean(window.factionMemberBalancesLoaded);
                 h += `<h3 style="margin:14px 0 6px 0;font-size:14px;color:${redCol};">⚠️ Balances Owed Back to Faction (${d.owedRows.length} Member${d.owedRows.length > 1 ? 's' : ''} — Total ${fmt(-d.totalOwed)})</h3>`;
                 h += `<table border="1" cellpadding="5" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid ${borderCol};font-size:12px;">`;
-                h += `<thead><tr style="background:${hdrBg};color:${hdrTxt};"><th align="left" style="border:1px solid ${borderCol};padding:5px 8px;">Member</th><th align="center" style="border:1px solid ${borderCol};padding:5px 7px;">Bounties On Member</th><th align="right" style="border:1px solid ${borderCol};padding:5px 7px;">Bounty Cost (1.5×)</th><th align="right" style="border:1px solid ${borderCol};padding:5px 7px;">Manual Adj.</th><th align="right" style="border:1px solid ${borderCol};padding:5px 8px;">Amount Owed</th></tr></thead><tbody>`;
+                h += `<thead><tr style="background:${hdrBg};color:${hdrTxt};"><th align="left" style="border:1px solid ${borderCol};padding:5px 8px;">Member</th><th align="center" style="border:1px solid ${borderCol};padding:5px 7px;">Bounties On Member</th><th align="right" style="border:1px solid ${borderCol};padding:5px 7px;">Bounty Cost (1.5×)</th><th align="right" style="border:1px solid ${borderCol};padding:5px 7px;">Manual Adj.</th><th align="right" style="border:1px solid ${borderCol};padding:5px 8px;">Amount Owed</th>${hasBal ? `<th align="right" style="border:1px solid ${borderCol};padding:5px 8px;">Current Bal.</th><th align="right" style="border:1px solid ${borderCol};padding:5px 8px;">Change Bal. To</th>` : ''}</tr></thead><tbody>`;
                 d.owedRows.forEach(r => {
-                    h += `<tr><td style="border:1px solid ${borderCol};padding:5px 8px;"><strong>${escHtml(r.name)}</strong> [${r.id}]</td><td align="center" style="border:1px solid ${borderCol};padding:5px 7px;">${r.bountiesReceivedCount || 0}</td><td align="right" style="border:1px solid ${borderCol};padding:5px 7px;">${r.targetBountyDeduct > 0 ? fmt(-r.targetBountyDeduct) : '—'}</td><td align="right" style="border:1px solid ${borderCol};padding:5px 7px;">${r.manualAdj !== 0 ? fmt(r.manualAdj) : '—'}</td><td align="right" style="border:1px solid ${borderCol};padding:5px 8px;color:${redCol};"><strong>${fmt(r.finalPayout)}</strong></td></tr>`;
+                    let balCols = '';
+                    if (hasBal) {
+                        const cb = Number(r.curFactionBal || 0);
+                        const nb = Number(r.newFactionBal || 0);
+                        const nbTxt = cb <= 0 ? 'No vault funds' : (nb >= 0 ? fmt(nb) : `$0 (owes ${fmt(Math.abs(nb))})`);
+                        balCols = `<td align="right" style="border:1px solid ${borderCol};padding:5px 8px;">${fmt(cb)}</td><td align="right" style="border:1px solid ${borderCol};padding:5px 8px;"><strong>${nbTxt}</strong></td>`;
+                    }
+                    h += `<tr><td style="border:1px solid ${borderCol};padding:5px 8px;"><strong>${escHtml(r.name)}</strong> [${r.id}]</td><td align="center" style="border:1px solid ${borderCol};padding:5px 7px;">${r.bountiesReceivedCount || 0}</td><td align="right" style="border:1px solid ${borderCol};padding:5px 7px;">${r.targetBountyDeduct > 0 ? fmt(-r.targetBountyDeduct) : '—'}</td><td align="right" style="border:1px solid ${borderCol};padding:5px 7px;">${r.manualAdj !== 0 ? fmt(r.manualAdj) : '—'}</td><td align="right" style="border:1px solid ${borderCol};padding:5px 8px;color:${redCol};"><strong>${fmt(r.finalPayout)}</strong></td>${balCols}</tr>`;
                 });
                 h += `</tbody></table>`;
             }

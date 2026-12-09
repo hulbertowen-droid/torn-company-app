@@ -15545,6 +15545,48 @@ app.post('/api/payout/post-discord', async (req, res) => {
     }
 });
 
+// Live Faction Member Vault Balances (for Owed-Back Set-Balance calculations)
+const payoutFactionBalancesCache = new Map();
+app.get('/api/payout/faction-balances', async (req, res) => {
+    try {
+        const { targetFacIdHint, apiKey, fallbackKeys } = resolvePayoutApiContext(req);
+        const facId = String(resolveFactionId(req) || targetFacIdHint || '').trim();
+        if (!req.userSession && !apiKey) {
+            return res.status(401).json({ success: false, error: 'Authentication required to read faction balances.' });
+        }
+        const force = req.query.force === '1' || req.query.refresh === '1';
+        const cacheKey = facId || 'default';
+        const cached = payoutFactionBalancesCache.get(cacheKey);
+        if (!force && cached && (Date.now() - cached.ts) < 20000) {
+            return res.json(cached.data);
+        }
+
+        const facSegment = facId ? `/${facId}` : '';
+        const wrap = await fetchTornJsonWithFallback(
+            k => `https://api.torn.com/faction${facSegment}?selections=donations&key=${k}`,
+            apiKey,
+            fallbackKeys,
+            8000
+        );
+        if (!wrap.data || wrap.data.error || !wrap.data.donations) {
+            return res.status(400).json({
+                success: false,
+                error: wrap.data?.error?.error || 'Unable to read faction donations/balances (Faction API access required).'
+            });
+        }
+        const balances = {};
+        for (const [uid, info] of Object.entries(wrap.data.donations || {})) {
+            balances[String(uid)] = Number(info?.money_balance || 0);
+        }
+        const payload = { success: true, factionId: facId, balances, fetchedAt: Date.now() };
+        payoutFactionBalancesCache.set(cacheKey, { ts: Date.now(), data: payload });
+        res.json(payload);
+    } catch (err) {
+        console.error('[Payout Faction Balances] Error:', err.message);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 // Package D: Custom Sniper Watchlist API (Strictly Faction-Isolated)
 app.get('/api/watchlist', (req, res) => {
     const targetFacId = resolveFactionId(req);
