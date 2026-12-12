@@ -241,13 +241,12 @@ function buildSlashCommands() {
             ).toJSON(),
 
         // 18. Personal Account Vitals & Secure API Key Linking
-        new SlashCommandBuilder().setName('notifications').setDescription('Configure personal Discord DM alerts & daily/travel restock rules')
+        new SlashCommandBuilder().setName('notifications').setDescription('Configure personal Discord DM alerts & daily/travel restock rules (also /dmalerts)')
             .addStringOption(opt => opt.setName('restock_country').setDescription('YATA country code for restock DM alerts (e.g. zaf, uni, jpn, all)').setRequired(false))
             .addStringOption(opt => opt.setName('restock_item').setDescription('Item filter (e.g. Xanax or Plushies)').setRequired(false))
             .addIntegerOption(opt => opt.setName('restock_min').setDescription('Minimum stock threshold (default 500)').setRequired(false)).toJSON(),
-        new SlashCommandBuilder().setName('dmalerts').setDescription('Quick shortcut: Manage personal Discord DM alerts & notifications').toJSON(),
-        new SlashCommandBuilder().setName('energy').setDescription('Check your live energy, nerve, bars, and cooldowns (uses linked Limited API key)').toJSON(),
-        new SlashCommandBuilder().setName('bars').setDescription('Check your live energy, nerve, bars, and cooldowns (alias of /energy)').toJSON(),
+        new SlashCommandBuilder().setName('energy').setDescription('Check your live energy, nerve, bars, and cooldowns (uses linked Limited API key)')
+            .toJSON(),
         new SlashCommandBuilder().setName('merits').setDescription('Check your live allocated Torn merits and upgrades (uses linked Limited API key)').toJSON(),
         new SlashCommandBuilder().setName('linkkey').setDescription('Privately link your Torn Limited Access API key to F.R.I.D.A.Y')
             .addStringOption(opt => opt.setName('key').setDescription('16-character Limited Access API Key').setRequired(true)).toJSON(),
@@ -278,25 +277,14 @@ function buildSlashCommands() {
                     { name: '⚡ All Tiers (Unrestricted)', value: 'all' }
                 )
             ).toJSON(),
-        new SlashCommandBuilder().setName('elim').setDescription('Autonomous Elimination Target Hunter (alias of /snipe)')
-            .addStringOption(opt => opt.setName('tier').setDescription('Difficulty tier (default: manageable)')
-                .addChoices(
-                    { name: '🟢 Easy (< 0.85x BS)', value: 'easy' },
-                    { name: '🟡 Manageable (<= 1.25x BS)', value: 'manageable' },
-                    { name: '🔴 Difficult (<= 1.65x BS)', value: 'difficult' },
-                    { name: '⚡ All Tiers (Unrestricted)', value: 'all' }
-                )
-            ).toJSON(),
 
-        // 20. Battle Stats Manual Update & Training Progress Tracker (/bs, /bsupdate)
+        // 20. Battle Stats Manual Update & Training Progress Tracker (/bs update, /bs view)
         new SlashCommandBuilder().setName('bs').setDescription('Track Torn battle stats and training gains (like TornStats)')
             .addSubcommand(sub => sub.setName('update').setDescription('Fetch battle stats, record training progress, and post publicly in channel')
                 .addStringOption(opt => opt.setName('key').setDescription('Optional: provide/link your 16-char Limited Access API key').setRequired(false))
             )
             .addSubcommand(sub => sub.setName('view').setDescription('View your current recorded battle stats and stat distribution publicly in channel')
             ).toJSON(),
-        new SlashCommandBuilder().setName('bsupdate').setDescription('Quick shortcut: Update battle stats and post publicly in channel')
-            .addStringOption(opt => opt.setName('key').setDescription('Optional: provide/link your 16-char Limited Access API key').setRequired(false)).toJSON(),
 
         // 21. Enemy Faction Intelligence
         new SlashCommandBuilder().setName('enemy').setDescription('Full intelligence report on an enemy faction — stats, activity, war hitters, roster')
@@ -317,7 +305,18 @@ function buildSlashCommands() {
                 .addStringOption(opt => opt.setName('note').setDescription('Optional note (e.g. Mug target, Rival leader)').setRequired(false)))
             .addSubcommand(sub => sub.setName('remove').setDescription('Remove a target from your faction watchlist')
                 .addStringOption(opt => opt.setName('target').setDescription('Torn Player ID to unpin').setRequired(true)))
-            .addSubcommand(sub => sub.setName('list').setDescription('List all pinned watchlist targets and their live status')).toJSON()
+            .addSubcommand(sub => sub.setName('list').setDescription('List all pinned watchlist targets and their live status')).toJSON(),
+
+        // 24. 1-Click Ranked War Mode Switch
+        new SlashCommandBuilder().setName('warmode').setDescription('Leadership: Toggle 1-click Ranked War Mode (war triggers & combat slash commands)')
+            .addStringOption(opt => opt.setName('action').setDescription('Turn War Mode on, off, or check current status').setRequired(true)
+                .addChoices(
+                    { name: '⚔️ ON — Activate Ranked War Mode', value: 'on' },
+                    { name: '🛡️ OFF — Restore Peacetime Setup', value: 'off' },
+                    { name: '📊 STATUS — View Current War Mode State', value: 'status' }
+                )
+            )
+            .addBooleanOption(opt => opt.setName('announce').setDescription('Post War Mode announcement embed in #war-info (default: True)').setRequired(false)).toJSON()
     ];
 }
 

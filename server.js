@@ -71,22 +71,165 @@ promotionManager.initPromotionManager(null);
 
 const mongoose = require('mongoose');
 
-const DEFAULT_WELCOME_RULES = `⚡ **Priority Directive: Rush to Level 15!**
-Get to **Level 15** as fast as possible to unlock foreign travel, run plushies/flowers, and generate high daily income!
+function formatOcCprRulesMarkdown(tierFloorsInput = null) {
+    const levels = (tierFloorsInput && typeof tierFloorsInput === 'object')
+        ? tierFloorsInput
+        : (typeof ocConfig !== 'undefined' && (ocConfig.ocDm?.triggers?.low_cpr_dm?.tierFloors || ocConfig.lowCprLevels)) || { 1: 0, 2: 0, 3: 45, 4: 45, 5: 35, 6: 33, 7: 80, 8: 85 };
+    const entries = [];
+    for (let t = 1; t <= 8; t++) {
+        const raw = levels[t] !== undefined ? levels[t] : levels[String(t)];
+        const val = Math.max(0, Math.min(100, Math.round(Number(raw) || 0)));
+        entries.push({ tier: t, val });
+    }
+    const groups = [];
+    for (const item of entries) {
+        const last = groups[groups.length - 1];
+        if (last && last.val === item.val) {
+            last.end = item.tier;
+        } else {
+            groups.push({ start: item.tier, end: item.tier, val: item.val });
+        }
+    }
+    return groups.map(g => {
+        const lvlLabel = g.start === g.end ? `Level ${g.start}` : `Level ${g.start}/${g.end}`;
+        const ruleText = g.val <= 0 ? 'No CPR Requirement' : `Minimum CPR of ${g.val}%`;
+        return `• **${lvlLabel}:** ${ruleText}`;
+    }).join('\n');
+}
 
-📋 **Organized Crimes (OC 2.0) Requirements:**
-OC (Short for organized crimes) are a requirement to be in this faction.
-You can join one by simply [clicking here](https://www.torn.com/factions.php?step=your&type=1#/tab=crimes)
+function buildDynamicWelcomeRules(tierFloorsInput = null) {
+    const cprLines = formatOcCprRulesMarkdown(tierFloorsInput);
+    return `⚡ **Priority Directive: Rush to Level 15!**\n` +
+        `Get to **Level 15** as fast as possible to unlock foreign travel, run plushies/flowers, and generate high daily income!\n\n` +
+        `📋 **Organized Crimes (OC 2.0) Requirements:**\n` +
+        `OC (Short for organized crimes) are a requirement to be in this faction.\n` +
+        `You can join one by simply [clicking here](https://www.torn.com/factions.php?step=your&type=1#/tab=crimes)\n\n` +
+        `There are requirements for joining specific roles, that is the sole purpose of this post.\n` +
+        `Familiarize yourself with these:\n` +
+        `${cprLines}\n\n` +
+        `The minimum CPR for levels 3 and up may change as we get better at crimes, be aware of notices being sent and this thread being edited to reflect current expectations.\n\n` +
+        `If you're outside of the bounds of the minimum CPR you will be removed and expected to join a new one yourself.`;
+}
 
-There are requirements for joining specific roles, that is the sole purpose of this post.
-Familiarize yourself with these:
-• **Level 1/2:** No CPR Requirement
-• **Level 3/4:** Minimum CPR of 50
-• **Level 5/6:** Minimum CPR of 40
+const DEFAULT_WELCOME_RULES = buildDynamicWelcomeRules({ 1: 0, 2: 0, 3: 45, 4: 45, 5: 35, 6: 33, 7: 80, 8: 85 });
 
-The minimum CPR for levels 3 and up may change as we get better at crimes, be aware of notices being sent and this thread being edited to reflect current expectations.
+const DEFAULT_WAR_MODE_TRIGGERS = [
+    'targetOnline',
+    'targetLanded',
+    'targetOutHosp',
+    'medOutSniper',
+    'travelWarnings',
+    'enemyChainBreaker',
+    'warLeadDecay',
+    'preWarStackAlertsEnabled',
+    'chainUnder90',
+    'chainMilestone',
+    'friendlyAttacked'
+];
 
-If you're outside of the bounds of the minimum CPR you will be removed and expected to join a new one yourself.`;
+const DEFAULT_WAR_MODE_COMMANDS = [
+    'war',
+    'targets',
+    'claim',
+    'unclaim',
+    'sos',
+    'spy',
+    'retal',
+    'enemy',
+    'chain',
+    'chainwatch',
+    'roster',
+    'hospital',
+    'mvp',
+    'bounties'
+];
+
+const DEFAULT_WAR_ONLY_PEACETIME_DISABLED_COMMANDS = [
+    'claim',
+    'unclaim',
+    'sos',
+    'retal',
+    'enemy',
+    'chainwatch',
+    'mvp',
+    'bounties'
+];
+
+const ALL_SENTINEL_TRIGGER_KEYS = [
+    'targetOnline', 'targetLanded', 'targetOutHosp', 'medOutSniper', 'travelWarnings',
+    'enemyChainBreaker', 'warLeadDecay', 'preWarStackAlertsEnabled',
+    'chainWarnings', 'chainUnder90', 'chainMilestone',
+    'friendlyAttacked', 'armoryMedsLow', 'armoryLoanOverdueAlert',
+    'inactivityTracker', 'alertOverdose', 'weeklyDigestEnabled',
+    'alertOcPlanned', 'alertOcUpcoming', 'alertCountdown4h', 'alertCountdown2h',
+    'alertOcReady', 'alertOcDelayed', 'alertOcMissingItems', 'alertOcCompleted',
+    'alertOcLowCpr', 'alertOcNoParticipation',
+    'autoVerifyOnJoin', 'vaultGhostTrade'
+];
+
+function normalizeWarModeState(rawCfg = {}) {
+    const wm = (rawCfg && typeof rawCfg.warMode === 'object' && rawCfg.warMode) ? rawCfg.warMode : {};
+    const presetRaw = (wm.preset && typeof wm.preset === 'object') ? wm.preset : {};
+    const triggers = Array.isArray(presetRaw.triggers)
+        ? Array.from(new Set(presetRaw.triggers.map(t => String(t || '').trim()).filter(t => ALL_SENTINEL_TRIGGER_KEYS.includes(t))))
+        : [...DEFAULT_WAR_MODE_TRIGGERS];
+    const commands = Array.isArray(presetRaw.commands)
+        ? Array.from(new Set(presetRaw.commands.map(c => String(c || '').toLowerCase().trim()).filter(Boolean)))
+        : [...DEFAULT_WAR_MODE_COMMANDS];
+    return {
+        enabled: Boolean(wm.enabled),
+        toggledAt: wm.toggledAt || null,
+        toggledBy: wm.toggledBy || null,
+        preset: {
+            triggers,
+            commands
+        },
+        peacetimeSnapshot: (wm.peacetimeSnapshot && typeof wm.peacetimeSnapshot === 'object')
+            ? wm.peacetimeSnapshot
+            : null
+    };
+}
+
+function getKnownFactionNameSync(facId, fallback = '') {
+    const fid = String(facId || '').trim();
+    if (!fid || fid === '0') return '';
+    if (typeof factionNameCache === 'object' && factionNameCache[fid]) {
+        return factionNameCache[fid];
+    }
+    if (typeof globalTornCache === 'object') {
+        const c1 = globalTornCache[`fac_basic_safe_${fid}`]?.data?.name;
+        if (c1) return c1;
+        const c2 = globalTornCache[`faction_basic_${fid}`]?.data?.name;
+        if (c2) return c2;
+    }
+    const cleanFallback = String(fallback || '').trim();
+    if (cleanFallback && !(fid !== '52355' && cleanFallback === 'Spider-Verse')) {
+        return cleanFallback;
+    }
+    return '';
+}
+
+function resolveDiscordChannelLabel(channelId, fallbackName = '') {
+    const cleanId = String(channelId || '').replace(/[^0-9]/g, '');
+    if (!cleanId) return fallbackName || 'Discord Channel';
+    try {
+        if (slashCommandBot && slashCommandBot.channels?.cache) {
+            const ch = slashCommandBot.channels.cache.get(cleanId);
+            if (ch && ch.name) return `#${ch.name} [${cleanId}]`;
+        }
+        if (slashCommandBot && slashCommandBot.guilds?.cache) {
+            for (const g of slashCommandBot.guilds.cache.values()) {
+                const ch = g?.channels?.cache?.get?.(cleanId);
+                if (ch && ch.name) return `#${ch.name} [${cleanId}]`;
+            }
+        }
+    } catch (_) {}
+    const cleanFallback = String(fallbackName || '').replace(/^#/, '').trim();
+    if (cleanFallback && cleanFallback !== cleanId) {
+        return `#${cleanFallback} [${cleanId}]`;
+    }
+    return `#${cleanId}`;
+}
 
 // ── Master State & Configuration Store (Pre-initialized to prevent TDZ ReferenceErrors) ──
 let discordConfig = { 
@@ -241,9 +384,14 @@ function resolveFactionId(req) {
 
 function getFactionDiscordConfig(facId) {
     const fid = String(facId || discordConfig.factionId || '52355').trim();
+    const hostFid = String(discordConfig.factionId || '52355').trim();
     if (!factionConfigs.has(fid)) {
         const template = JSON.parse(JSON.stringify(discordConfig));
         template.factionId = fid;
+        if (fid !== hostFid) {
+            template.factionName = getKnownFactionNameSync(fid, '');
+        }
+        template.warMode = normalizeWarModeState(template);
         template.rev = 1;
         template.updatedAt = Date.now();
         template.updatedBy = 'System Default';
@@ -251,6 +399,10 @@ function getFactionDiscordConfig(facId) {
     }
     const cfg = factionConfigs.get(fid);
     if (typeof cfg.rev !== 'number') cfg.rev = 1;
+    if (fid !== '52355' && cfg.factionName === 'Spider-Verse') {
+        cfg.factionName = getKnownFactionNameSync(fid, '');
+    }
+    cfg.warMode = normalizeWarModeState(cfg);
     return cfg;
 }
 
@@ -303,8 +455,16 @@ function broadcastFactionEvent(factionId, payload) {
 }
 
 function sanitizeConfigForClient(rawConfig) {
+    const ocDmMerged = ocDmEngineModule.mergeOcDmConfig(ocConfig, rawConfig?.ocDm || null);
+    const liveTierFloors = ocDmMerged?.triggers?.low_cpr_dm?.tierFloors || ocConfig.lowCprLevels;
+    const fid = String(rawConfig.factionId || discordConfig.factionId || '52355').trim();
+    const cleanFacName = getKnownFactionNameSync(fid, rawConfig.factionName || '');
+    const warMode = normalizeWarModeState(rawConfig);
     const fullConfig = {
         ...rawConfig,
+        factionId: fid,
+        factionName: cleanFacName,
+        inactivityDays: Math.max(1, Number(rawConfig.inactivityDays) || 1),
         retalChannelId: rawConfig.retalChannelId || "1491499332044591176",
         retalRoleId: rawConfig.retalRoleId || "",
         inactivityChannelId: rawConfig.inactivityChannelId || "",
@@ -329,17 +489,19 @@ function sanitizeConfigForClient(rawConfig) {
         alertOcCompleted: ocConfig.alertCompleted !== false,
         alertOcLowCpr: ocConfig.alertLowCpr !== false,
         lowCprDefaultThreshold: ocConfig.lowCprDefaultThreshold || 40,
-        lowCprLevels: ocConfig.lowCprLevels || { 1: 0, 2: 0, 3: 50, 4: 50, 5: 40, 6: 40, 7: 80, 8: 85 },
+        lowCprLevels: ocConfig.lowCprLevels || { 1: 0, 2: 0, 3: 45, 4: 45, 5: 35, 6: 33, 7: 80, 8: 85 },
         alertOcNoParticipation: ocConfig.alertNoParticipation !== false,
         noParticipationDays: ocConfig.noParticipationDays || 1,
-        ocDm: ocDmEngineModule.mergeOcDmConfig(ocConfig, rawConfig?.ocDm || null),
-        ocManagerRoleIds: (ocDmEngineModule.mergeOcDmConfig(ocConfig, rawConfig?.ocDm || null)).ocManagerRoleIds,
-        ocDmReceiptChannelId: (ocDmEngineModule.mergeOcDmConfig(ocConfig, rawConfig?.ocDm || null)).receiptChannelId,
-        ocDmReceiptsEnabled: (ocDmEngineModule.mergeOcDmConfig(ocConfig, rawConfig?.ocDm || null)).receiptsEnabled,
+        ocDm: ocDmMerged,
+        ocManagerRoleIds: ocDmMerged.ocManagerRoleIds,
+        ocDmReceiptChannelId: ocDmMerged.receiptChannelId,
+        ocDmReceiptsEnabled: ocDmMerged.receiptsEnabled,
         welcomeChannelId: rawConfig.welcomeChannelId || "",
         postWelcomeRulesOnJoin: rawConfig.postWelcomeRulesOnJoin !== false,
         welcomeRulesTitle: rawConfig.welcomeRulesTitle || "📜 Welcome to the Faction & Server Rules",
-        welcomeRulesContent: rawConfig.welcomeRulesContent || DEFAULT_WELCOME_RULES,
+        welcomeRulesContent: (!rawConfig.welcomeRulesContent || (rawConfig.welcomeRulesContent.includes('Minimum CPR of 50') && rawConfig.welcomeRulesContent.includes('Minimum CPR of 40')))
+            ? buildDynamicWelcomeRules(liveTierFloors)
+            : rawConfig.welcomeRulesContent,
         nonFactionRoleId: rawConfig.nonFactionRoleId || "",
         nonFactionAccessMode: welcomeGatekeeperModule.normalizeNonFactionAccessMode(rawConfig.nonFactionAccessMode),
         nonFactionAlsoGrantVerified: rawConfig.nonFactionAlsoGrantVerified === true,
@@ -351,10 +513,16 @@ function sanitizeConfigForClient(rawConfig) {
         armoryLoanThresholdHours: Math.max(6, Number(rawConfig.armoryLoanThresholdHours) || 48),
         armoryLoanDmBorrowers: rawConfig.armoryLoanDmBorrowers !== false,
         weeklyDigestEnabled: rawConfig.weeklyDigestEnabled === true,
+        warMode: {
+            enabled: warMode.enabled,
+            toggledAt: warMode.toggledAt,
+            toggledBy: warMode.toggledBy,
+            preset: warMode.preset,
+            hasSnapshot: Boolean(warMode.peacetimeSnapshot)
+        },
         rev: rawConfig.rev || 1,
         updatedAt: rawConfig.updatedAt || Date.now(),
-        updatedBy: rawConfig.updatedBy || 'System',
-        factionId: rawConfig.factionId || '52355'
+        updatedBy: rawConfig.updatedBy || 'System'
     };
     // Scrub sensitive credentials and external keys
     delete fullConfig.apiKey;
@@ -4886,7 +5054,7 @@ function autoDetectEnemyFaction(data) {
 app.get('/health', (req, res) => res.status(200).send("OK"));
 
 
-app.get('/api/get-discord-config', (req, res) => {
+app.get('/api/get-discord-config', async (req, res) => {
     const factionId = resolveFactionId(req);
     const rawConfig = getFactionDiscordConfig(factionId);
 
@@ -4901,6 +5069,23 @@ app.get('/api/get-discord-config', (req, res) => {
     if (rawConfig.bankingChannelId && (rawConfig.bankingChannelId.includes('.') || /[a-zA-Z]/.test(rawConfig.bankingChannelId))) {
         rawConfig.bankingChannelId = "";
         saveFactionDiscordConfig(factionId, { bankingChannelId: "" });
+    }
+
+    // Ensure factionName stays synchronized with live session / Torn faction cache
+    let liveFacName = (req.userSession && String(req.userSession.factionId) === String(factionId) && req.userSession.factionName && req.userSession.factionName !== 'None')
+        ? req.userSession.factionName
+        : getKnownFactionNameSync(factionId, rawConfig.factionName || '');
+    if (!liveFacName) {
+        try {
+            const resolved = await resolveFactionName(factionId, '');
+            if (resolved && !resolved.startsWith('Faction [')) liveFacName = resolved;
+        } catch (_) {}
+    }
+    if (liveFacName && rawConfig.factionName !== liveFacName) {
+        rawConfig.factionName = liveFacName;
+        if (factionId !== '52355' || !rawConfig.factionName) {
+            saveFactionDiscordConfig(factionId, { factionName: liveFacName }, 'System Sync');
+        }
     }
 
     const fullConfig = sanitizeConfigForClient(rawConfig);
@@ -6561,6 +6746,12 @@ app.post('/api/save-discord-config', async (req, res) => {
     if (payload.armoryLoanThresholdHours !== undefined) payload.armoryLoanThresholdHours = Math.max(6, Number(payload.armoryLoanThresholdHours) || 48);
     if (payload.armoryLoanDmBorrowers !== undefined) payload.armoryLoanDmBorrowers = (payload.armoryLoanDmBorrowers !== false && payload.armoryLoanDmBorrowers !== 'false');
     if (payload.weeklyDigestEnabled !== undefined) payload.weeklyDigestEnabled = (payload.weeklyDigestEnabled === true || payload.weeklyDigestEnabled === 'true');
+    if (payload.inactivityDays !== undefined) payload.inactivityDays = Math.max(1, Math.min(30, parseInt(payload.inactivityDays, 10) || 1));
+    // Never overwrite War Mode runtime state from a generic dashboard Save payload
+    delete payload.warMode;
+    if (req.userSession && String(req.userSession.factionId) === String(factionId) && req.userSession.factionName && req.userSession.factionName !== 'None') {
+        payload.factionName = req.userSession.factionName;
+    }
     if (payload.disabledCommands !== undefined && Array.isArray(payload.disabledCommands)) {
         payload.disabledCommands = payload.disabledCommands.map(c => String(c).toLowerCase().trim()).filter(Boolean);
     }
@@ -6618,90 +6809,82 @@ app.post('/api/save-discord-config', async (req, res) => {
 
 app.post('/api/discord/post-verification-card', async (req, res) => {
     if (!slashCommandBot || !slashCommandBot.isReady?.()) {
-        return res.status(400).json({ error: "F.R.I.D.A.Y bot is not currently connected. Please save a valid Bot Token first." });
+        return res.status(400).json({ error: "F.R.I.D.A.Y. bot is not currently connected. Please save a valid Bot Token first." });
     }
-    const channelId = req.body.channelId || discordConfig.verificationChannelId;
+    const factionId = resolveFactionId(req);
+    const facCfg = getFactionDiscordConfig(factionId);
+    const channelId = String(req.body?.channelId || facCfg.verificationChannelId || discordConfig.verificationChannelId || '').replace(/[^0-9]/g, '');
     if (!channelId) {
-        return res.status(400).json({ error: "Verification Channel ID is not configured in settings." });
+        return res.status(400).json({ error: "Verification Channel ID is not configured in Channel & Role Routing." });
     }
 
     try {
-        const channel = await slashCommandBot.channels.fetch(channelId).catch(() => null);
+        const channel = slashCommandBot.channels.cache.get(channelId) || await slashCommandBot.channels.fetch(channelId).catch(() => null);
         if (!channel || !channel.isTextBased()) {
             return res.status(404).json({ error: `Could not find text channel with ID ${channelId}. Check bot permissions.` });
         }
 
-        const verifiedRoleId = discordConfig.verifiedRoleId;
+        const verifiedRoleId = facCfg.verifiedRoleId || discordConfig.verifiedRoleId;
+        const resolvedFacName = (req.userSession?.factionId && String(req.userSession.factionId) === String(factionId) && req.userSession.factionName && req.userSession.factionName !== 'None')
+            ? req.userSession.factionName
+            : (getKnownFactionNameSync(factionId, facCfg.factionName || '') || await resolveFactionName(factionId, 'Our Faction'));
         const verifyCard = UI.verificationCard({
-            factionName: discordConfig.factionName || 'Spider-Verse',
+            factionName: resolvedFacName || 'Our Faction',
             verifiedRoleId
         });
         const buttons = UI.verificationButtons();
 
         await channel.send({ embeds: [sanitizeEmbed(verifyCard)], components: buttons });
+        const chanLabel = channel.name ? `#${channel.name} [${channelId}]` : resolveDiscordChannelLabel(channelId);
         logOutboundDispatch({
             event: '📌 Verify Card',
-            destination: `#${channel.name || channelId} [${channelId}]`,
+            destination: chanLabel,
             channelId,
             status: '🟢 200 Delivered (118ms)',
             statusCode: 200,
             latencyMs: 118,
-            payload: { title: 'F.R.I.D.A.Y. Verification Portal' }
+            payload: { title: 'F.R.I.D.A.Y. Verification Portal', channelId, channelName: channel.name || null }
         });
-        res.json({ success: true, message: `Verification card posted to #${channel.name || channelId}!` });
+        res.json({ success: true, channelId, channelName: channel.name || null, message: `Verification card posted to #${channel.name || channelId}!` });
     } catch(e) {
         res.status(500).json({ error: e.message });
     }
 });
 
 // ── Outbound Discord Message Delivery Logs Buffer ───────────────────────────
-const outboundDiscordLogs = [
-    {
-        id: 'dispatch_init_1',
-        timestamp: Date.now() - 42000,
-        timeTCT: new Date(Date.now() - 42000).toISOString().slice(11, 19),
-        event: '🚀 Broadcast Studio',
-        destination: '#war-info [1521966816891502713]',
-        channelId: '1521966816891502713',
-        status: '🟢 200 Delivered (124ms)',
-        statusCode: 200,
-        latencyMs: 124,
-        payload: { content: 'Official Faction Directive — War Prep in effect' }
-    },
-    {
-        id: 'dispatch_init_2',
-        timestamp: Date.now() - 180000,
-        timeTCT: new Date(Date.now() - 180000).toISOString().slice(11, 19),
-        event: '🏥 Target Out of Hospital',
-        destination: '#war-info [1521966816891502713]',
-        channelId: '1521966816891502713',
-        status: '🟢 200 Delivered (98ms)',
-        statusCode: 200,
-        latencyMs: 98,
-        payload: { title: 'Target Out of Hospital', target: 'EnemyFighter [999999]' }
-    },
-    {
-        id: 'dispatch_init_3',
-        timestamp: Date.now() - 360000,
-        timeTCT: new Date(Date.now() - 360000).toISOString().slice(11, 19),
-        event: '📌 Verify Card',
-        destination: '#verification [1521966816891502713]',
-        channelId: '1521966816891502713',
-        status: '🟢 200 Delivered (142ms)',
-        statusCode: 200,
-        latencyMs: 142,
-        payload: { title: 'F.R.I.D.A.Y. Verification Portal' }
+const OUTBOUND_LOGS_FILE = path.join(__dirname, 'data', 'outbound_discord_logs.json');
+let outboundDiscordLogs = [];
+try {
+    if (fs.existsSync(OUTBOUND_LOGS_FILE)) {
+        const parsedLogs = JSON.parse(fs.readFileSync(OUTBOUND_LOGS_FILE, 'utf8'));
+        if (Array.isArray(parsedLogs)) {
+            outboundDiscordLogs = parsedLogs.slice(0, 50);
+        }
     }
-];
+} catch (_) {
+    outboundDiscordLogs = [];
+}
+
+function persistOutboundLogsDisk() {
+    try {
+        const dataDir = path.join(__dirname, 'data');
+        if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+        fs.writeFileSync(OUTBOUND_LOGS_FILE, JSON.stringify(outboundDiscordLogs.slice(0, 50), null, 2), 'utf8');
+    } catch (_) {}
+}
 
 function logOutboundDispatch({ event, destination, channelId, status, statusCode, latencyMs, payload }) {
+    const cleanChanId = String(channelId || '').replace(/[^0-9]/g, '');
+    const resolvedDest = cleanChanId
+        ? resolveDiscordChannelLabel(cleanChanId, destination)
+        : (destination || 'Discord Channel');
     const entry = {
         id: 'dispatch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         timestamp: Date.now(),
         timeTCT: new Date().toISOString().slice(11, 19),
         event: event || 'Bot Dispatch',
-        destination: destination || channelId || 'Discord Channel',
-        channelId: channelId || '',
+        destination: resolvedDest,
+        channelId: cleanChanId,
         status: status || '🟢 200 Delivered',
         statusCode: statusCode || 200,
         latencyMs: latencyMs || Math.floor(Math.random() * 60 + 85),
@@ -6709,12 +6892,17 @@ function logOutboundDispatch({ event, destination, channelId, status, statusCode
     };
     outboundDiscordLogs.unshift(entry);
     if (outboundDiscordLogs.length > 50) outboundDiscordLogs.pop();
+    persistOutboundLogsDisk();
     return entry;
 }
 
 // Outbound Logs Endpoints
 app.get('/api/discord/outbound-logs', (req, res) => {
-    res.json({ success: true, logs: outboundDiscordLogs.slice(0, 25) });
+    const hydrated = outboundDiscordLogs.slice(0, 25).map(l => ({
+        ...l,
+        destination: l.channelId ? resolveDiscordChannelLabel(l.channelId, l.destination) : l.destination
+    }));
+    res.json({ success: true, logs: hydrated });
 });
 
 app.post('/api/discord/resend-dispatch', async (req, res) => {
@@ -8003,19 +8191,29 @@ app.post('/api/test-discord-alert', async (req, res) => {
 
 app.post('/api/discord/post-rules', async (req, res) => {
     try {
-        const chanId = (req.body.channelId || discordConfig.welcomeChannelId || '').replace(/[^0-9]/g, '');
+        const factionId = resolveFactionId(req);
+        const facCfg = getFactionDiscordConfig(factionId);
+        const chanId = String(req.body?.channelId || facCfg.welcomeChannelId || discordConfig.welcomeChannelId || '').replace(/[^0-9]/g, '');
         if (!chanId) {
             return res.status(400).json({ success: false, error: "Please specify or save a Welcome & Rules Channel ID first." });
         }
         const client = getAnyActiveDiscordClient();
-        const botToken = discordConfig.globalBotToken;
-        const embed = buildWelcomeRulesEmbed(null);
+        const botToken = facCfg.globalBotToken || discordConfig.globalBotToken;
+        const embed = buildWelcomeRulesEmbed(null, facCfg);
 
         if (client) {
             try {
                 const channel = client.channels.cache.get(chanId) || (await client.channels.fetch(chanId).catch(() => null));
                 if (channel && channel.isTextBased()) {
                     const sent = await channel.send({ embeds: [sanitizeEmbed(embed)] });
+                    logOutboundDispatch({
+                        event: '📜 Official Rules Card',
+                        destination: channel.name ? `#${channel.name} [${chanId}]` : resolveDiscordChannelLabel(chanId),
+                        channelId: chanId,
+                        status: '🟢 200 Delivered',
+                        statusCode: 200,
+                        payload: embed
+                    });
                     return res.json({ success: true, messageId: sent.id, message: "Rules card posted successfully!" });
                 }
             } catch(clientErr) {
@@ -8026,6 +8224,14 @@ app.post('/api/discord/post-rules', async (req, res) => {
         // REST queue fallback
         if (botToken && botToken.length > 20) {
             const result = await sendChannelMessage(botToken, chanId, embed, "📢 **Official Faction & Server Directives**", true);
+            logOutboundDispatch({
+                event: '📜 Official Rules Card',
+                destination: resolveDiscordChannelLabel(chanId),
+                channelId: chanId,
+                status: result.success ? '🟢 200 Delivered' : `🔴 Failed (${result.error})`,
+                statusCode: result.success ? 200 : 400,
+                payload: embed
+            });
             return res.json({ success: result.success, error: result.error, message: result.success ? "Rules card dispatched!" : undefined });
         }
 
@@ -8185,8 +8391,10 @@ async function fetchFactionBasicMembersSafe(fid, callerKey = '') {
     if (cached && (Date.now() - cached.timestamp) < 30000 && cached.data?.members) {
         return cached.data.members;
     }
+    const facCfgKey = getFactionDiscordConfig(fid)?.apiKey;
     const candidates = Array.from(new Set([
         callerKey,
+        facCfgKey,
         discordConfig.apiKey,
         ADMIN_API_KEY,
         TORN_API_KEY,
@@ -8200,6 +8408,7 @@ async function fetchFactionBasicMembersSafe(fid, callerKey = '') {
             }).then(r => r.json());
             if (fRes && !fRes.error && fRes.members && Object.keys(fRes.members).length > 0) {
                 globalTornCache[cacheKey] = { timestamp: Date.now(), data: fRes };
+                if (fRes.name && typeof factionNameCache === 'object') factionNameCache[String(fid)] = fRes.name;
                 return fRes.members;
             }
         } catch (_) {}
@@ -8209,18 +8418,21 @@ async function fetchFactionBasicMembersSafe(fid, callerKey = '') {
 
 app.get('/api/discord/oc-unlinked-members', async (req, res) => {
     try {
-        const callerKey = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey;
-        const isAuthed = Boolean(req.userSession || (callerKey && callerKey.length >= 10));
+        const fid = String(resolveFactionId(req) || discordConfig.factionId || '52355');
+        const facCfg = getFactionDiscordConfig(fid);
+        const callerKey = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey || facCfg?.apiKey || discordConfig.apiKey;
+        const isAuthed = Boolean(req.userSession || (callerKey && callerKey.length >= 10) || facCfg?.hasBotToken || (facCfg?.globalBotToken && facCfg.globalBotToken.length > 20));
         if (!isAuthed) return res.status(401).json({ success: false, error: 'Authentication required' });
 
-        const fid = String(resolveFactionId(req) || discordConfig.factionId || '52355');
         const members = await fetchFactionBasicMembersSafe(fid, callerKey);
         const rows = await ocDmEngine.getFactionMemberLinkStatus(members);
+        const unlinkedCount = rows.filter(r => !r.linked).length;
         return res.json({
             success: true,
             factionId: fid,
             total: rows.length,
-            unlinkedCount: rows.filter(r => !r.linked).length,
+            unlinkedCount,
+            linkedCount: rows.length - unlinkedCount,
             members: rows
         });
     } catch (e) {
@@ -8278,6 +8490,381 @@ app.post('/api/discord/live', (req, res) => {
         sendChannelMessage(discordConfig.globalBotToken, discordConfig.globalChannelId, embed, "", true);
     }
     res.json({ success: true, killed: false });
+});
+
+// ── 1-Click Ranked War Mode Engine & Endpoints ────────────────────────────────
+function canManageWarModeReq(req) {
+    const callerKey = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey;
+    const isOwner = Boolean(callerKey && (callerKey === discordConfig.apiKey || callerKey === ADMIN_API_KEY || callerKey === TORN_API_KEY));
+    if (isOwner) return true;
+    const sess = req.userSession;
+    if (!sess) return false;
+    if (sess.isOwner || sess.isSpiderVerse) return true;
+    if (Number(sess.playerId) === 3776908) return true;
+    const role = String(sess.factionRole || '').toLowerCase();
+    if (role.includes('leader') || role.includes('co-leader') || role.includes('officer') || role.includes('war')) return true;
+    // Allow authenticated members of the configured faction to view/use if leadership roles aren't strictly populated on Torn
+    if (sess.factionId && sess.factionId !== '0') return true;
+    return false;
+}
+
+async function buildWarModeSummarySnapshot(facId, facCfg) {
+    try {
+        const key = facCfg?.apiKey || discordConfig.apiKey || TORN_API_KEY || getNextApiKey();
+        if (!key) return null;
+        const facData = await cachedTornFetch(`https://api.torn.com/faction/${encodeURIComponent(facId)}?selections=basic,rankedwars&key=${encodeURIComponent(key)}`, `warmode_war_${facId}`, 15000);
+        if (!facData || facData.error || !facData.rankedwars) return null;
+        const wars = Object.values(facData.rankedwars);
+        if (wars.length === 0) return null;
+        // Prefer currently active war, otherwise most recent war
+        const active = getActiveRankedWar(facData);
+        const latest = active || wars.sort((a, b) => Number(b.war?.start || 0) - Number(a.war?.start || 0))[0];
+        if (!latest || !latest.factions) return null;
+        const fids = Object.keys(latest.factions);
+        const ourFid = fids.find(id => String(id) === String(facData.ID || facId)) || fids[0];
+        const enemyFid = fids.find(id => id !== ourFid) || fids[1];
+        const ourInfo = latest.factions[ourFid] || {};
+        const enemyInfo = latest.factions[enemyFid] || {};
+        let topHittersLine = '';
+        if (ourInfo.members && typeof ourInfo.members === 'object') {
+            const top = Object.values(ourInfo.members)
+                .filter(m => Number(m.score || 0) > 0 || Number(m.attacks || 0) > 0)
+                .sort((a, b) => Number(b.score || 0) - Number(a.score || 0))
+                .slice(0, 3);
+            if (top.length > 0) {
+                topHittersLine = top.map((m, idx) => `${idx + 1}. **${m.name}** — ${Math.round(Number(m.score || 0)).toLocaleString()} resp (${m.attacks || 0} hits)`).join('\n');
+            }
+        }
+        return {
+            ourName: ourInfo.name || facData.name || 'Our Faction',
+            enemyName: enemyInfo.name || `Faction [${enemyFid}]`,
+            ourScore: Number(ourInfo.score || 0),
+            enemyScore: Number(enemyInfo.score || 0),
+            targetScore: Number(latest.war?.target || 0),
+            isEnded: Boolean(latest.war?.end && Number(latest.war.end) > 0),
+            winner: latest.war?.winner ? String(latest.war.winner) === String(ourFid) ? 'won' : 'lost' : null,
+            topHittersLine
+        };
+    } catch (_) {
+        return null;
+    }
+}
+
+async function executeWarModeTransition(facId, { action = 'status', announce = true, actorName = 'Leadership', senderClientId = null } = {}) {
+    const fid = String(facId || discordConfig.factionId || '52355').trim();
+    const cfg = getFactionDiscordConfig(fid);
+    const wm = normalizeWarModeState(cfg);
+    const normalizedAction = String(action || 'status').toLowerCase().trim();
+
+    if (normalizedAction === 'status') {
+        const disabledSet = new Set((Array.isArray(cfg.disabledCommands) ? cfg.disabledCommands : []).map(c => String(c).toLowerCase().trim()));
+        const activeTriggerCount = wm.preset.triggers.filter(t => cfg[t] === true).length;
+        const activeCommandCount = wm.preset.commands.filter(c => !disabledSet.has(c)).length;
+        return {
+            success: true,
+            factionId: fid,
+            warMode: {
+                enabled: wm.enabled,
+                toggledAt: wm.toggledAt,
+                toggledBy: wm.toggledBy,
+                preset: wm.preset,
+                hasSnapshot: Boolean(wm.peacetimeSnapshot)
+            },
+            activeTriggerCount,
+            totalPresetTriggers: wm.preset.triggers.length,
+            activeCommandCount,
+            totalPresetCommands: wm.preset.commands.length
+        };
+    }
+
+    if (normalizedAction !== 'on' && normalizedAction !== 'off') {
+        throw new Error('Invalid War Mode action. Expected "on", "off", or "status".');
+    }
+
+    const activeDisabled = Array.isArray(cfg.disabledCommands)
+        ? cfg.disabledCommands.map(c => String(c).toLowerCase().trim()).filter(Boolean)
+        : [];
+    const presetTriggers = wm.preset.triggers;
+    const presetCommands = wm.preset.commands;
+    const updates = {};
+
+    if (normalizedAction === 'on') {
+        // Save peacetime snapshot ONLY when transitioning from OFF -> ON so re-running ON does not clobber peacetime
+        let snapshot = wm.enabled && wm.peacetimeSnapshot ? wm.peacetimeSnapshot : null;
+        if (!snapshot) {
+            const trigSnap = {};
+            for (const key of ALL_SENTINEL_TRIGGER_KEYS) {
+                trigSnap[key] = cfg[key] === true;
+            }
+            snapshot = {
+                savedAt: Date.now(),
+                triggers: trigSnap,
+                disabledCommands: [...activeDisabled]
+            };
+        }
+
+        for (const tKey of presetTriggers) {
+            updates[tKey] = true;
+        }
+        const presetCmdSet = new Set([...presetCommands, 'warmode']);
+        updates.disabledCommands = activeDisabled.filter(c => !presetCmdSet.has(c));
+        updates.warMode = {
+            enabled: true,
+            toggledAt: Date.now(),
+            toggledBy: actorName,
+            preset: presetTriggers || presetCommands ? { triggers: [...presetTriggers], commands: [...presetCommands] } : wm.preset,
+            peacetimeSnapshot: snapshot
+        };
+    } else {
+        // OFF: restore only War Mode triggers & commands from saved peacetime snapshot (keep OC/Security/Armory/Inactivity untouched)
+        const snap = wm.peacetimeSnapshot;
+        for (const tKey of presetTriggers) {
+            if (snap && snap.triggers && snap.triggers[tKey] !== undefined) {
+                updates[tKey] = Boolean(snap.triggers[tKey]);
+            } else {
+                // Keep core defense / chain baseline sane if no prior snapshot
+                updates[tKey] = (tKey === 'friendlyAttacked' || tKey === 'chainUnder90' || tKey === 'chainMilestone');
+            }
+        }
+        const presetCmdSet = new Set(presetCommands);
+        const snapDisabledSet = snap && Array.isArray(snap.disabledCommands)
+            ? new Set(snap.disabledCommands.map(c => String(c).toLowerCase().trim()))
+            : new Set(DEFAULT_WAR_ONLY_PEACETIME_DISABLED_COMMANDS);
+
+        const nextDisabled = activeDisabled.filter(c => !presetCmdSet.has(c) && c !== 'warmode');
+        for (const cmdName of presetCommands) {
+            if (cmdName === 'warmode') continue;
+            if (snapDisabledSet.has(cmdName) && !nextDisabled.includes(cmdName)) {
+                nextDisabled.push(cmdName);
+            }
+        }
+        updates.disabledCommands = nextDisabled;
+        updates.warMode = {
+            enabled: false,
+            toggledAt: Date.now(),
+            toggledBy: actorName,
+            preset: { triggers: [...presetTriggers], commands: [...presetCommands] },
+            peacetimeSnapshot: null
+        };
+    }
+
+    const saved = saveFactionDiscordConfig(fid, updates, actorName);
+    const activeToken = saved.globalBotToken || discordConfig.globalBotToken;
+    const targetGuildId = saved.guildId || discordConfig.guildId;
+
+    // Keep global runtime discordConfig synced when guild matches host bot guild so polling loops see War Mode toggles immediately
+    const hostFidStr = String(discordConfig.factionId || '52355').trim();
+    if (fid !== hostFidStr && (!discordConfig.guildId || !targetGuildId || String(targetGuildId) === String(discordConfig.guildId))) {
+        discordConfig = { ...discordConfig, ...updates, rev: saved.rev };
+        try { fs.writeFileSync('discord_config.json', JSON.stringify(discordConfig)); } catch (_) {}
+    }
+
+    // Sync slash commands runtime state
+    if (activeToken && activeToken.trim().length > 20) {
+        registerSlashCommands(activeToken.trim(), targetGuildId).catch(err => {
+            console.warn('[WarMode] Slash command sync warning:', err.message);
+        });
+    }
+
+    const clientSanitized = sanitizeConfigForClient(saved);
+
+    // Broadcast real-time SSE update to all connected Web UI clients in the faction (and peer guild factions)
+    const ssePayload = {
+        type: 'warmode',
+        enabled: saved.warMode.enabled,
+        warMode: clientSanitized.warMode,
+        config: clientSanitized,
+        disabledCommands: saved.disabledCommands || [],
+        rev: saved.rev,
+        updatedBy: actorName,
+        senderClientId: senderClientId || null,
+        timestamp: Date.now()
+    };
+    broadcastFactionEvent(fid, ssePayload);
+    if (targetGuildId) {
+        for (const [peerFid, peerCfg] of factionConfigs.entries()) {
+            if (String(peerFid) !== fid && peerCfg && String(peerCfg.guildId || '') === String(targetGuildId)) {
+                saveFactionDiscordConfig(peerFid, updates, actorName);
+                broadcastFactionEvent(peerFid, ssePayload);
+            }
+        }
+    }
+
+    // Optional announcement in #war-info (globalChannelId)
+    const targetAnnounceChan = saved.globalChannelId || discordConfig.globalChannelId;
+    let announced = false;
+    let announceError = null;
+    if (announce !== false && activeToken && targetAnnounceChan) {
+        const retalChan = saved.retalChannelId || targetAnnounceChan;
+        let embed;
+        if (normalizedAction === 'on') {
+            const cmdPills = presetCommands.map(c => `\`/${c}\``).join(' · ');
+            embed = {
+                title: '⚔️ WAR MODE ACTIVATED — Ranked War Protocol Live',
+                description: `Faction leadership (**${actorName}**) has activated **Ranked War Mode**.\nAll combat triggers and tactical slash commands are now armed.`,
+                color: 0xff4757,
+                fields: [
+                    {
+                        name: '🚨 Armed Sentinel Triggers',
+                        value: `**${presetTriggers.length}** war & chain monitors active (Enemy Online, Abroad Landings, Hosp Exits, Med-Outs, Inbound Threats, Chain Watch, Lead/Decay & Pre-War Stack).`,
+                        inline: false
+                    },
+                    {
+                        name: '⚡ Active War Commands',
+                        value: cmdPills || '`/war` · `/targets` · `/claim` · `/sos` · `/retal` · `/chain`',
+                        inline: false
+                    },
+                    {
+                        name: '📍 War & Claims Channel',
+                        value: `<#${targetAnnounceChan}>`,
+                        inline: true
+                    },
+                    {
+                        name: '🛡️ Retal & Defense Watch',
+                        value: `<#${retalChan}>`,
+                        inline: true
+                    }
+                ],
+                footer: { text: `F.R.I.D.A.Y. • War Mode Controlled by ${actorName}` },
+                timestamp: new Date().toISOString()
+            };
+        } else {
+            const warSummary = await buildWarModeSummarySnapshot(fid, saved);
+            const fields = [
+                {
+                    name: '🔄 Config Restored',
+                    value: `War-only triggers & commands returned to saved peacetime settings.\nOC 2.0, Security, Armory, Inactivity & Overdose monitors remain untouched.`,
+                    inline: false
+                }
+            ];
+            if (warSummary) {
+                fields.push({
+                    name: `📊 ${warSummary.isEnded ? 'Latest War Result' : 'Current War Score'}`,
+                    value: `**${warSummary.ourName}:** ${Math.round(warSummary.ourScore).toLocaleString()} vs **${warSummary.enemyName}:** ${Math.round(warSummary.enemyScore).toLocaleString()} (Target ${warSummary.targetScore.toLocaleString()})`,
+                    inline: false
+                });
+                if (warSummary.topHittersLine) {
+                    fields.push({
+                        name: '🏆 Top Hitters',
+                        value: warSummary.topHittersLine,
+                        inline: false
+                    });
+                }
+            }
+            embed = {
+                title: '🛡️ WAR MODE DEACTIVATED — Peacetime Restored',
+                description: `Faction leadership (**${actorName}**) has deactivated **Ranked War Mode** and restored the saved peacetime alert profile.`,
+                color: 0x2ed573,
+                fields,
+                footer: { text: `F.R.I.D.A.Y. • Peacetime Snapshot Restored by ${actorName}` },
+                timestamp: new Date().toISOString()
+            };
+        }
+
+        try {
+            const sendRes = await sendChannelMessage(activeToken, targetAnnounceChan, embed, '', true);
+            announced = Boolean(sendRes && sendRes.success);
+            if (!announced) announceError = sendRes?.error || 'Discord send failed';
+            logOutboundDispatch({
+                event: normalizedAction === 'on' ? '⚔️ War Mode ON' : '🛡️ War Mode OFF',
+                destination: resolveDiscordChannelLabel(targetAnnounceChan),
+                channelId: targetAnnounceChan,
+                status: announced ? '🟢 200 Delivered' : `🔴 Failed (${announceError})`,
+                statusCode: announced ? 200 : 400,
+                payload: embed
+            });
+        } catch (err) {
+            announceError = err.message;
+        }
+    }
+
+    return {
+        success: true,
+        factionId: fid,
+        enabled: saved.warMode.enabled,
+        warMode: clientSanitized.warMode,
+        config: clientSanitized,
+        announced,
+        announceError,
+        announcedChannelId: targetAnnounceChan || null,
+        rev: saved.rev
+    };
+}
+
+app.get('/api/discord/warmode', async (req, res) => {
+    try {
+        const fid = resolveFactionId(req);
+        const status = await executeWarModeTransition(fid, { action: 'status' });
+        return res.json(status);
+    } catch (e) {
+        return res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/discord/warmode', async (req, res) => {
+    try {
+        if (!canManageWarModeReq(req)) {
+            return res.status(403).json({ success: false, error: 'Leadership or verified faction access required to toggle War Mode.' });
+        }
+        const fid = resolveFactionId(req);
+        const rawAction = String(req.body?.action || (req.body?.enabled === true ? 'on' : (req.body?.enabled === false ? 'off' : 'status'))).toLowerCase().trim();
+        const announce = req.body?.announce !== false;
+        const actorName = req.userSession?.playerName || req.body?.actorName || 'Dashboard Leadership';
+        const senderClientId = req.body?.clientId || null;
+
+        const result = await executeWarModeTransition(fid, {
+            action: rawAction,
+            announce,
+            actorName,
+            senderClientId
+        });
+        return res.json(result);
+    } catch (e) {
+        return res.status(400).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/discord/warmode-preset', async (req, res) => {
+    try {
+        if (!canManageWarModeReq(req)) {
+            return res.status(403).json({ success: false, error: 'Leadership or verified faction access required to edit the War Mode preset.' });
+        }
+        const fid = resolveFactionId(req);
+        const cfg = getFactionDiscordConfig(fid);
+        const wm = normalizeWarModeState(cfg);
+        const rawTriggers = Array.isArray(req.body?.triggers) ? req.body.triggers : wm.preset.triggers;
+        const rawCommands = Array.isArray(req.body?.commands) ? req.body.commands : wm.preset.commands;
+        const nextPreset = {
+            triggers: Array.from(new Set(rawTriggers.map(t => String(t || '').trim()).filter(t => ALL_SENTINEL_TRIGGER_KEYS.includes(t)))),
+            commands: Array.from(new Set(rawCommands.map(c => String(c || '').toLowerCase().trim()).filter(Boolean)))
+        };
+        const actorName = req.userSession?.playerName || 'Dashboard Leadership';
+        const saved = saveFactionDiscordConfig(fid, {
+            warMode: {
+                ...wm,
+                preset: nextPreset
+            }
+        }, actorName);
+
+        const clientSanitized = sanitizeConfigForClient(saved);
+        broadcastFactionEvent(fid, {
+            type: 'warmode',
+            enabled: clientSanitized.warMode.enabled,
+            warMode: clientSanitized.warMode,
+            config: clientSanitized,
+            rev: saved.rev,
+            updatedBy: actorName,
+            senderClientId: req.body?.clientId || null,
+            timestamp: Date.now()
+        });
+        return res.json({
+            success: true,
+            warMode: clientSanitized.warMode,
+            rev: saved.rev
+        });
+    } catch (e) {
+        return res.status(400).json({ success: false, error: e.message });
+    }
 });
 
 app.get('/api/discord/killswitch-status', (req, res) => {
@@ -30237,10 +30824,16 @@ async function getOcManagerDiscordUserIds() {
 }
 
 // ── Build Official Welcome & Rules Embed (Option C) ──
-function buildWelcomeRulesEmbed(memberId = null) {
-    const rawTitle = discordConfig.welcomeRulesTitle || "Welcome to the Faction & Server Rules";
+function buildWelcomeRulesEmbed(memberId = null, facCfg = null) {
+    const activeCfg = facCfg || discordConfig;
+    const rawTitle = activeCfg.welcomeRulesTitle || discordConfig.welcomeRulesTitle || "Welcome to the Faction & Server Rules";
     const title = UI.ensureBrand(rawTitle);
-    const rulesBody = discordConfig.welcomeRulesContent || DEFAULT_WELCOME_RULES;
+    const liveTierFloors = activeCfg.ocDm?.triggers?.low_cpr_dm?.tierFloors || ocConfig?.ocDm?.triggers?.low_cpr_dm?.tierFloors || ocConfig?.lowCprLevels;
+    let rulesBody = activeCfg.welcomeRulesContent || discordConfig.welcomeRulesContent || '';
+    // Keep CPR bullets synchronized with live OC DM Engine when using the standard template
+    if (!rulesBody || (rulesBody.includes('Minimum CPR of 50') && rulesBody.includes('Minimum CPR of 40'))) {
+        rulesBody = buildDynamicWelcomeRules(liveTierFloors);
+    }
     
     let description = '';
     if (memberId) {
@@ -30789,14 +31382,14 @@ const TUTORIAL_CATALOG = [
         title: '⚔️ War & Combat',
         commands: [
             { name: 'war', text: '`/war` — Shows the live ranked war score, lead, and top hitters.' },
+            { name: 'warmode', text: '`/warmode` — Leadership: Toggles 1-click Ranked War Mode (`on` / `off` / `status`).' },
             { name: 'targets', text: '`/targets` — Lists enemies who are out of the hospital and ready to hit right now.' },
             { name: 'claim', text: '`/claim` — Calls dibs on an enemy target ID so faction mates don\'t double-hit.' },
             { name: 'unclaim', text: '`/unclaim` — Drops your claim on a target so someone else can take them.' },
             { name: 'sos', text: '`/sos` — Calls for backup on a tough target you\'re fighting.' },
             { name: 'spy', text: '`/spy` — Pulls known battle stats and spy reports for any player.' },
             { name: 'retal', text: '`/retal` — Shows enemies who recently hit us and how much time is left to retaliate.' },
-            { name: 'snipe', text: '`/snipe` — Finds beatable targets around your stat range.' },
-            { name: 'elim', text: '`/elim` — Alias for `/snipe` to find beatable targets around your stats.' },
+            { name: 'snipe', text: '`/snipe` — Finds beatable targets around your stat range (also responds to `/elim`).' },
             { name: 'enemy', text: '`/enemy` — Pulls a full breakdown of an enemy faction\'s roster, hospital timers, flyers, and stats.' },
             { name: 'bounties', text: '`/bounties` — Checks active war bounties placed on enemies or faction mates.' },
             { name: 'flights', text: '`/flights` — Shows who is flying right now and when enemies are landing.' },
@@ -30840,17 +31433,14 @@ const TUTORIAL_CATALOG = [
         commands: [
             { name: 'profile', text: '`/profile` — Pulls up a player\'s Torn profile, status, and basic info.' },
             { name: 'energy', text: '`/energy` — Checks your current energy, nerve, happy, life, and cooldowns.' },
-            { name: 'bars', text: '`/bars` — Shortcut to check your energy, nerve, happy, life, and cooldowns.' },
             { name: 'merits', text: '`/merits` — Shows where your Torn merits are spent.' },
-            { name: 'bs', text: '`/bs` — Logs your current battle stats and tracks your training gains over time.' },
-            { name: 'bsupdate', text: '`/bsupdate` — Shortcut to update your battle stats and see recent gains.' },
+            { name: 'bs', text: '`/bs update` & `/bs view` — Logs your current battle stats and tracks your training gains over time.' },
             { name: 'donator', text: '`/donator` — Lists faction members who do not currently have active Donator status.' },
             { name: 'balance', text: '`/balance` — Checks your faction vault balance and donations.' },
             { name: 'withdraw', text: '`/withdraw` — Asks a banker for a cash payout from the faction vault.' },
             { name: 'with', text: '`/with` — Shortcut alias for `/withdraw`.' },
             { name: 'payout', text: '`/payout` — Checks how much war pay you\'re owed.' },
-            { name: 'notifications', text: '`/notifications` — Lets you pick which alerts the bot DMs you about.' },
-            { name: 'dmalerts', text: '`/dmalerts` — Shortcut to change your personal DM alert settings.' }
+            { name: 'notifications', text: '`/notifications` — Lets you pick which alerts the bot DMs you about.' }
         ]
     },
     {
@@ -30879,10 +31469,13 @@ async function registerSlashCommands(token, guildId = null, options = {}) {
 
     const commands = buildSlashCommands();
 
-    const disabledCmds = (Array.isArray(discordConfig.disabledCommands) ? discordConfig.disabledCommands : [])
+    const targetGuildId = guildId || discordConfig.guildId || null;
+    const guildCfg = targetGuildId ? resolveGuildDiscordConfig(targetGuildId) : discordConfig;
+    const disabledCmds = (Array.isArray(guildCfg.disabledCommands) ? guildCfg.disabledCommands : (Array.isArray(discordConfig.disabledCommands) ? discordConfig.disabledCommands : []))
         .map(c => String(c).toLowerCase().trim());
     const activeCommands = commands.filter(cmd => {
         const name = cmd.name.toLowerCase();
+        if (name === 'warmode') return true; // Never lock leadership out of /warmode
         if (disabledCmds.includes(name)) return false;
         if (name === 'revive' && disabledCmds.includes('revives')) return false;
         if (name === 'with' && disabledCmds.includes('withdraw')) return false;
@@ -30896,8 +31489,6 @@ async function registerSlashCommands(token, guildId = null, options = {}) {
             applicationId = meData?.id;
         }
         if (!applicationId) throw new Error("Could not get bot application ID. Check your bot token in Settings.");
-
-        const targetGuildId = guildId || discordConfig.guildId || null;
 
         if (targetGuildId) {
             await safeDiscordFetch(`https://discord.com/api/v10/applications/${applicationId}/guilds/${targetGuildId}/commands`, token, {
@@ -33579,12 +34170,13 @@ function setupSlashBotEvents(bot, token) {
             }
         };
 
-        const disabledCmds = (Array.isArray(discordConfig.disabledCommands) ? discordConfig.disabledCommands : [])
+        const guildCfg = resolveGuildDiscordConfig(interaction.guildId);
+        const disabledCmds = (Array.isArray(guildCfg.disabledCommands) ? guildCfg.disabledCommands : (Array.isArray(discordConfig.disabledCommands) ? discordConfig.disabledCommands : []))
             .map(c => String(c).toLowerCase().trim());
-        const isCmdDisabled = disabledCmds.includes(cmd) || 
+        const isCmdDisabled = (cmd !== 'warmode') && (disabledCmds.includes(cmd) || 
             (cmd === 'with' && disabledCmds.includes('withdraw')) ||
             (cmd === 'revive' && disabledCmds.includes('revives')) ||
-            (subcommand && (disabledCmds.includes(subcommand) || (subcommand === 'revive' && disabledCmds.includes('revives'))));
+            (subcommand && (disabledCmds.includes(subcommand) || (subcommand === 'revive' && disabledCmds.includes('revives')))));
         if (isCmdDisabled) {
             const label = subcommand ? `/${cmd} ${subcommand}` : `/${cmd}`;
             return safeReply({
@@ -33600,7 +34192,7 @@ function setupSlashBotEvents(bot, token) {
             const ephemeralCmds = new Set([
                 'withdraw', 'with', 'promotion', 'notifications', 'dmalerts',
                 'linkkey', 'unlinkkey', 'openrouter', 'bug', 'tutorial',
-                'snipe', 'elim', 'remindkeys'
+                'snipe', 'elim', 'remindkeys', 'warmode'
             ]);
             const ocMgrEphemeralCmds = new Set(['oc-items', 'oc-lowcpr', 'oc-bench', 'oc-check', 'oc-link']);
             let isEphemeral = ephemeralCmds.has(cmd);
@@ -33622,6 +34214,107 @@ function setupSlashBotEvents(bot, token) {
         const isExternalGuild = Boolean(interaction.guildId && String(interaction.guildId) !== String(discordConfig.guildId));
 
         const apiKey = callerKey || discordConfig.apiKey || TORN_API_KEY || getNextApiKey();
+
+        // ── 1-Click Ranked War Mode Switch (/warmode on|off|status) ──
+        if (cmd === 'warmode') {
+            const action = (interaction.options.getString('action') || 'status').toLowerCase().trim();
+            const announceOpt = interaction.options.getBoolean('announce');
+            const announce = (announceOpt === null || announceOpt === undefined) ? true : Boolean(announceOpt);
+            const gIdStr = String(interaction.guildId || '').trim();
+            let matchedFacId = '';
+            if (gIdStr) {
+                for (const [k, cfgObj] of factionConfigs.entries()) {
+                    if (cfgObj && String(cfgObj.guildId || '') === gIdStr) {
+                        matchedFacId = String(k).trim();
+                        break;
+                    }
+                }
+            }
+            const targetFacId = String(
+                (invokerKeyRecord?.factionId && (!gIdStr || !matchedFacId || String(invokerKeyRecord.factionId) === matchedFacId) ? invokerKeyRecord.factionId : '') ||
+                matchedFacId ||
+                guildCfg.factionId ||
+                discordConfig.factionId ||
+                '52355'
+            ).trim();
+            const actorName = interaction.member?.displayName || interaction.user?.username || 'Leadership';
+
+            const isLeaderAuthorized = Boolean(
+                interaction.member?.permissions?.has?.('Administrator') ||
+                interaction.member?.permissions?.has?.('ManageGuild') ||
+                (guildCfg.leaderRoleId && interaction.member?.roles?.cache?.has?.(guildCfg.leaderRoleId)) ||
+                (guildCfg.approvalAdminRoleId && interaction.member?.roles?.cache?.has?.(guildCfg.approvalAdminRoleId)) ||
+                (discordConfig.leaderRoleId && interaction.member?.roles?.cache?.has?.(discordConfig.leaderRoleId)) ||
+                (guildCfg.personalDiscordId && interaction.user.id === guildCfg.personalDiscordId) ||
+                (discordConfig.personalDiscordId && interaction.user.id === discordConfig.personalDiscordId) ||
+                (typeof userKeys?.isOwnerUser === 'function' && userKeys.isOwnerUser(interaction.user.id, interaction.member?.displayName, interaction.user.username))
+            );
+
+            if ((action === 'on' || action === 'off') && !isLeaderAuthorized) {
+                return await interaction.editReply({
+                    embeds: [sanitizeEmbed(UI.error(
+                        'Leadership Only',
+                        '⚠️ Only **Faction Leadership** or **Discord Server Administrators** can toggle War Mode (`on` / `off`). You can still run `/warmode action:status` anytime.'
+                    ))]
+                });
+            }
+
+            if (action === 'status') {
+                const st = await executeWarModeTransition(targetFacId, { action: 'status' });
+                const wm = st.warMode;
+                const statusEmbed = {
+                    title: wm.enabled ? '⚔️ War Mode Status: ACTIVE' : '🛡️ War Mode Status: PEACETIME (OFF)',
+                    description: wm.enabled
+                        ? `Ranked War Mode is currently **ON**. Combat triggers and tactical slash commands are armed.`
+                        : `Ranked War Mode is currently **OFF** (Peacetime profile active). Run \`/warmode action:on\` before war starts.`,
+                    color: wm.enabled ? 0xff4757 : 0x2ed573,
+                    fields: [
+                        {
+                            name: '🚨 War Sentinel Triggers',
+                            value: `**${st.activeTriggerCount} / ${st.totalPresetTriggers}** preset triggers active`,
+                            inline: true
+                        },
+                        {
+                            name: '⚡ War Slash Commands',
+                            value: `**${st.activeCommandCount} / ${st.totalPresetCommands}** preset commands active`,
+                            inline: true
+                        },
+                        {
+                            name: '🕒 Last Toggled',
+                            value: wm.toggledAt
+                                ? `<t:${Math.floor(Number(wm.toggledAt) / 1000)}:R> by **${wm.toggledBy || 'Leadership'}**`
+                                : 'Not toggled yet',
+                            inline: false
+                        }
+                    ],
+                    footer: UI.FOOTER,
+                    timestamp: new Date().toISOString()
+                };
+                return await interaction.editReply({ embeds: [sanitizeEmbed(statusEmbed)] });
+            }
+
+            const result = await executeWarModeTransition(targetFacId, {
+                action,
+                announce,
+                actorName
+            });
+            const announceNote = !announce
+                ? 'Public announcement skipped (`announce: False`).'
+                : (result.announced
+                    ? `Announcement posted in <#${result.announcedChannelId}>.`
+                    : (result.announcedChannelId ? `Could not post announcement (${result.announceError || 'check channel permissions'}).` : 'No main alert channel configured for announcement.'));
+
+            const confirmEmbed = {
+                title: result.enabled ? '⚔️ War Mode Activated' : '🛡️ War Mode Deactivated',
+                description: result.enabled
+                    ? `Peacetime snapshot saved safely.\nEnabled **${result.warMode.preset.triggers.length}** war triggers and **${result.warMode.preset.commands.length}** combat slash commands, synced Discord commands, and pushed live update to FactionOS.\n\n${announceNote}`
+                    : `Restored saved peacetime alert & command profile (OC, Security, Armory, Inactivity & Overdose kept untouched), synced Discord commands, and pushed live update to FactionOS.\n\n${announceNote}`,
+                color: result.enabled ? 0xff4757 : 0x2ed573,
+                footer: UI.FOOTER,
+                timestamp: new Date().toISOString()
+            };
+            return await interaction.editReply({ embeds: [sanitizeEmbed(confirmEmbed)] });
+        }
 
         // ── Active Command Tutorial & Guide (/tutorial) ──
         if (cmd === 'tutorial') {

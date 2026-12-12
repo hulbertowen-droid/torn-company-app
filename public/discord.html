@@ -1691,7 +1691,7 @@
         /* Fixed Search Padding */
         .search-box {
             position: relative;
-            min-width: 260px;
+            min-width: 240px;
         }
         .search-icon {
             position: absolute;
@@ -1705,7 +1705,7 @@
         }
         .search-input {
             width: 100% !important;
-            padding: 8px 30px 8px 38px !important;
+            padding: 8px 34px 8px 38px !important;
             border-radius: var(--radius-md) !important;
             border: 1px solid var(--border-subtle) !important;
             background: rgba(0, 0, 0, 0.2) !important;
@@ -1788,6 +1788,64 @@
         .btn-hero-action.primary:hover { background: var(--discord-hover); }
         .btn-hero-action.danger-toggle { background: rgba(255, 71, 87, 0.08); border-color: rgba(255, 71, 87, 0.25); color: var(--spider-red); }
         .btn-hero-action.danger-toggle.active { background: var(--spider-red); color: #ffffff; }
+        .btn-hero-action.warmode-btn {
+            background: rgba(255, 165, 2, 0.10); border-color: rgba(255, 165, 2, 0.35); color: #fbbf24;
+        }
+        .btn-hero-action.warmode-btn:hover {
+            background: rgba(255, 165, 2, 0.20); border-color: rgba(255, 165, 2, 0.6);
+        }
+        .btn-hero-action.warmode-btn.active {
+            background: linear-gradient(135deg, #e11d48, #f59e0b); border-color: rgba(255, 165, 2, 0.85); color: #ffffff;
+            box-shadow: 0 0 18px rgba(225, 29, 72, 0.45);
+            animation: warmodePulse 2.2s infinite;
+        }
+        @keyframes warmodePulse {
+            0%, 100% { box-shadow: 0 0 12px rgba(225, 29, 72, 0.38); }
+            50% { box-shadow: 0 0 22px rgba(245, 158, 11, 0.62); }
+        }
+        .warmode-active-banner {
+            display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+            background: linear-gradient(90deg, rgba(225, 29, 72, 0.16), rgba(245, 158, 11, 0.12));
+            border: 1px solid rgba(255, 71, 87, 0.45); border-radius: var(--radius-md);
+            padding: 10px 16px; margin-bottom: 14px;
+        }
+        .warmode-active-banner.active { display: flex; }
+        .tag.warmode-pill {
+            background: rgba(225, 29, 72, 0.18); color: #fb7185; border: 1px solid rgba(225, 29, 72, 0.42);
+            font-size: 0.66em; font-weight: 800; padding: 2px 6px; border-radius: 4px; letter-spacing: 0.3px;
+            white-space: nowrap;
+        }
+        .cmd-sub-pill, .cmd-alias-pill {
+            font-size: 0.68em; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin-left: 4px;
+            white-space: nowrap; vertical-align: middle;
+        }
+        .cmd-sub-pill { background: rgba(88, 101, 242, 0.16); color: #a5b4fc; border: 1px solid rgba(88, 101, 242, 0.32); }
+        .cmd-alias-pill { background: rgba(255, 165, 2, 0.14); color: #fbbf24; border: 1px solid rgba(255, 165, 2, 0.35); }
+        .routing-sub-label {
+            display: block; font-size: 0.71em; font-weight: 700; color: var(--text-dim);
+            text-transform: uppercase; letter-spacing: 0.35px; margin-bottom: 3px;
+        }
+        .market-chan-warn {
+            margin-top: 8px; padding: 8px 10px; border-radius: 6px; font-size: 0.78em; font-weight: 600; line-height: 1.4;
+            background: rgba(255, 165, 2, 0.14); border: 1px solid rgba(255, 165, 2, 0.45); color: #fbbf24;
+        }
+        .warmode-modal-list {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px;
+        }
+        @media (max-width: 720px) { .warmode-modal-list { grid-template-columns: 1fr; } }
+        .warmode-list-box {
+            background: rgba(0, 0, 0, 0.28); border: 1px solid var(--border-subtle); border-radius: 8px;
+            padding: 10px 12px; max-height: 260px; overflow-y: auto;
+        }
+        .warmode-diff-row {
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            font-size: 0.8em; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+        }
+        .warmode-diff-row:last-child { border-bottom: none; }
+        .warmode-check-item {
+            display: flex; align-items: center; gap: 7px; font-size: 0.8em; padding: 4px 2px; cursor: pointer;
+            color: var(--text-main);
+        }
 
         /* Layer B Subnav Strip */
         .deck-subnav-strip {
@@ -1795,11 +1853,16 @@
             backdrop-filter: blur(12px); padding: 8px 0 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border-subtle);
         }
         body.light-mode .deck-subnav-strip { background: rgba(241, 245, 249, 0.95); border-color: rgba(0, 0, 0, 0.08); }
-        .deck-tabs-container { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+        .deck-tabs-container { display: flex; align-items: center; flex-wrap: nowrap; gap: 5px; width: 100%; }
         .deck-tab-btn {
-            display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 0.8em; font-weight: 700;
+            display: inline-flex; align-items: center; justify-content: center; flex: 1 1 0; min-width: 0;
+            gap: 5px; padding: 7px 8px; font-size: 0.76em; font-weight: 700;
             color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: var(--radius-md);
             cursor: pointer; transition: all 0.2s ease; white-space: nowrap;
+        }
+        @media (max-width: 1120px) {
+            .deck-tabs-container { flex-wrap: wrap; }
+            .deck-tab-btn { flex: 1 1 auto; }
         }
         .deck-tab-btn:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.04); }
         .deck-tab-btn.active { color: #ffffff; background: var(--bg-card); border-color: var(--border-strong); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); }
@@ -2294,6 +2357,13 @@
 
                 <!-- Right: Global Controls -->
                 <div class="hero-actions-group">
+                    <button type="button" class="btn-hero-action warmode-btn" id="btn-warmode-hero" onclick="openWarModeConfirmModal()" title="Toggle 1-click Ranked War Mode">
+                        <span id="hero-warmode-icon">⚔️</span>
+                        <span id="hero-warmode-text">War Mode: OFF</span>
+                    </button>
+                    <button type="button" class="btn-hero-action" id="btn-warmode-preset" onclick="openWarModePresetModal()" title="Configure War Mode triggers &amp; commands bundle">
+                        ⚙️ Preset
+                    </button>
                     <button type="button" class="btn-hero-action danger-toggle" id="btn-kill" onclick="toggleKillswitch()">
                         <span id="hero-killswitch-icon">⏸️</span>
                         <span id="hero-killswitch-text">Pause Alerts</span>
@@ -2311,6 +2381,19 @@
                     </button>
                 </div>
             </section>
+
+            <!-- Active War Mode Status Banner -->
+            <div class="warmode-active-banner" id="warmode-active-banner">
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <span style="font-size:1.05em;">⚔️</span>
+                    <strong style="color:#ffffff; letter-spacing:0.2px;">RANKED WAR MODE ACTIVE</strong>
+                    <span id="warmode-banner-details" style="font-size:0.82em; color:#fed7aa;">Combat triggers &amp; slash commands armed</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <button type="button" class="btn-hero-action" onclick="openWarModePresetModal()">⚙️ Configure War Mode Preset</button>
+                    <button type="button" class="btn-hero-action" style="background:rgba(46,213,115,0.16); border-color:rgba(46,213,115,0.45); color:#4ade80;" onclick="openWarModeConfirmModal()">🛡️ Turn OFF (Restore Peacetime)</button>
+                </div>
+            </div>
 
             <!-- ========================================================
                  LAYER B — Primary Workspace Sub-Navigation (5 Sticky Tabs)
@@ -2358,12 +2441,12 @@
                 <!-- Filter & Search Toolbar -->
                 <div class="alerts-toolbar">
                     <div class="alerts-tabs">
-                        <button type="button" class="tab-pill active" onclick="setAlertCategory('all')" id="tab-all">All (27)</button>
+                        <button type="button" class="tab-pill active" onclick="setAlertCategory('all')" id="tab-all">All (29)</button>
                         <button type="button" class="tab-pill" onclick="setAlertCategory('war')" id="tab-war">⚔️ War (8)</button>
-                        <button type="button" class="tab-pill" onclick="setAlertCategory('chain')" id="tab-chain">⛓️ Chain (4)</button>
+                        <button type="button" class="tab-pill" onclick="setAlertCategory('chain')" id="tab-chain">⛓️ Chain (3)</button>
                         <button type="button" class="tab-pill" onclick="setAlertCategory('defense')" id="tab-defense">🛡️ Defense (3)</button>
-                        <button type="button" class="tab-pill" onclick="setAlertCategory('members')" id="tab-members">👥 Members (2)</button>
-                        <button type="button" class="tab-pill" onclick="setAlertCategory('oc')" id="tab-oc">💼 OC (8)</button>
+                        <button type="button" class="tab-pill" onclick="setAlertCategory('members')" id="tab-members">👥 Members (3)</button>
+                        <button type="button" class="tab-pill" onclick="setAlertCategory('oc')" id="tab-oc">💼 OC (10)</button>
                         <button type="button" class="tab-pill" onclick="setAlertCategory('security')" id="tab-security">🔐 Security (2)</button>
                     </div>
                     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -2371,7 +2454,7 @@
                         <button type="button" class="btn-test" onclick="setCategoryTriggers(false)" style="color:var(--spider-red); font-weight:700;">❌ Disable Category</button>
                         <div class="search-box">
                             <span class="search-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
-                            <input type="text" class="search-input" id="alert-search-input" placeholder="Search triggers (e.g. hospital, lead, sniper)..." oninput="filterAlerts()">
+                            <input type="text" class="search-input" id="alert-search-input" placeholder="Search triggers..." oninput="filterAlerts()">
                             <button type="button" onclick="clearSearchFilter()" style="position:absolute; right:10px; top:50%; transform:translateY(-50%); background:none; border:none; color:var(--text-dim); cursor:pointer; font-size:12px;">✕</button>
                         </div>
                     </div>
@@ -2931,12 +3014,22 @@
                         <span class="count-badge">2 Triggers</span>
                     </div>
                     <div class="trigger-grid">
-                        <div class="trigger-row" id="ti-inactivityTracker" data-tags="member inactivity offline 24h">
+                        <div class="trigger-row" id="ti-inactivityTracker" data-tags="member inactivity offline 24h 48h">
                             <div class="trigger-row-left">
                                 <span class="trigger-icon">💤</span>
                                 <div class="trigger-info">
-                                    <div class="trigger-name">Member Inactivity (24h+) <span class="tag faction">FACTION</span></div>
-                                    <div class="trigger-desc">Fires once when a member is inactive for 24+ hours. Pings your configured Inactivity Role and resets when active.</div>
+                                    <div class="trigger-name"><span id="inactivity-trig-title">Member Inactivity (24h+)</span> <span class="tag faction">FACTION</span></div>
+                                    <div class="trigger-desc" id="inactivity-trig-desc">Fires once when a member is inactive for 24+ hours. Pings your configured Inactivity Role and resets when active.</div>
+                                    <div style="margin-top:6px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.79em; color:var(--text-secondary);">
+                                        <span>Inactivity Threshold:</span>
+                                        <select id="inactivityDays" onchange="syncInactivityThresholdUI(); trackDirty();" style="padding:2px 6px; background:var(--bg-subtle); border:1px solid var(--border-subtle); color:var(--text-main); border-radius:4px; font-size:0.95em; font-weight:700;">
+                                            <option value="1">24h (1 day)</option>
+                                            <option value="2">48h (2 days)</option>
+                                            <option value="3">72h (3 days)</option>
+                                            <option value="5">120h (5 days)</option>
+                                            <option value="7">168h (7 days)</option>
+                                        </select>
+                                    </div>
                                     <span class="trigger-route-tag">📍 Inactivity Channel</span>
                                 </div>
                             </div>
@@ -3851,8 +3944,8 @@
                     <div class="card" id="card-bot-broadcaster" style="border-left: 3px solid var(--discord); margin-bottom:0;">
                         <div class="card-header">
                             <div>
-                                <p class="card-title"><span>🤖</span> Broadcast Studio & Rules Manager</p>
-                                <span class="card-subtitle">Broadcast messages natively through F.R.I.D.A.Y or publish Welcome & Rules embeds</span>
+                                <p class="card-title"><span>🤖</span> Broadcast Studio &amp; Rules Manager</p>
+                                <span class="card-subtitle">Broadcast messages natively through F.R.I.D.A.Y. or publish Welcome &amp; Rules embeds</span>
                             </div>
                             <div id="broadcaster-bot-tag" style="display:flex; align-items:center; gap:8px; background:rgba(88,101,242,0.1); padding:4px 10px; border-radius:20px; border:1px solid rgba(88,101,242,0.25);">
                                 <span style="display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--green);"></span>
@@ -3964,7 +4057,7 @@
                                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:10px;">
                                         <div>
                                             <label class="field-label">Author Header</label>
-                                            <input type="text" id="broadcast-author" class="field-input" placeholder="e.g. Spider-Verse War Council" oninput="updateBroadcastPreview()">
+                                            <input type="text" id="broadcast-author" class="field-input" placeholder="e.g. Faction War Council" oninput="updateBroadcastPreview()">
                                         </div>
                                         <div>
                                             <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -4044,11 +4137,14 @@
 
                                 <div style="margin-bottom:14px;">
                                     <label class="field-label" for="welcome-rules-title">Card Title</label>
-                                    <input type="text" id="welcome-rules-title" class="field-input" placeholder="🕷️ SPIDER-VERSE OFFICIAL FACTION GUIDELINES" oninput="trackDirty(); updateBroadcastPreview();">
+                                    <input type="text" id="welcome-rules-title" class="field-input" placeholder="📜 OFFICIAL FACTION GUIDELINES" oninput="trackDirty(); updateBroadcastPreview();">
                                 </div>
 
                                 <div style="margin-bottom:14px;">
-                                    <label class="field-label" for="welcome-rules-content">Faction Rules & Welcome Text (Markdown Supported)</label>
+                                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+                                        <label class="field-label" for="welcome-rules-content" style="margin:0;">Faction Rules &amp; Welcome Text (Markdown Supported)</label>
+                                        <button type="button" class="btn-test" onclick="syncWelcomeRulesCprFromOcEngine(true)" style="font-size:0.74em; padding:3px 9px; color:#a5b4fc; border-color:rgba(88,101,242,0.4);">🔄 Sync CPR Floors from OC Engine</button>
+                                    </div>
                                     <textarea id="welcome-rules-content" class="field-input" rows="8" placeholder="Enter faction rules, OC guidelines, chain rules, drug protocols..." style="resize:vertical; line-height:1.45; font-size:0.88em;" oninput="trackDirty(); updateBroadcastPreview();"></textarea>
                                 </div>
 
@@ -4092,18 +4188,18 @@
                                 <div class="dc-meta-row">
                                     <span class="dc-user-name" id="dc-preview-name">F.R.I.D.A.Y.</span>
                                     <span class="dc-bot-tag">BOT</span>
-                                    <span class="dc-timestamp" id="dc-preview-timestamp">Today at 12:00 PM</span>
-                                    <span class="dc-timestamp" id="dc-sim-timestamp" style="display:none;">Today at 12:00 PM</span>
+                                    <span class="dc-timestamp" id="dc-preview-timestamp">Today at --:-- TCT</span>
+                                    <span class="dc-timestamp" id="dc-sim-timestamp" style="display:none;">Today at --:-- TCT</span>
                                 </div>
                                 <div id="dc-preview-mention" style="display:none; margin-bottom:4px;"></div>
-                                <div class="dc-content-text" id="dc-preview-text">Type a message to preview how F.R.I.D.A.Y will speak in Discord...</div>
+                                <div class="dc-content-text" id="dc-preview-text">Type a message to preview how F.R.I.D.A.Y. will speak in Discord...</div>
                                 <div class="dc-embed-card" id="dc-preview-embed" style="display:none;">
                                     <div class="dc-embed-author" id="dc-embed-author" style="display:none;"></div>
                                     <div class="dc-embed-title" id="dc-embed-title" style="display:none;"></div>
                                     <div class="dc-embed-desc" id="dc-embed-desc"></div>
                                     <img class="dc-embed-thumb" id="dc-embed-thumb" style="display:none;" alt="Thumbnail">
                                     <div class="dc-embed-fields-grid" id="dc-embed-fields" style="display:none;"></div>
-                                    <div class="dc-embed-footer-text" id="dc-embed-footer">F.R.I.D.A.Y • Faction Operations</div>
+                                    <div class="dc-embed-footer-text" id="dc-embed-footer">F.R.I.D.A.Y. • Faction Operations</div>
                                 </div>
                                 <div class="dc-buttons-row" id="dc-preview-buttons" style="display:none;"></div>
                             </div>
@@ -4207,11 +4303,13 @@
                                         <input type="text" id="oc-channelid" class="field-input" style="display:none;" oninput="trackDirty()">
                                     </td>
                                     <td>
+                                        <label class="routing-sub-label" for="oc-roleid-select">📢 OC Alert Ping Role</label>
                                         <select class="field-select role-picker" id="oc-roleid-select" onchange="onRoleSelectChange(this, 'oc-roleid'); trackDirty();">
                                             <option value="">-- Select Role (or leave blank) --</option>
                                         </select>
                                         <input type="text" id="oc-roleid" class="field-input" style="display:none;" oninput="trackDirty()">
-                                        <select class="field-select role-picker" id="oc-manager-roleid-select" style="margin-top:6px;" onchange="onRoleSelectChange(this, 'oc-manager-roleid'); syncPrimaryOcMgrChip(this.value); trackDirty();">
+                                        <label class="routing-sub-label" for="oc-manager-roleid-select" style="margin-top:8px;">🛠️ OC Manager Escalation Role</label>
+                                        <select class="field-select role-picker" id="oc-manager-roleid-select" onchange="onRoleSelectChange(this, 'oc-manager-roleid'); syncPrimaryOcMgrChip(this.value); trackDirty();">
                                             <option value="">-- Primary OC Manager Role --</option>
                                         </select>
                                         <input type="text" id="oc-manager-roleid" class="field-input" style="display:none;" oninput="trackDirty()">
@@ -4228,7 +4326,7 @@
                                 <tr>
                                     <td>
                                         <div class="routing-stream-name">💤 Member Inactivity Tracker</div>
-                                        <div class="routing-stream-desc">Fires when members go offline for >48h or miss war stacking</div>
+                                        <div class="routing-stream-desc" id="routing-inactivity-desc">Fires once when a member goes inactive for &gt;24h or misses war stacking</div>
                                     </td>
                                     <td>
                                         <select class="field-select channel-picker" id="inactivity-channelid-select" onchange="onChannelSelectChange(this, 'inactivity-channelid'); trackDirty();">
@@ -4605,7 +4703,14 @@
                                 <div class="cmd-card-title"><span>📡</span><code>/war</code></div>
                                 <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="war" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
                             </div>
-                            <div class="cmd-card-desc">Live ranked war scorecard: lead score & top hitters.</div>
+                            <div class="cmd-card-desc">Live ranked war scorecard: lead score &amp; top hitters.</div>
+                        </div>
+                        <div class="cmd-card on" id="cmd-card-warmode">
+                            <div class="cmd-card-top">
+                                <div class="cmd-card-title"><span>⚔️</span><code>/warmode</code> <span class="cmd-sub-pill">on · off · status</span></div>
+                                <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="warmode" checked disabled title="War Mode toggle stays available to Leadership"><span class="slider"></span></label>
+                            </div>
+                            <div class="cmd-card-desc">Leadership 1-click Ranked War Mode switch — arms war triggers &amp; combat commands or restores peacetime.</div>
                         </div>
                         <div class="cmd-card on" id="cmd-card-targets">
                             <div class="cmd-card-top">
@@ -4647,14 +4752,7 @@
                                 <div class="cmd-card-title"><span>🎯</span><code>/snipe</code></div>
                                 <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="snipe" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
                             </div>
-                            <div class="cmd-card-desc">Autonomous Elimination Target Hunter: finds beatable opponents.</div>
-                        </div>
-                        <div class="cmd-card on" id="cmd-card-elim">
-                            <div class="cmd-card-top">
-                                <div class="cmd-card-title"><span>⚔️</span><code>/elim</code></div>
-                                <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="elim" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
-                            </div>
-                            <div class="cmd-card-desc">Elimination Target Hunter (alias of /snipe).</div>
+                            <div class="cmd-card-desc">Autonomous Elimination Target Hunter: finds beatable opponents (also handles legacy <code>/elim</code>).</div>
                         </div>
                         <div class="cmd-card on" id="cmd-card-retal">
                             <div class="cmd-card-top">
@@ -4904,14 +5002,7 @@
                                 <div class="cmd-card-title"><span>⚡</span><code>/energy</code></div>
                                 <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="energy" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
                             </div>
-                            <div class="cmd-card-desc">Check live energy, nerve, happy, life & cooldowns.</div>
-                        </div>
-                        <div class="cmd-card on" id="cmd-card-bars">
-                            <div class="cmd-card-top">
-                                <div class="cmd-card-title"><span>📊</span><code>/bars</code></div>
-                                <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="bars" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
-                            </div>
-                            <div class="cmd-card-desc">Alias for /energy: full personal account vitals check.</div>
+                            <div class="cmd-card-desc">Check live energy, nerve, happy, life &amp; cooldowns (also handles legacy <code>/bars</code>).</div>
                         </div>
                         <div class="cmd-card on" id="cmd-card-linkkey">
                             <div class="cmd-card-top">
@@ -4943,31 +5034,17 @@
                         </div>
                         <div class="cmd-card on" id="cmd-card-bs">
                             <div class="cmd-card-top">
-                                <div class="cmd-card-title"><span>📊</span><code>/bs update</code></div>
+                                <div class="cmd-card-title"><span>📊</span><code>/bs</code> <span class="cmd-sub-pill">update · view</span></div>
                                 <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="bs" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
                             </div>
-                            <div class="cmd-card-desc">Track live battle stats, training gains & history (TornStats style).</div>
-                        </div>
-                        <div class="cmd-card on" id="cmd-card-bsupdate">
-                            <div class="cmd-card-top">
-                                <div class="cmd-card-title"><span>⚡</span><code>/bsupdate</code></div>
-                                <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="bsupdate" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
-                            </div>
-                            <div class="cmd-card-desc">Quick shortcut: Update battle stats and calculate training gains.</div>
+                            <div class="cmd-card-desc">Track live battle stats &amp; training gains via <code>/bs update</code> or <code>/bs view</code> (TornStats style).</div>
                         </div>
                         <div class="cmd-card on" id="cmd-card-notifications">
                             <div class="cmd-card-top">
                                 <div class="cmd-card-title"><span>🔔</span><code>/notifications</code></div>
                                 <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="notifications" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
                             </div>
-                            <div class="cmd-card-desc">Configure personal Discord DM alerts (energy, travel, hosp).</div>
-                        </div>
-                        <div class="cmd-card on" id="cmd-card-dmalerts">
-                            <div class="cmd-card-top">
-                                <div class="cmd-card-title"><span>📬</span><code>/dmalerts</code></div>
-                                <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="dmalerts" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
-                            </div>
-                            <div class="cmd-card-desc">Quick shortcut to manage personal Discord DM alerts.</div>
+                            <div class="cmd-card-desc">Configure personal Discord DM alerts for energy, travel &amp; hosp (also handles legacy <code>/dmalerts</code>).</div>
                         </div>
                     </div>
                 </div>
@@ -4985,24 +5062,24 @@
                         </div>
                         <div class="cmd-card on" id="cmd-card-pause">
                             <div class="cmd-card-top">
-                                <div class="cmd-card-title"><span>⏸️</span><code>/pause</code></div>
+                                <div class="cmd-card-title"><span>⏸️</span><code>/pause</code> <span class="cmd-alias-pill">ALIAS</span></div>
                                 <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="pause" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
                             </div>
-                            <div class="cmd-card-desc">Quick shortcut to silence automated notifications.</div>
+                            <div class="cmd-card-desc">Shortcut for <code>/alerts pause</code> to silence automated notifications.</div>
                         </div>
                         <div class="cmd-card on" id="cmd-card-resume">
                             <div class="cmd-card-top">
-                                <div class="cmd-card-title"><span>▶️</span><code>/resume</code></div>
+                                <div class="cmd-card-title"><span>▶️</span><code>/resume</code> <span class="cmd-alias-pill">ALIAS</span></div>
                                 <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="resume" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
                             </div>
-                            <div class="cmd-card-desc">Quick shortcut to re-enable automated notifications.</div>
+                            <div class="cmd-card-desc">Shortcut for <code>/alerts resume</code> to re-enable automated notifications.</div>
                         </div>
                         <div class="cmd-card on" id="cmd-card-ask">
                             <div class="cmd-card-top">
                                 <div class="cmd-card-title"><span>🧠</span><code>/ask</code></div>
                                 <label class="switch-sm"><input type="checkbox" class="cmd-toggle" data-cmd="ask" checked onchange="onCommandToggle(this); trackDirty();"><span class="slider"></span></label>
                             </div>
-                            <div class="cmd-card-desc">Ask F.R.I.D.A.Y questions about Torn mechanics & wiki guides.</div>
+                            <div class="cmd-card-desc">Ask F.R.I.D.A.Y. questions about Torn mechanics &amp; wiki guides.</div>
                         </div>
                         <div class="cmd-card on" id="cmd-card-respond">
                             <div class="cmd-card-top">
@@ -5076,10 +5153,10 @@
                         <li><b>Lock Everyone Out:</b> In <i>Server Settings &rarr; Roles &rarr; @everyone</i>: Set <b>View Channels</b> to <b>OFF (❌ Denied)</b>.</li>
                         <li><b>Unlock Verification Channel:</b> Right-click your <b>#verification</b> channel &rarr; <i>Edit Channel &rarr; Permissions</i>: Set <b>@everyone</b> to <b>View Channel: ON (✅)</b>.</li>
                         <li><b>Grant Server Access to Verified:</b> On main categories: Add your <b>@Verified</b> role and set <b>View Channels: ON (✅)</b>.</li>
-                        <li><b>Position Bot Role on Top:</b> In <i>Server Settings &rarr; Roles</i>: Drag the <b>F.R.I.D.A.Y</b> role <b>above</b> all member roles so Discord allows it to assign them.</li>
+                        <li><b>Position Bot Role on Top:</b> In <i>Server Settings &rarr; Roles</i>: Drag the <b>F.R.I.D.A.Y.</b> role <b>above</b> all member roles so Discord allows it to assign them.</li>
                     </ol>
                     <div style="background:rgba(46,213,115,0.08); border:1px solid rgba(46,213,115,0.25); border-radius:6px; padding:8px 12px; font-size:0.8em; color:var(--green);">
-                        ⚡ <b>Result:</b> New arrivals can only see #verification until they 1-click verify. F.R.I.D.A.Y automatically assigns @Verified to unlock the server!
+                        ⚡ <b>Result:</b> New arrivals can only see #verification until they 1-click verify. F.R.I.D.A.Y. automatically assigns @Verified to unlock the server!
                     </div>
                 </div>
             </div>
@@ -5195,7 +5272,7 @@
                         <li>Optionally right-click your Discord profile → <b>Copy User ID</b> to receive personal @mentions for urgent chain drop warnings.</li>
                     </ol>
                     <div class="guide-note">
-                        <b>⚠️ Embed Links permission required:</b> If the bot role is missing <b>Embed Links</b> in your server or channel, Discord blocks rich alert cards and delivers them as unformatted plain text. Ensure the F.R.I.D.A.Y bot role has <b>Embed Links</b> and <b>Send Messages</b>.
+                        <b>⚠️ Embed Links permission required:</b> If the bot role is missing <b>Embed Links</b> in your server or channel, Discord blocks rich alert cards and delivers them as unformatted plain text. Ensure the F.R.I.D.A.Y. bot role has <b>Embed Links</b> and <b>Send Messages</b>.
                     </div>
                 </div>
             
@@ -5322,7 +5399,8 @@
                         <div class="card-body">
                             <div class="form-group">
                                 <label style="display:block;font-size:0.78em;font-weight:700;text-transform:uppercase;color:var(--text-muted);margin-bottom:6px;">Trade Alerts Channel ID</label>
-                                <input type="text" id="trade-webhook" placeholder="Discord Channel ID or Webhook URL for Trade/Sniper Alerts">
+                                <input type="text" id="trade-webhook" placeholder="Discord Channel ID or Webhook URL for Trade/Sniper Alerts" oninput="checkMarketChannelCollision()">
+                                <div id="market-war-chan-warning" class="market-chan-warn" style="display:none;"></div>
                             </div>
                         </div>
                     </div>
@@ -5440,9 +5518,79 @@
         </div>
     </div>
 
+    <!-- War Mode Confirmation Modal -->
+    <div class="modal-backdrop" id="warmode-confirm-modal" style="display:none;" onclick="closeWarModeConfirmModal(event)">
+        <div class="modal-dialog" style="max-width:680px;" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h3 style="margin:0; font-size:1.1em; display:flex; align-items:center; gap:8px;" id="warmode-confirm-title">
+                    <span>⚔️</span> Activate Ranked War Mode
+                </h3>
+                <button type="button" class="modal-close-btn" onclick="closeWarModeConfirmModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p id="warmode-confirm-desc" style="margin:0 0 10px; font-size:0.86em; color:var(--text-muted); line-height:1.5;"></p>
+                <div class="warmode-modal-list">
+                    <div>
+                        <div style="font-size:0.74em; font-weight:800; text-transform:uppercase; color:var(--text-dim); margin-bottom:4px;">🚨 Sentinel Triggers</div>
+                        <div class="warmode-list-box" id="warmode-confirm-triggers"></div>
+                    </div>
+                    <div>
+                        <div style="font-size:0.74em; font-weight:800; text-transform:uppercase; color:var(--text-dim); margin-bottom:4px;">⚡ Slash Commands</div>
+                        <div class="warmode-list-box" id="warmode-confirm-commands"></div>
+                    </div>
+                </div>
+                <label style="display:flex; align-items:center; gap:8px; margin-top:14px; padding:10px 12px; border-radius:8px; background:rgba(88,101,242,0.08); border:1px solid rgba(88,101,242,0.25); cursor:pointer; font-size:0.84em; color:var(--text-main);">
+                    <input type="checkbox" id="warmode-announce-chk" checked>
+                    <span id="warmode-announce-label">📢 Announce in #war-info</span>
+                </label>
+            </div>
+            <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                <button type="button" class="btn-action" onclick="closeWarModeConfirmModal(); openWarModePresetModal();">⚙️ Edit War Mode Preset</button>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" class="btn-action" onclick="closeWarModeConfirmModal()">Cancel</button>
+                    <button type="button" class="btn-action primary" id="btn-warmode-confirm-apply" onclick="confirmWarModeToggle()">⚔️ Confirm</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Configure War Mode Preset Modal -->
+    <div class="modal-backdrop" id="warmode-preset-modal" style="display:none;" onclick="closeWarModePresetModal(event)">
+        <div class="modal-dialog" style="max-width:740px;" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h3 style="margin:0; font-size:1.1em; display:flex; align-items:center; gap:8px;">
+                    <span>⚙️</span> Configure War Mode Preset Bundle
+                </h3>
+                <button type="button" class="modal-close-btn" onclick="closeWarModePresetModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p style="margin:0 0 10px; font-size:0.84em; color:var(--text-muted); line-height:1.45;">
+                    Select which sentinel triggers and combat slash commands belong to your faction's 1-click War Mode bundle. Non-selected triggers (OC 2.0, Security, Inactivity, Overdose) always stay untouched when toggling War Mode.
+                </p>
+                <div class="warmode-modal-list">
+                    <div>
+                        <div style="font-size:0.74em; font-weight:800; text-transform:uppercase; color:var(--text-dim); margin-bottom:4px;">🚨 Triggers Enabled by War Mode</div>
+                        <div class="warmode-list-box" id="warmode-preset-triggers-list"></div>
+                    </div>
+                    <div>
+                        <div style="font-size:0.74em; font-weight:800; text-transform:uppercase; color:var(--text-dim); margin-bottom:4px;">⚡ Commands Enabled by War Mode</div>
+                        <div class="warmode-list-box" id="warmode-preset-commands-list"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                <button type="button" class="btn-action" onclick="resetWarModePresetDefaults()">↺ Reset to FactionOS Default</button>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" class="btn-action" onclick="closeWarModePresetModal()">Cancel</button>
+                    <button type="button" class="btn-action primary" id="btn-warmode-preset-save" onclick="saveWarModePreset()">💾 Save Preset</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
     let hasSavedServerToken = false;
-let connectedGuildName = 'Spider-Verse';
+let connectedGuildName = '';
 let recentOutboundLogs = [];
 
 // ── Global State & Tracking ──
@@ -5451,7 +5599,181 @@ let initialConfigSnapshot = null;
 let serverChannels = [];
 let serverRoles = [];
 let isKillswitchActive = false;
-let currentBotInfo = { username: 'F.R.I.D.A.Y', avatar: null };
+let currentBotInfo = { username: 'F.R.I.D.A.Y.', avatar: null };
+let currentResolvedFactionId = '';
+let currentResolvedFactionName = '';
+
+const DEFAULT_WAR_MODE_TRIGGERS = [
+    'targetOnline', 'targetLanded', 'targetOutHosp', 'medOutSniper', 'travelWarnings',
+    'enemyChainBreaker', 'warLeadDecay', 'preWarStackAlertsEnabled',
+    'chainUnder90', 'chainMilestone', 'friendlyAttacked'
+];
+const DEFAULT_WAR_MODE_COMMANDS = [
+    'war', 'targets', 'claim', 'unclaim', 'sos', 'spy', 'retal', 'enemy',
+    'chain', 'chainwatch', 'roster', 'hospital', 'mvp', 'bounties'
+];
+let currentWarModeState = {
+    enabled: false,
+    toggledAt: null,
+    toggledBy: null,
+    preset: { triggers: [...DEFAULT_WAR_MODE_TRIGGERS], commands: [...DEFAULT_WAR_MODE_COMMANDS] },
+    hasSnapshot: false
+};
+
+function formatRoleMentionLabel(rawName) {
+    const clean = String(rawName || '').trim().replace(/^@+/, '');
+    return clean ? `@${clean}` : '@role';
+}
+
+function buildDiscordAuthHeaders(extra = {}) {
+    const headers = { ...extra };
+    try {
+        const apiKey = localStorage.getItem('warboard_apikey') || '';
+        const sessToken = localStorage.getItem('sv_session_token') || '';
+        const facId = currentResolvedFactionId || localStorage.getItem('warboard_myFactionId') || (window.currentUser?.factionId) || '';
+        if (apiKey && !headers['x-api-key']) headers['x-api-key'] = apiKey;
+        if (sessToken && !headers['Authorization']) headers['Authorization'] = `Bearer ${sessToken}`;
+        if (sessToken && !headers['x-session-token']) headers['x-session-token'] = sessToken;
+        if (facId && facId !== '0' && !headers['x-faction-id']) headers['x-faction-id'] = String(facId);
+    } catch (_) {}
+    return headers;
+}
+
+function getLiveFactionInfo() {
+    let sessUser = window.currentUser || null;
+    if (!sessUser) {
+        try {
+            const raw = sessionStorage.getItem('sv_user');
+            if (raw) sessUser = JSON.parse(raw);
+        } catch (_) {}
+    }
+    const id = String(
+        (sessUser?.factionId && String(sessUser.factionId) !== '0' ? sessUser.factionId : '') ||
+        currentResolvedFactionId ||
+        localStorage.getItem('warboard_myFactionId') ||
+        ''
+    ).trim();
+    const rawName = (sessUser?.factionName && sessUser.factionName !== 'None' ? sessUser.factionName : '') ||
+        currentResolvedFactionName ||
+        (connectedGuildName || '');
+    const cleanName = (id && id !== '52355' && rawName === 'Spider-Verse') ? '' : String(rawName || '').trim();
+    return {
+        id,
+        name: cleanName || (id ? `Faction [${id}]` : 'Faction')
+    };
+}
+
+function refreshFactionNameEverywhere() {
+    const fac = getLiveFactionInfo();
+    const facBadgeEl = document.getElementById('nf-website-faction-badge');
+    if (facBadgeEl) {
+        const label = fac.id
+            ? (fac.name.includes(`[${fac.id}]`) ? fac.name : `${fac.name} [${fac.id}]`)
+            : fac.name;
+        facBadgeEl.textContent = `🏛️ Website Faction: ${label}`;
+    }
+    const rulesTitleEl = document.getElementById('welcome-rules-title');
+    if (rulesTitleEl && fac.name) {
+        rulesTitleEl.placeholder = `📜 ${fac.name.toUpperCase()} OFFICIAL FACTION GUIDELINES`;
+    }
+    const bAuthorEl = document.getElementById('broadcast-author');
+    if (bAuthorEl && fac.name && !fac.name.startsWith('Faction [')) {
+        bAuthorEl.placeholder = `e.g. ${fac.name} War Council`;
+    }
+    if (typeof updateBroadcastPreview === 'function') updateBroadcastPreview();
+}
+
+function getCurrentLiveOcTierFloors() {
+    const floors = { 1: 0, 2: 0, 3: 45, 4: 45, 5: 35, 6: 33, 7: 80, 8: 85 };
+    document.querySelectorAll('.ocdm-tier-input, .cpr-lvl-input').forEach(inp => {
+        const lvl = parseInt(inp.dataset.lvl, 10);
+        if (lvl >= 1 && lvl <= 8 && inp.value !== '') {
+            const num = Math.max(0, Math.min(100, Math.round(Number(inp.value) || 0)));
+            floors[lvl] = num;
+        }
+    });
+    return floors;
+}
+
+function buildLiveOcCprRulesBlock(floorsInput = null) {
+    const floors = floorsInput || getCurrentLiveOcTierFloors();
+    const groups = [];
+    for (let t = 1; t <= 8; t++) {
+        const val = Math.max(0, Math.min(100, Math.round(Number(floors[t] ?? floors[String(t)] ?? 0))));
+        const last = groups[groups.length - 1];
+        if (last && last.val === val) last.end = t;
+        else groups.push({ start: t, end: t, val });
+    }
+    return groups.map(g => {
+        const lvlText = g.start === g.end ? `Level ${g.start}` : `Level ${g.start}/${g.end}`;
+        const ruleText = g.val <= 0 ? 'No CPR Requirement' : `Minimum CPR of ${g.val}%`;
+        return `• **${lvlText}:** ${ruleText}`;
+    }).join('\n');
+}
+
+function buildDefaultWelcomeRulesContent(floorsInput = null) {
+    return `⚡ **Priority Directive: Rush to Level 15!**\n` +
+        `Get to **Level 15** as fast as possible to unlock foreign travel, run plushies/flowers, and generate high daily income!\n\n` +
+        `📋 **Organized Crimes (OC 2.0) Requirements:**\n` +
+        `OC (Short for organized crimes) are a requirement to be in this faction.\n` +
+        `You can join one by simply [clicking here](https://www.torn.com/factions.php?step=your&type=1#/tab=crimes)\n\n` +
+        `There are requirements for joining specific roles, that is the sole purpose of this post.\n` +
+        `Familiarize yourself with these:\n` +
+        `${buildLiveOcCprRulesBlock(floorsInput)}\n\n` +
+        `The minimum CPR for levels 3 and up may change as we get better at crimes, be aware of notices being sent and this thread being edited to reflect current expectations.\n\n` +
+        `If you're outside of the bounds of the minimum CPR you will be removed and expected to join a new one yourself.`;
+}
+
+function syncWelcomeRulesCprFromOcEngine(notify = false) {
+    const ta = document.getElementById('welcome-rules-content');
+    if (!ta) return;
+    const newBlock = buildLiveOcCprRulesBlock();
+    const val = ta.value || '';
+    if (!val.trim()) {
+        ta.value = buildDefaultWelcomeRulesContent();
+    } else {
+        const bulletRegex = /(?:^[ \t]*•\s*\*\*Level\s+[^\n]*\n?)+/m;
+        if (bulletRegex.test(val)) {
+            ta.value = val.replace(bulletRegex, newBlock + '\n');
+        } else {
+            ta.value = val.trimEnd() + '\n\n' + newBlock;
+        }
+    }
+    updateBroadcastPreview();
+    if (notify) {
+        trackDirty();
+        showToast('Welcome & Rules CPR floors synced directly from live OC DM Engine!', 'success');
+    }
+}
+
+function syncInactivityThresholdUI() {
+    const sel = document.getElementById('inactivityDays');
+    const days = Math.max(1, parseInt(sel?.value || '1', 10) || 1);
+    const hrs = days * 24;
+    const titleEl = document.getElementById('inactivity-trig-title');
+    const descEl = document.getElementById('inactivity-trig-desc');
+    const routingDescEl = document.getElementById('routing-inactivity-desc');
+    if (titleEl) titleEl.textContent = `Member Inactivity (${hrs}h+)`;
+    if (descEl) descEl.textContent = `Fires once when a member is inactive for ${hrs}+ hours (${days}d). Pings your configured Inactivity Role and resets when active.`;
+    if (routingDescEl) routingDescEl.textContent = `Fires once when a member goes inactive for >${hrs}h (${days}d) or misses war stacking`;
+}
+
+function checkMarketChannelCollision() {
+    const warnEl = document.getElementById('market-war-chan-warning');
+    const tradeInput = document.getElementById('trade-webhook');
+    if (!warnEl || !tradeInput) return;
+    const tradeId = String(tradeInput.value || '').trim().replace(/[^0-9]/g, '');
+    const mainWarId = String(document.getElementById('global-channelid')?.value || initialConfigSnapshot?.globalChannelId || '').trim().replace(/[^0-9]/g, '');
+    const matchedChan = Array.isArray(serverChannels) ? serverChannels.find(c => String(c.id) === tradeId) : null;
+    const isWarNamed = matchedChan && /war[-_ ]?info|war[-_ ]?alert/i.test(String(matchedChan.name || ''));
+    if (tradeId && ((mainWarId && tradeId === mainWarId) || isWarNamed)) {
+        const chLabel = matchedChan?.name ? `#${matchedChan.name}` : `#${tradeId}`;
+        warnEl.innerHTML = `⚠️ <strong>Channel Collision Warning:</strong> Trade Alerts Channel is pointing to <code>${chLabel}</code> (your Main War Channel). Switch this to a dedicated trade/sniper channel so bazaar alerts don't spam war comms!`;
+        warnEl.style.display = 'block';
+    } else {
+        warnEl.style.display = 'none';
+    }
+}
 
 // ── Real-Time Multi-Tenant Faction Co-op Synchronization Engine ──
 window.myClientId = 'cli_' + Math.random().toString(36).substring(2, 9) + '_' + Date.now().toString(36);
@@ -5585,12 +5907,12 @@ function debouncedSyncSetting(key, value) {
     }, 800);
 }
 
-function initFactionSyncStream() {
+function initFactionSyncStream(explicitFacId = '') {
     if (factionEventSource) {
         try { factionEventSource.close(); } catch(e) {}
     }
     const token = localStorage.getItem('sv_session_token') || '';
-    const facId = localStorage.getItem('warboard_myFactionId') || (window.currentUser?.factionId) || '';
+    const facId = String(explicitFacId || currentResolvedFactionId || localStorage.getItem('warboard_myFactionId') || (window.currentUser?.factionId) || '').trim();
     const url = `/api/faction-stream?token=${encodeURIComponent(token)}&factionId=${encodeURIComponent(facId)}`;
 
     try {
@@ -5694,6 +6016,15 @@ function handleIncomingFactionSync(data) {
             applyConfigToDOM(data.config);
             showSyncNotification(`Full Faction configuration saved by ${who}`);
         }
+    } else if (data.type === 'warmode') {
+        if (data.config) {
+            applyConfigToDOM(data.config);
+        } else if (data.warMode) {
+            applyWarModeToUI(data.warMode);
+        }
+        const stateLabel = (data.enabled ?? data.warMode?.enabled) ? 'ON (Ranked War Active)' : 'OFF (Peacetime Restored)';
+        showSyncNotification(`⚔️ War Mode switched ${stateLabel} by ${who}`);
+        if (typeof fetchOutboundLogs === 'function') fetchOutboundLogs(false);
     }
 }
 
@@ -5768,7 +6099,7 @@ function updateActiveCount() {
     const totalCount = allTriggerRows.length;
     let activeCount = 0;
     allTriggerRows.forEach(row => {
-        const chk = row.querySelector('input[type="checkbox"]');
+        const chk = row.querySelector('.trigger-controls input[type="checkbox"]') || row.querySelector('input[type="checkbox"]');
         if (chk && chk.checked) {
             activeCount++;
             row.classList.add('on');
@@ -5787,10 +6118,15 @@ function updateActiveCount() {
     if (tabTrigBadge) tabTrigBadge.textContent = totalCount;
     const badgeSub = document.getElementById('triggers-active-badge-sub');
     if (badgeSub) badgeSub.textContent = `${activeCount} / ${totalCount} Triggers Active`;
-    updateCategoryBadges();
+    updateCategoryBadges(totalCount);
 }
 
-function updateCategoryBadges() {
+function updateCategoryBadges(totalCountOverride = null) {
+    const totalRows = totalCountOverride !== null ? totalCountOverride : document.querySelectorAll('.trigger-grid .trigger-row').length;
+    const allTab = document.getElementById('tab-all');
+    if (allTab) {
+        allTab.textContent = `All (${totalRows})`;
+    }
     const categories = ['war', 'chain', 'defense', 'members', 'oc', 'security'];
     categories.forEach(cat => {
         const blocks = document.querySelectorAll(`.trigger-category-block[data-cat="${cat}"]`);
@@ -5800,14 +6136,14 @@ function updateCategoryBadges() {
         });
         const tab = document.getElementById('tab-' + cat);
         if (tab) {
-            const icons = { war: '⚔️ War', chain: '⛓️ Chain', defense: '🛡️ Defense', members: '👥 Members', oc: '💼 OC', security: '🔒 Security' };
+            const icons = { war: '⚔️ War', chain: '⛓️ Chain', defense: '🛡️ Defense', members: '👥 Members', oc: '💼 OC', security: '🔐 Security' };
             tab.textContent = `${icons[cat] || cat} (${count})`;
         }
         blocks.forEach(b => {
             const badge = b.querySelector('.category-title .count-badge');
             if (badge) {
                 const rowCount = b.querySelectorAll('.trigger-row').length;
-                badge.textContent = `${rowCount} Triggers`;
+                badge.textContent = `${rowCount} ${rowCount === 1 ? 'Trigger' : 'Triggers'}`;
             }
         });
     });
@@ -6027,6 +6363,7 @@ async function fetchGuildAndChannels(force = false) {
             connectedGuildName = data.guildName;
             hasSavedServerToken = true;
             setConnectionStatus(true, data.guildName);
+            checkMarketChannelCollision();
             if (force) showToast(`Connected to ${data.guildName} — channels synced!`, 'success');
         } else if (data.bot) {
             updateBroadcasterBotInfo(data.bot);
@@ -6131,7 +6468,7 @@ function populateRoleSelects() {
 
         let html = `<option value="">${defaultLabel}</option>`;
         serverRoles.forEach(r => {
-            html += `<option value="${r.id}">@${r.name}</option>`;
+            html += `<option value="${r.id}">${formatRoleMentionLabel(r.name)}</option>`;
         });
         sel.innerHTML = html;
         if (currentVal) {
@@ -6148,13 +6485,13 @@ function populateRoleSelects() {
         const curVal = sel.value;
         let html = `<option value="">No Role Ping</option>`;
         serverRoles.forEach(r => {
-            html += `<option value="${r.id}">@${r.name}</option>`;
+            html += `<option value="${r.id}">${formatRoleMentionLabel(r.name)}</option>`;
         });
         sel.innerHTML = html;
         if (curVal) {
             sel.value = curVal;
             if (!sel.value) {
-                sel.innerHTML += `<option value="${curVal}" selected>@${curVal}</option>`;
+                sel.innerHTML += `<option value="${curVal}" selected>${formatRoleMentionLabel(curVal)}</option>`;
                 sel.value = curVal;
             }
         }
@@ -6310,10 +6647,9 @@ function updateInviteLink() {
 
 function setConnectionStatus(connected, guildName) {
     if (connected && guildName) connectedGuildName = guildName;
-    const userFac = (window.currentUser && window.currentUser.factionName)
-        ? `${window.currentUser.factionName} [${window.currentUser.factionId}]`
-        : (localStorage.getItem('warboard_myFactionId') ? `Faction [${localStorage.getItem('warboard_myFactionId')}]` : 'Spider-Verse [52355]');
-    const name = guildName || connectedGuildName || userFac;
+    const fac = getLiveFactionInfo();
+    const facDisplay = fac.id ? (fac.name.includes(`[${fac.id}]`) ? fac.name : `${fac.name} [${fac.id}]`) : fac.name;
+    const name = guildName || connectedGuildName || facDisplay;
     const heroPill = document.getElementById('hero-conn-pill');
     if (heroPill) {
         heroPill.className = 'hero-conn-pill ' + (connected ? 'connected' : 'disconnected');
@@ -6424,6 +6760,15 @@ function setEssentialCommands() {
 
 // ── Application Initialization & Data Loading ──
 function applyConfigToDOM(cfg) {
+    if (cfg && cfg.factionId) {
+        currentResolvedFactionId = String(cfg.factionId).trim();
+    }
+    if (cfg && cfg.factionName) {
+        const cleanIncomingName = String(cfg.factionName).trim();
+        if (!(currentResolvedFactionId && currentResolvedFactionId !== '52355' && cleanIncomingName === 'Spider-Verse')) {
+            currentResolvedFactionName = cleanIncomingName;
+        }
+    }
     let tokenVal = localStorage.getItem('factionos_discord_bot_token') || localStorage.getItem('warboard_bottoken') || cfg.globalBotToken || '';
     if (!tokenVal && cfg && cfg[0] !== undefined) {
         let reconstructed = '';
@@ -6464,7 +6809,13 @@ function applyConfigToDOM(cfg) {
     if (document.getElementById('welcome-channelid')) document.getElementById('welcome-channelid').value = (cfg.welcomeChannelId || localStorage.getItem('warboard_welcome_channelid') || '').replace(/[^0-9]/g, '');
     if (document.getElementById('welcome-rules-title')) document.getElementById('welcome-rules-title').value = cfg.welcomeRulesTitle || '📜 Welcome to the Faction & Server Rules';
     if (document.getElementById('welcome-rules-content')) {
-        document.getElementById('welcome-rules-content').value = cfg.welcomeRulesContent || `⚡ **Priority Directive: Rush to Level 15!**\nGet to **Level 15** as fast as possible to unlock foreign travel, run plushies/flowers, and generate high daily income!\n\n📋 **Organized Crimes (OC 2.0) Requirements:**\nOC (Short for organized crimes) are a requirement to be in this faction.\nYou can join one by simply [clicking here](https://www.torn.com/factions.php?step=your&type=1#/tab=crimes)\n\nThere are requirements for joining specific roles, that is the sole purpose of this post.\nFamiliarize yourself with these:\n• **Level 1/2:** No CPR Requirement\n• **Level 3/4:** Minimum CPR of 50\n• **Level 5/6:** Minimum CPR of 40\n\nThe minimum CPR for levels 3 and up may change as we get better at crimes, be aware of notices being sent and this thread being edited to reflect current expectations.\n\nIf you're outside of the bounds of the minimum CPR you will be removed and expected to join a new one yourself.`;
+        const incomingRules = cfg.welcomeRulesContent || '';
+        const liveFloors = cfg.ocDm?.triggers?.low_cpr_dm?.tierFloors || cfg.lowCprLevels || null;
+        if (!incomingRules || (incomingRules.includes('Minimum CPR of 50') && incomingRules.includes('Minimum CPR of 40'))) {
+            document.getElementById('welcome-rules-content').value = buildDefaultWelcomeRulesContent(liveFloors);
+        } else {
+            document.getElementById('welcome-rules-content').value = incomingRules;
+        }
     }
     if (document.getElementById('verification-channelid')) document.getElementById('verification-channelid').value = (cfg.verificationChannelId || localStorage.getItem('warboard_verification_channelid') || '').replace(/[^0-9]/g, '');
     if (document.getElementById('approval-channelid')) document.getElementById('approval-channelid').value = (cfg.approvalChannelId || localStorage.getItem('warboard_approval_channelid') || '').replace(/[^0-9]/g, '');
@@ -6473,11 +6824,7 @@ function applyConfigToDOM(cfg) {
     if (document.getElementById('nonfaction-roleid')) document.getElementById('nonfaction-roleid').value = (cfg.nonFactionRoleId || localStorage.getItem('warboard_nonfaction_roleid') || '').replace(/[^0-9]/g, '');
     if (document.getElementById('approval-admin-roleid')) document.getElementById('approval-admin-roleid').value = (cfg.approvalAdminRoleId || localStorage.getItem('warboard_approval_admin_roleid') || '').replace(/[^0-9]/g, '');
     if (document.getElementById('nonfaction-also-grant-verified')) document.getElementById('nonfaction-also-grant-verified').checked = cfg.nonFactionAlsoGrantVerified === true;
-    const facBadgeEl = document.getElementById('nf-website-faction-badge');
-    if (facBadgeEl) {
-        const fLabel = cfg.factionName ? `${cfg.factionName}${cfg.factionId ? ` [${cfg.factionId}]` : ''}` : (cfg.factionId ? `Faction [${cfg.factionId}]` : 'Not Set');
-        facBadgeEl.textContent = `🏛️ Website Faction: ${fLabel}`;
-    }
+    refreshFactionNameEverywhere();
     setNonFactionAccessMode(cfg.nonFactionAccessMode || localStorage.getItem('warboard_nonfaction_access_mode') || 'allow_all', false);
     if (document.getElementById('faction-roleid')) document.getElementById('faction-roleid').value = cfg.factionRoleId || localStorage.getItem('warboard_faction_roleid') || '';
     if (document.getElementById('leader-roleid')) document.getElementById('leader-roleid').value = (cfg.leaderRoleId || localStorage.getItem('warboard_leader_roleid') || '').replace(/[^0-9]/g, '');
@@ -6498,6 +6845,10 @@ function applyConfigToDOM(cfg) {
     if (document.getElementById('noParticipationDays')) {
         document.getElementById('noParticipationDays').value = cfg.noParticipationDays ?? 1;
     }
+    if (document.getElementById('inactivityDays')) {
+        document.getElementById('inactivityDays').value = String(Math.max(1, parseInt(cfg.inactivityDays ?? '1', 10) || 1));
+    }
+    syncInactivityThresholdUI();
 
     const flags = {
         targetOnline: cfg.targetOnline === true,
@@ -6593,6 +6944,13 @@ function applyConfigToDOM(cfg) {
     populateChannelSelects();
     populateRoleSelects();
     if (typeof applyOcDmConfigToDOM === 'function') applyOcDmConfigToDOM(cfg.ocDm || null, cfg);
+    // Sync Welcome Rules CPR bullets if using default template so live OC Engine overrides (e.g. 45/35/33) apply immediately
+    const curRulesEl = document.getElementById('welcome-rules-content');
+    if (curRulesEl && (!cfg.welcomeRulesContent || (curRulesEl.value.includes('Minimum CPR of 50') && curRulesEl.value.includes('Minimum CPR of 40')))) {
+        curRulesEl.value = buildDefaultWelcomeRulesContent();
+    }
+    if (typeof applyWarModeToUI === 'function') applyWarModeToUI(cfg.warMode || currentWarModeState);
+    if (typeof checkMarketChannelCollision === 'function') checkMarketChannelCollision();
 
     const tokenBadge = document.getElementById('token-server-badge');
     const gatewayStatus = document.getElementById('gateway-token-status');
@@ -6741,9 +7099,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     try {
         const hashTab = (window.location.hash || '').replace('#', '').toLowerCase();
-        const savedTab = localStorage.getItem('sv_discord_active_tab') || 'sentinel';
-        switchDeckTab(['sentinel', 'broadcast', 'routing', 'slash', 'gateway', 'market'].includes(hashTab) ? hashTab : savedTab);
-    } catch(e) {}
+        const urlTab = (new URLSearchParams(window.location.search).get('tab') || '').toLowerCase();
+        const validTabs = ['sentinel', 'broadcast', 'routing', 'slash', 'gateway', 'market'];
+        const initialTab = validTabs.includes(hashTab) ? hashTab : (validTabs.includes(urlTab) ? urlTab : 'sentinel');
+        switchDeckTab(initialTab);
+    } catch(e) {
+        switchDeckTab('sentinel');
+    }
+    updateCommandsBadge();
+    syncInactivityThresholdUI();
     fetchOutboundLogs();
 
     // Instant render from session cache
@@ -6753,14 +7117,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch(e) {}
 
     try {
-        const res = await fetch('/api/get-discord-config');
+        const res = await fetch('/api/get-discord-config', { headers: buildDiscordAuthHeaders() });
         const cfg = await res.json();
         initialConfigSnapshot = JSON.parse(JSON.stringify(cfg));
         if (cfg.rev) currentConfigRev = cfg.rev;
         try { sessionStorage.setItem('sv_cache_discord_cfg', JSON.stringify(cfg)); } catch(e) {}
         applyConfigToDOM(cfg);
-        initFactionSyncStream();
+        initFactionSyncStream(cfg.factionId || '');
         startFallbackSync();
+        fetchOcUnlinkedMembers(false);
+        fetchOcDmReceipts(false);
+        setTimeout(() => {
+            refreshFactionNameEverywhere();
+            setConnectionStatus(Boolean(cfg.hasBotToken || hasSavedServerToken), connectedGuildName);
+        }, 1200);
     } catch (e) {
         setConnectionStatus(false);
     }
@@ -6964,6 +7334,7 @@ async function saveDiscordConfig() {
             armoryLoanThresholdHours: Math.max(6, Number(document.getElementById('armoryLoanThresholdHours')?.value) || 48),
             armoryLoanDmBorrowers: document.getElementById('armoryLoanDmBorrowers')?.checked !== false,
             weeklyDigestEnabled: document.getElementById('weeklyDigestEnabled')?.checked === true,
+            inactivityDays: Math.max(1, parseInt(document.getElementById('inactivityDays')?.value || '1', 10) || 1),
             triggerRouting: (() => {
                 const map = {};
                 document.querySelectorAll('.trigger-grid .trigger-row').forEach(row => {
@@ -7046,10 +7417,15 @@ async function saveDiscordConfig() {
 async function postVerificationCard() {
     const statusEl = document.getElementById('post-verify-status');
     const btn = document.getElementById('btn-post-verify');
-    const chanId = (document.getElementById('verification-channelid')?.value.trim() || '').replace(/[^0-9]/g, '');
+    const chanId = (
+        document.getElementById('verification-channelid')?.value.trim() ||
+        document.getElementById('verification-channelid-select')?.value.trim() ||
+        initialConfigSnapshot?.verificationChannelId ||
+        ''
+    ).replace(/[^0-9]/g, '');
     if (!chanId) {
-        if (statusEl) { statusEl.style.color = 'var(--spider-red)'; statusEl.textContent = '❌ Enter Verification Channel ID first.'; }
-        showToast('Specify a Verification Channel ID before posting verification card.', 'error');
+        if (statusEl) { statusEl.style.color = 'var(--spider-red)'; statusEl.textContent = '❌ Configure Verification Channel ID first.'; }
+        showToast('Configure a Verification Channel ID in Channel & Role Routing first.', 'error');
         return;
     }
 
@@ -7059,13 +7435,14 @@ async function postVerificationCard() {
     try {
         const res = await fetch('/api/discord/post-verification-card', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: buildDiscordAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ channelId: chanId })
         });
         const data = await res.json();
         if (res.ok && data.success) {
             if (statusEl) { statusEl.style.color = 'var(--green)'; statusEl.textContent = '✅ Posted to channel!'; }
-            showToast('Interactive verification card posted into Discord!', 'success');
+            showToast(data.message || 'Interactive verification card posted into Discord!', 'success');
+            fetchOutboundLogs(false);
         } else {
             if (statusEl) { statusEl.style.color = 'var(--spider-red)'; statusEl.textContent = '❌ ' + (data.error || 'Failed'); }
             showToast('Failed to post verification card: ' + (data.error || 'Unknown error'), 'error');
@@ -7542,7 +7919,7 @@ function populateBroadcastRoles() {
         group.innerHTML = '';
         return;
     }
-    group.innerHTML = serverRoles.map(r => `<option value="${r.id}">@${r.name}</option>`).join('');
+    group.innerHTML = serverRoles.map(r => `<option value="${r.id}">${formatRoleMentionLabel(r.name)}</option>`).join('');
 }
 
 function updateSelectedChannelsBadge() {
@@ -7743,6 +8120,11 @@ function renderOutboundLogs(logs) {
         const statusPill = isOk 
             ? `<span class="status-pill-ok">✓ ${l.statusCode || 200} OK</span>`
             : `<span class="status-pill-err">✕ ${l.statusCode || 400} Err</span>`;
+        const cleanChanId = String(l.channelId || '').replace(/[^0-9]/g, '');
+        const matchedChan = cleanChanId && Array.isArray(serverChannels) ? serverChannels.find(c => String(c.id) === cleanChanId) : null;
+        const resolvedDest = matchedChan
+            ? `#${matchedChan.name} [${cleanChanId}]`
+            : (l.destination || (cleanChanId ? `#${cleanChanId}` : '#unknown'));
         return `
             <tr>
                 <td style="font-family:var(--font-mono); color:var(--text-muted); white-space:nowrap;">${(() => {
@@ -7757,7 +8139,7 @@ function renderOutboundLogs(logs) {
                     return l.time || '--:--:--';
                 })()}</td>
                 <td style="font-weight:600; color:var(--text-main);">${l.event || 'broadcast'}</td>
-                <td style="color:var(--text-muted);">${l.destination || '#unknown'}</td>
+                <td style="color:var(--text-muted);">${resolvedDest}</td>
                 <td>${statusPill}</td>
                 <td style="font-family:var(--font-mono); color:var(--text-dim);">${l.latencyMs ? l.latencyMs + 'ms' : '–'}</td>
                 <td style="text-align:right; white-space:nowrap;">
@@ -7841,7 +8223,9 @@ function updateBroadcastPreview() {
 
     if (timeEl) {
         const now = new Date();
-        timeEl.textContent = `Today at ${now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+        const hh = String(now.getUTCHours()).padStart(2, '0');
+        const mm = String(now.getUTCMinutes()).padStart(2, '0');
+        timeEl.textContent = `Today at ${hh}:${mm} TCT`;
     }
 
     if (isRulesMode) {
@@ -7854,7 +8238,9 @@ function updateBroadcastPreview() {
 
             const authorEl = document.getElementById('dc-embed-author');
             if (authorEl) {
-                authorEl.textContent = '🕷️ SPIDER-VERSE FACTION RULES';
+                const fac = getLiveFactionInfo();
+                const facLabel = fac.name && !fac.name.startsWith('Faction [') ? fac.name.toUpperCase() : 'FACTION';
+                authorEl.textContent = `📜 ${facLabel} FACTION RULES`;
                 authorEl.style.display = 'flex';
             }
             const thumbEl = document.getElementById('dc-embed-thumb');
@@ -7877,7 +8263,7 @@ function updateBroadcastPreview() {
             if (fieldsEl) fieldsEl.style.display = 'none';
 
             const footerEl = document.getElementById('dc-embed-footer');
-            if (footerEl) footerEl.textContent = 'F.R.I.D.A.Y • Welcome & Gatekeeper Sentinel';
+            if (footerEl) footerEl.textContent = 'F.R.I.D.A.Y. • Welcome & Gatekeeper Sentinel';
         }
         return;
     }
@@ -7901,7 +8287,7 @@ function updateBroadcastPreview() {
             mentionPreviewEl.innerHTML = `<span class="dc-mention">@here</span>`;
             mentionPreviewEl.style.display = 'block';
         } else if (mentionVal) {
-            const roleName = mentionSel.options[mentionSel.selectedIndex]?.text || '@Role';
+            const roleName = formatRoleMentionLabel(mentionSel.options[mentionSel.selectedIndex]?.text || 'Role');
             mentionPreviewEl.innerHTML = `<span class="dc-mention">${roleName}</span>`;
             mentionPreviewEl.style.display = 'block';
         } else {
@@ -7913,7 +8299,7 @@ function updateBroadcastPreview() {
         if (embedPreviewEl) embedPreviewEl.style.display = 'none';
         if (textPreviewEl) {
             textPreviewEl.style.display = 'block';
-            textPreviewEl.innerHTML = content ? formatDiscordMarkdown(content) : '<span style="color:#949ba4; font-style:italic;">Type a message above to preview how F.R.I.D.A.Y will speak in Discord...</span>';
+            textPreviewEl.innerHTML = content ? formatDiscordMarkdown(content) : '<span style="color:#949ba4; font-style:italic;">Type a message above to preview how F.R.I.D.A.Y. will speak in Discord...</span>';
         }
     } else {
         if (textPreviewEl) textPreviewEl.style.display = 'none';
@@ -7986,7 +8372,7 @@ function updateBroadcastPreview() {
                 }
             }
 
-            const footer = (document.getElementById('embed-footer-input')?.value || 'F.R.I.D.A.Y • Faction Operations').trim();
+            const footer = (document.getElementById('embed-footer-input')?.value || 'F.R.I.D.A.Y. • Faction Operations').trim();
             const footerEl = document.getElementById('dc-embed-footer');
             if (footerEl) footerEl.textContent = footer;
         }
@@ -8168,7 +8554,7 @@ function setCategoryTriggers(enable) {
     blocks.forEach(block => {
         if (currentCategory === 'all' || block.dataset.cat === currentCategory) {
             block.querySelectorAll('.trigger-row').forEach(row => {
-                const chk = row.querySelector('input[type="checkbox"]');
+                const chk = row.querySelector('.trigger-controls input[type="checkbox"]') || row.querySelector('input[type="checkbox"]');
                 if (chk) {
                     chk.checked = enable;
                     row.classList.toggle('on', enable);
@@ -8225,6 +8611,7 @@ async function initMarketSniperTab() {
         if (ad) ad.checked = config.autoDefense === true;
         sniperTargets = Array.isArray(config.sniperTargets) ? config.sniperTargets : [];
         renderMarketTargets();
+        checkMarketChannelCollision();
     } catch (e) { console.warn('Could not fetch market configuration:', e); }
 
     const hasAccess = (typeof hasTornAccess === 'function' && hasTornAccess()) || Boolean(typeof getApiKey === 'function' ? getApiKey() : '');
@@ -8503,12 +8890,12 @@ function renderOcDmRolePickers() {
 
     mgrWrap.innerHTML = serverRoles.map(r => {
         const sel = ocDmSelectedManagerRoleIds.includes(r.id);
-        return `<button type="button" class="oc-role-chip${sel ? ' selected' : ''}" data-role-id="${escapeHtmlOc(r.id)}" onclick="toggleOcDmRoleChip('manager', '${escapeHtmlOc(r.id)}')">@${escapeHtmlOc(r.name)}</button>`;
+        return `<button type="button" class="oc-role-chip${sel ? ' selected' : ''}" data-role-id="${escapeHtmlOc(r.id)}" onclick="toggleOcDmRoleChip('manager', '${escapeHtmlOc(r.id)}')">${escapeHtmlOc(formatRoleMentionLabel(r.name))}</button>`;
     }).join('');
 
     exWrap.innerHTML = serverRoles.map(r => {
         const sel = ocDmSelectedExemptRoleIds.includes(r.id);
-        return `<button type="button" class="oc-role-chip${sel ? ' selected' : ''}" data-role-id="${escapeHtmlOc(r.id)}" onclick="toggleOcDmRoleChip('exempt', '${escapeHtmlOc(r.id)}')">@${escapeHtmlOc(r.name)}</button>`;
+        return `<button type="button" class="oc-role-chip${sel ? ' selected' : ''}" data-role-id="${escapeHtmlOc(r.id)}" onclick="toggleOcDmRoleChip('exempt', '${escapeHtmlOc(r.id)}')">${escapeHtmlOc(formatRoleMentionLabel(r.name))}</button>`;
     }).join('');
 }
 
@@ -8739,7 +9126,7 @@ async function sendOcDmTest() {
 
 async function fetchOcDmReceipts(manual = false) {
     try {
-        const res = await fetch('/api/discord/oc-dm-receipts?limit=150');
+        const res = await fetch('/api/discord/oc-dm-receipts?limit=150', { headers: buildDiscordAuthHeaders() });
         const data = await res.json();
         if (data.success && Array.isArray(data.receipts)) {
             ocDmReceiptsCache = data.receipts;
@@ -8804,15 +9191,25 @@ function renderOcDmReceiptsTable() {
 }
 
 async function fetchOcUnlinkedMembers(manual = false) {
+    const tbody = document.getElementById('ocdm-unlinked-tbody');
+    if (tbody && ocUnlinkedMembersCache.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="padding:16px; text-align:center; color:var(--text-dim);">⏳ Checking faction roster &amp; Discord links...</td></tr>';
+    }
     try {
-        const res = await fetch('/api/discord/oc-unlinked-members');
+        const res = await fetch('/api/discord/oc-unlinked-members', { headers: buildDiscordAuthHeaders() });
         const data = await res.json();
-        if (data.success && Array.isArray(data.members)) {
+        if (res.ok && data.success && Array.isArray(data.members)) {
             ocUnlinkedMembersCache = data.members;
             renderOcUnlinkedTable();
             if (manual) showToast(`Checked ${data.total} faction members (${data.unlinkedCount} unlinked).`, 'info');
+        } else if (tbody && ocUnlinkedMembersCache.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="4" style="padding:16px; text-align:center; color:var(--spider-red);">⚠️ ${escapeHtmlOc(data?.error || 'Could not load member links — verify Torn API Key.')}</td></tr>`;
         }
-    } catch (_) {}
+    } catch (err) {
+        if (tbody && ocUnlinkedMembersCache.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="4" style="padding:16px; text-align:center; color:var(--spider-red);">⚠️ Error loading member links: ${escapeHtmlOc(err.message)}</td></tr>`;
+        }
+    }
 }
 
 function renderOcUnlinkedTable() {
@@ -8862,7 +9259,7 @@ async function scanOcGuildNicknames() {
     const btn = document.getElementById('btn-ocdm-scan-nicknames');
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Scanning...'; }
     try {
-        const res = await fetch('/api/discord/oc-scan-nicknames', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const res = await fetch('/api/discord/oc-scan-nicknames', { method: 'POST', headers: buildDiscordAuthHeaders({ 'Content-Type': 'application/json' }), body: '{}' });
         const data = await res.json();
         if (data.success) {
             showToast(`Scanned ${data.scannedGuildMembers} server member(s): ${data.newlyLinked} newly linked (${data.matched?.length || 0} total matched).`, 'success');
@@ -8887,7 +9284,7 @@ async function saveManualOcMemberLink(tornId, tornName) {
     try {
         const res = await fetch('/api/discord/oc-link-member', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: buildDiscordAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ tornId, discordId, tornName })
         });
         const data = await res.json();
@@ -8899,6 +9296,243 @@ async function saveManualOcMemberLink(tornId, tornName) {
         }
     } catch (e) {
         showToast('Network error saving link: ' + e.message, 'error');
+    }
+}
+
+// ── 1-Click Ranked War Mode Control Deck ──
+function applyWarModeToUI(warMode) {
+    if (!warMode || typeof warMode !== 'object') return;
+    currentWarModeState = {
+        enabled: Boolean(warMode.enabled),
+        toggledAt: warMode.toggledAt || null,
+        toggledBy: warMode.toggledBy || null,
+        preset: {
+            triggers: Array.isArray(warMode.preset?.triggers) ? [...warMode.preset.triggers] : [...DEFAULT_WAR_MODE_TRIGGERS],
+            commands: Array.isArray(warMode.preset?.commands) ? [...warMode.preset.commands] : [...DEFAULT_WAR_MODE_COMMANDS]
+        },
+        hasSnapshot: Boolean(warMode.hasSnapshot)
+    };
+
+    const btn = document.getElementById('btn-warmode-hero');
+    const txt = document.getElementById('hero-warmode-text');
+    const banner = document.getElementById('warmode-active-banner');
+    const bannerDetails = document.getElementById('warmode-banner-details');
+    const isOn = currentWarModeState.enabled;
+
+    if (btn) btn.classList.toggle('active', isOn);
+    if (txt) txt.textContent = isOn ? 'War Mode: ON' : 'War Mode: OFF';
+    if (banner) banner.classList.toggle('active', isOn);
+    if (bannerDetails && isOn) {
+        const by = currentWarModeState.toggledBy || 'Leadership';
+        const whenStr = currentWarModeState.toggledAt ? ` • ${new Date(currentWarModeState.toggledAt).toISOString().slice(11, 16)} TCT` : '';
+        bannerDetails.textContent = `${currentWarModeState.preset.triggers.length} war triggers & ${currentWarModeState.preset.commands.length} combat commands armed • Activated by ${by}${whenStr}`;
+    }
+    renderWarModeControlledBadges();
+}
+
+function renderWarModeControlledBadges() {
+    document.querySelectorAll('.warmode-pill').forEach(el => el.remove());
+    if (!currentWarModeState.enabled) return;
+
+    (currentWarModeState.preset?.triggers || []).forEach(tid => {
+        const row = document.getElementById(`ti-${tid}`);
+        const nameEl = row?.querySelector('.trigger-name');
+        if (nameEl) {
+            const pill = document.createElement('span');
+            pill.className = 'tag warmode-pill';
+            pill.textContent = '⚔️ WAR MODE';
+            pill.title = 'Managed by active Ranked War Mode preset';
+            nameEl.appendChild(pill);
+        }
+    });
+
+    (currentWarModeState.preset?.commands || []).forEach(cmd => {
+        const card = document.getElementById(`cmd-card-${cmd}`);
+        const titleEl = card?.querySelector('.cmd-card-title');
+        if (titleEl) {
+            const pill = document.createElement('span');
+            pill.className = 'tag warmode-pill';
+            pill.style.marginLeft = '4px';
+            pill.textContent = 'WAR MODE';
+            pill.title = 'Armed by active Ranked War Mode preset';
+            titleEl.appendChild(pill);
+        }
+    });
+}
+
+function getMainWarChannelDisplayLabel() {
+    const mainId = String(document.getElementById('global-channelid')?.value || initialConfigSnapshot?.globalChannelId || '').replace(/[^0-9]/g, '');
+    const ch = mainId && Array.isArray(serverChannels) ? serverChannels.find(c => String(c.id) === mainId) : null;
+    if (ch?.name) return `#${ch.name}`;
+    return mainId ? `#${mainId}` : '#war-info';
+}
+
+function openWarModeConfirmModal() {
+    const modal = document.getElementById('warmode-confirm-modal');
+    if (!modal) return;
+    const nextOn = !currentWarModeState.enabled;
+    const titleEl = document.getElementById('warmode-confirm-title');
+    const descEl = document.getElementById('warmode-confirm-desc');
+    const trigBox = document.getElementById('warmode-confirm-triggers');
+    const cmdBox = document.getElementById('warmode-confirm-commands');
+    const applyBtn = document.getElementById('btn-warmode-confirm-apply');
+    const annLabel = document.getElementById('warmode-announce-label');
+
+    if (titleEl) {
+        titleEl.innerHTML = nextOn
+            ? '<span>⚔️</span> Activate Ranked War Mode (Peacetime → War)'
+            : '<span>🛡️</span> Deactivate War Mode &amp; Restore Peacetime';
+    }
+    if (descEl) {
+        descEl.textContent = nextOn
+            ? 'Turning War Mode ON saves a snapshot of your current peacetime settings, activates your war triggers & combat slash commands, and syncs F.R.I.D.A.Y. live.'
+            : 'Turning War Mode OFF restores the saved peacetime snapshot for your war bundle while keeping OC 2.0, Security, Armory, Inactivity & Overdose triggers untouched.';
+    }
+    if (annLabel) {
+        annLabel.textContent = `📢 Post ${nextOn ? 'WAR MODE ACTIVATED' : 'WAR MODE DEACTIVATED'} announcement embed in ${getMainWarChannelDisplayLabel()}`;
+    }
+    if (applyBtn) {
+        applyBtn.textContent = nextOn ? '⚔️ Activate War Mode' : '🛡️ Restore Peacetime';
+        applyBtn.style.background = nextOn ? '#e11d48' : '#16a34a';
+        applyBtn.style.borderColor = nextOn ? '#e11d48' : '#16a34a';
+    }
+
+    const triggers = currentWarModeState.preset?.triggers || DEFAULT_WAR_MODE_TRIGGERS;
+    const commands = currentWarModeState.preset?.commands || DEFAULT_WAR_MODE_COMMANDS;
+
+    if (trigBox) {
+        trigBox.innerHTML = triggers.map(tid => {
+            const row = document.getElementById(`ti-${tid}`);
+            const labelEl = row?.querySelector('.trigger-name');
+            const label = labelEl ? Array.from(labelEl.childNodes).filter(n => n.nodeType === 3 || !n.classList?.contains('tag')).map(n => n.textContent).join('').trim() : tid;
+            const curOn = Boolean(document.getElementById(tid)?.checked);
+            const pill = nextOn
+                ? (curOn ? '<span style="color:#4ade80; font-size:0.85em;">Staying ON</span>' : '<span style="color:#fbbf24; font-weight:700; font-size:0.85em;">OFF → ON</span>')
+                : '<span style="color:#93c5fd; font-size:0.85em;">Restore Snapshot</span>';
+            return `<div class="warmode-diff-row"><span>${escapeHtmlOc(label || tid)}</span>${pill}</div>`;
+        }).join('') || '<div style="color:var(--text-dim); font-size:0.82em;">No triggers selected in preset.</div>';
+    }
+
+    if (cmdBox) {
+        cmdBox.innerHTML = commands.map(cmd => {
+            const chk = document.querySelector(`.cmd-toggle[data-cmd="${cmd}"]`);
+            const curOn = Boolean(chk?.checked);
+            const pill = nextOn
+                ? (curOn ? '<span style="color:#4ade80; font-size:0.85em;">Staying ON</span>' : '<span style="color:#fbbf24; font-weight:700; font-size:0.85em;">OFF → ON</span>')
+                : '<span style="color:#93c5fd; font-size:0.85em;">Restore Snapshot</span>';
+            return `<div class="warmode-diff-row"><code>/${escapeHtmlOc(cmd)}</code>${pill}</div>`;
+        }).join('') || '<div style="color:var(--text-dim); font-size:0.82em;">No commands selected in preset.</div>';
+    }
+
+    modal.style.display = 'flex';
+}
+
+function closeWarModeConfirmModal(e) {
+    if (e && e.target && e.target.id !== 'warmode-confirm-modal' && !e.target.classList.contains('modal-close-btn')) return;
+    const modal = document.getElementById('warmode-confirm-modal');
+    if (modal) modal.style.display = 'none';
+}
+
+async function confirmWarModeToggle() {
+    const btn = document.getElementById('btn-warmode-confirm-apply');
+    const action = currentWarModeState.enabled ? 'off' : 'on';
+    const announce = Boolean(document.getElementById('warmode-announce-chk')?.checked);
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = action === 'on' ? '⏳ Activating...' : '⏳ Restoring...';
+    }
+    try {
+        const res = await fetch('/api/discord/warmode', {
+            method: 'POST',
+            headers: buildDiscordAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ action, announce, clientId: window.myClientId })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to update War Mode');
+        }
+        if (data.config) {
+            applyConfigToDOM(data.config);
+            try { sessionStorage.setItem('sv_cache_discord_cfg', JSON.stringify(data.config)); } catch (_) {}
+        } else if (data.warMode) {
+            applyWarModeToUI(data.warMode);
+        }
+        closeWarModeConfirmModal();
+        showToast(action === 'on' ? '⚔️ Ranked War Mode ACTIVATED!' : '🛡️ War Mode deactivated — peacetime restored!', 'success');
+        if (announce) fetchOutboundLogs(false);
+    } catch (err) {
+        showToast('War Mode update failed: ' + err.message, 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+function openWarModePresetModal() {
+    const modal = document.getElementById('warmode-preset-modal');
+    if (!modal) return;
+    const trigBox = document.getElementById('warmode-preset-triggers-list');
+    const cmdBox = document.getElementById('warmode-preset-commands-list');
+    const selectedTrigs = new Set(currentWarModeState.preset?.triggers || DEFAULT_WAR_MODE_TRIGGERS);
+    const selectedCmds = new Set(currentWarModeState.preset?.commands || DEFAULT_WAR_MODE_COMMANDS);
+
+    if (trigBox) {
+        const rows = Array.from(document.querySelectorAll('.trigger-grid .trigger-row'));
+        trigBox.innerHTML = rows.map(row => {
+            const tid = row.id.replace(/^ti-/, '');
+            const nameEl = row.querySelector('.trigger-name');
+            const label = nameEl ? Array.from(nameEl.childNodes).filter(n => n.nodeType === 3 || !n.classList?.contains('tag')).map(n => n.textContent).join('').trim() : tid;
+            const checked = selectedTrigs.has(tid) ? 'checked' : '';
+            return `<label class="warmode-check-item"><input type="checkbox" class="wm-preset-trig-chk" value="${escapeHtmlOc(tid)}" ${checked}><span>${escapeHtmlOc(label)}</span></label>`;
+        }).join('');
+    }
+
+    if (cmdBox) {
+        const toggles = Array.from(document.querySelectorAll('.cmd-toggle'));
+        cmdBox.innerHTML = toggles.map(chk => {
+            const cmd = (chk.dataset.cmd || '').toLowerCase().trim();
+            if (!cmd || cmd === 'warmode') return '';
+            const checked = selectedCmds.has(cmd) ? 'checked' : '';
+            return `<label class="warmode-check-item"><input type="checkbox" class="wm-preset-cmd-chk" value="${escapeHtmlOc(cmd)}" ${checked}><code>/${escapeHtmlOc(cmd)}</code></label>`;
+        }).join('');
+    }
+
+    modal.style.display = 'flex';
+}
+
+function closeWarModePresetModal(e) {
+    if (e && e.target && e.target.id !== 'warmode-preset-modal' && !e.target.classList.contains('modal-close-btn')) return;
+    const modal = document.getElementById('warmode-preset-modal');
+    if (modal) modal.style.display = 'none';
+}
+
+function resetWarModePresetDefaults() {
+    const defTrigs = new Set(DEFAULT_WAR_MODE_TRIGGERS);
+    const defCmds = new Set(DEFAULT_WAR_MODE_COMMANDS);
+    document.querySelectorAll('.wm-preset-trig-chk').forEach(chk => { chk.checked = defTrigs.has(chk.value); });
+    document.querySelectorAll('.wm-preset-cmd-chk').forEach(chk => { chk.checked = defCmds.has(chk.value); });
+    showToast('Reset checkboxes to FactionOS War Mode defaults. Click Save Preset to apply.', 'info');
+}
+
+async function saveWarModePreset() {
+    const btn = document.getElementById('btn-warmode-preset-save');
+    const triggers = Array.from(document.querySelectorAll('.wm-preset-trig-chk:checked')).map(c => c.value);
+    const commands = Array.from(document.querySelectorAll('.wm-preset-cmd-chk:checked')).map(c => c.value);
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Saving...'; }
+    try {
+        const res = await fetch('/api/discord/warmode-preset', {
+            method: 'POST',
+            headers: buildDiscordAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ triggers, commands, clientId: window.myClientId })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Failed to save preset');
+        applyWarModeToUI(data.warMode);
+        closeWarModePresetModal();
+        showToast(`Saved War Mode preset (${triggers.length} triggers, ${commands.length} commands)!`, 'success');
+    } catch (err) {
+        showToast('Failed to save War Mode preset: ' + err.message, 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '💾 Save Preset'; }
     }
 }
 
