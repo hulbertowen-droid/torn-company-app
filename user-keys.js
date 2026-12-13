@@ -31,6 +31,17 @@ function getCandidateSecrets() {
     ].filter(Boolean);
 }
 
+// Cache derived 32-byte AES keys per secret so scryptSync runs once per process lifetime
+const scryptKeyCache = new Map();
+function getDerivedScryptKey(secret) {
+    let derived = scryptKeyCache.get(secret);
+    if (!derived) {
+        derived = crypto.scryptSync(secret, 'salt-spider-verse-friday', 32);
+        scryptKeyCache.set(secret, derived);
+    }
+    return derived;
+}
+
 function getMasterEncryptionKey() {
     const rawSecret = process.env.APP_SECRET ||
                       process.env.ENCRYPTION_KEY ||
@@ -38,7 +49,7 @@ function getMasterEncryptionKey() {
                       process.env.MONGO_URI ||
                       process.env.GLOBAL_BOT_TOKEN ||
                       'friday-spider-verse-super-secret-key-2026';
-    return crypto.scryptSync(rawSecret, 'salt-spider-verse-friday', 32);
+    return getDerivedScryptKey(rawSecret);
 }
 
 // In-memory store: discordUserId => { tornId, playerName, ciphertext, iv, tag, linkedAt, isOwner }
@@ -90,23 +101,32 @@ function encryptKey(rawKey) {
  * Seamlessly supports keys encrypted under earlier production configurations (e.g. MONGODB_URI).
  */
 const decryptWarnedSet = new Set();
+// Cache decrypted API keys (and confirmed failures) by ciphertext:iv:tag for O(1) lookups
+const decryptedRecordCache = new Map();
 
 function decryptKey(record) {
     if (!record || !record.ciphertext || !record.iv || !record.tag) return null;
     const secrets = getCandidateSecrets();
+    const cacheKey = `${record.ciphertext}:${record.iv}:${record.tag}`;
+    const cached = decryptedRecordCache.get(cacheKey);
+    if (cached && cached.secretCount === secrets.length) {
+        return cached.value;
+    }
 
     for (const secret of secrets) {
         try {
-            const key = crypto.scryptSync(secret, 'salt-spider-verse-friday', 32);
+            const key = getDerivedScryptKey(secret);
             const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(record.iv, 'hex'));
             decipher.setAuthTag(Buffer.from(record.tag, 'hex'));
             let decrypted = decipher.update(record.ciphertext, 'hex', 'utf8');
             decrypted += decipher.final('utf8');
             if (decrypted && decrypted.length === 16) {
+                decryptedRecordCache.set(cacheKey, { value: decrypted, secretCount: secrets.length });
                 return decrypted;
             }
         } catch (err) {}
     }
+    decryptedRecordCache.set(cacheKey, { value: null, secretCount: secrets.length });
     const sig = `${record.tornId || 'unknown'}_${String(record.iv).slice(0, 8)}`;
     if (!decryptWarnedSet.has(sig)) {
         decryptWarnedSet.add(sig);

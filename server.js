@@ -9,7 +9,7 @@ process.on('unhandledRejection', (reason, promise) => {
 // Enforce strict memory budget for Render 512MB container
 try {
     const v8 = require('v8');
-    v8.setFlagsFromString('--max_old_space_size=384');
+    v8.setFlagsFromString('--max_old_space_size=512');
 } catch(e) {}
 
 const dns = require('dns');
@@ -942,10 +942,7 @@ app.use(compression({
         return compression.filter(req, res);
     }
 }));
-app.use(express.json());
-app.use(sessionManager.resolveSessionMiddleware(userKeys));
-
-// Instant root healthcheck for Render router, Cloudflare, and keep-alive sentinel
+// Instant root healthcheck and static assets BEFORE JSON parsing & session/key resolution middleware
 app.get(['/healthz', '/health', '/api/health'], (req, res) => {
     res.status(200).json({
         status: 'ok',
@@ -968,11 +965,6 @@ app.get('/bazaar.html', (req, res) => {
 });
 app.get(['/ai-sandbox.html', '/ai-sandbox'], (req, res) => {
     res.redirect(302, '/');
-});
-
-app.post('/api/sync-recruits-now', async (req, res) => {
-    syncRecruitsToPlayers().catch(e => console.error("[Manual RecruitSync Error]", e.message));
-    res.json({ success: true, message: "Recruit sync triggered in background" });
 });
 
 app.use(express.static('public', {
@@ -1000,7 +992,15 @@ app.use(express.static('public', {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
         }
     }
-})); 
+}));
+
+app.use(express.json());
+app.use(sessionManager.resolveSessionMiddleware(userKeys));
+
+app.post('/api/sync-recruits-now', async (req, res) => {
+    syncRecruitsToPlayers().catch(e => console.error("[Manual RecruitSync Error]", e.message));
+    res.json({ success: true, message: "Recruit sync triggered in background" });
+});
 
 const PORT = process.env.PORT || 3000;
 const TORN_API_KEY = process.env.TORN_API_KEY;
@@ -9916,6 +9916,9 @@ function getFactionArmoryCandidateKeys(targetFacId, primaryKey = null) {
         if (discordConfig?.apiKey) rawCandidates.push(discordConfig.apiKey);
         if (typeof TORN_API_KEY !== 'undefined' && TORN_API_KEY) rawCandidates.push(TORN_API_KEY);
     }
+    if ((isHostFac || facStr) && typeof getLinkedMemberVaultKeys === 'function') {
+        rawCandidates.push(...getLinkedMemberVaultKeys(facStr || hostFacStr));
+    }
 
     const now = Date.now();
     const available = [];
@@ -12969,7 +12972,8 @@ app.get('/api/warboard', async (req, res) => {
             if (isTraveling) { if (!flightCache[id] || (Date.now() - flightCache[id].time) > 30000) { if (isPremium && !flightQueue.has(id)) flightQueue.set(id, ffKey); } }
         });
 
-        if (myData.members && discordConfig.alertOverdose !== false) {
+        const hostFacCheck = String(discordConfig.factionId || dynamicFactionId || '');
+        if (myData.members && discordConfig.alertOverdose !== false && (!hostFacCheck || String(myFacId) === hostFacCheck)) {
             checkFactionOverdoses(myData.members, myFacId, myData.name);
         }
 
@@ -26425,6 +26429,29 @@ async function createAndSendWithdrawalRequest({
 }
 
 const workingVaultKeyByFaction = new Map();
+const failedVaultKeysByFaction = new Map();
+const VAULT_NEGATIVE_TTL_MS = 10 * 60 * 1000;
+const VAULT_NEGATIVE_ERROR_CODES = new Set([2, 7, 10, 13, 16, 18]);
+
+function isVaultKeyTemporarilyFailed(facId, key) {
+    if (!key) return false;
+    const scope = String(facId || 'default');
+    const exp = failedVaultKeysByFaction.get(`${scope}:${key}`);
+    if (!exp) return false;
+    if (Date.now() < exp) return true;
+    failedVaultKeysByFaction.delete(`${scope}:${key}`);
+    return false;
+}
+
+function markVaultKeyFailed(facId, key, errCode) {
+    if (!key || !VAULT_NEGATIVE_ERROR_CODES.has(Number(errCode))) return;
+    const scope = String(facId || 'default');
+    failedVaultKeysByFaction.set(`${scope}:${key}`, Date.now() + VAULT_NEGATIVE_TTL_MS);
+    if (facId && workingVaultKeyByFaction.get(String(facId)) === key) {
+        workingVaultKeyByFaction.delete(String(facId));
+    }
+}
+
 function getLinkedMemberVaultKeys(targetFacId = '') {
     const preferred = [];
     const others = [];
@@ -26450,27 +26477,29 @@ async function getFactionVaultAndMember(apiKey, interaction = null, targetQuery 
     const guildCfg = interaction?.guildId ? resolveGuildDiscordConfig(interaction.guildId) : discordConfig;
     let facId = guildCfg.factionId || discordConfig.factionId || dynamicFactionId || "";
 
-    // Candidate keys: prefer cached working key for this faction, then faction/pool keys, then linked member keys
-    const cachedKeyForFac = facId ? workingVaultKeyByFaction.get(String(facId)) : null;
-    const candidateKeys = [
-        cachedKeyForFac,
-        guildCfg.apiKey,
-        discordConfig.apiKey,
-        TORN_API_KEY,
-        getNextApiKey(),
-        ...(apiPoolConfig && Array.isArray(apiPoolConfig.keys) ? apiPoolConfig.keys : []),
-        apiKey,
-        ...getLinkedMemberVaultKeys(facId)
-    ].filter(k => k && typeof k === 'string' && k.trim().length >= 16);
-    const uniqueKeys = [...new Set(candidateKeys)];
-
     let data = null;
     let lastError = null;
 
     if (!forceFresh && cachedFactionVault.data && facId && String(cachedFactionVault.facId) === String(facId) && (Date.now() - cachedFactionVault.timestamp < 10000)) {
         data = cachedFactionVault.data;
     } else {
-        for (const candidateKey of uniqueKeys) {
+        // Candidate keys: prefer cached working key for this faction, then faction/pool keys, then linked member keys
+        const cachedKeyForFac = facId ? workingVaultKeyByFaction.get(String(facId)) : null;
+        const candidateKeys = [
+            cachedKeyForFac,
+            guildCfg.apiKey,
+            discordConfig.apiKey,
+            TORN_API_KEY,
+            getNextApiKey(),
+            ...(apiPoolConfig && Array.isArray(apiPoolConfig.keys) ? apiPoolConfig.keys : []),
+            apiKey,
+            ...getLinkedMemberVaultKeys(facId)
+        ].filter(k => k && typeof k === 'string' && k.trim().length >= 16);
+        const uniqueAll = [...new Set(candidateKeys)];
+        const freshCandidates = uniqueAll.filter(k => !isVaultKeyTemporarilyFailed(facId, k));
+        const orderedKeys = freshCandidates.length > 0 ? freshCandidates : uniqueAll;
+
+        for (const candidateKey of orderedKeys) {
             const url = facId
                 ? `https://api.torn.com/faction/${facId}?selections=basic,donations&key=${candidateKey}`
                 : `https://api.torn.com/faction/?selections=basic,donations&key=${candidateKey}`;
@@ -26493,6 +26522,7 @@ async function getFactionVaultAndMember(apiKey, interaction = null, targetQuery 
                     break;
                 } else if (json?.error) {
                     lastError = json.error.error || json.error;
+                    markVaultKeyFailed(facId, candidateKey, json.error.code);
                 }
             } catch(e) {
                 lastError = e.message;
@@ -28527,8 +28557,10 @@ async function buildVaultBalanceEmbed(apiKey, targetQuery = null, requestingUser
         ...getLinkedMemberVaultKeys(facIdHint)
     ].filter(k => k && typeof k === 'string' && k.trim().length >= 16);
     const uniqueKeys = [...new Set(candidateKeys)];
+    const freshVaultKeys = uniqueKeys.filter(k => !isVaultKeyTemporarilyFailed(facIdHint, k));
+    const orderedKeys = freshVaultKeys.length > 0 ? freshVaultKeys : uniqueKeys;
 
-    if (uniqueKeys.length === 0) {
+    if (orderedKeys.length === 0) {
         return { title: "🏦 Faction Vault Balance", description: "⚠️ Torn API Key is not configured.", color: UI.COLORS.ERROR, footer: UI.FOOTER, timestamp: new Date().toISOString() };
     }
     try {
@@ -28536,7 +28568,7 @@ async function buildVaultBalanceEmbed(apiKey, targetQuery = null, requestingUser
         let data = null;
         let lastError = null;
 
-        for (const candidateKey of uniqueKeys) {
+        for (const candidateKey of orderedKeys) {
             const url = facId
                 ? `https://api.torn.com/faction/${facId}?selections=basic,donations&key=${candidateKey}`
                 : `https://api.torn.com/faction/?selections=basic,donations&key=${candidateKey}`;
@@ -28545,6 +28577,8 @@ async function buildVaultBalanceEmbed(apiKey, targetQuery = null, requestingUser
                 const json = await res.json();
                 if (json && !json.error && json.donations) {
                     data = json;
+                    const resolvedFacId = String(data.ID || facId || facIdHint || '');
+                    if (resolvedFacId) workingVaultKeyByFaction.set(resolvedFacId, candidateKey);
                     if (data.ID) {
                         facId = String(data.ID);
                         if (!discordConfig.factionId) dynamicFactionId = String(data.ID);
@@ -28556,6 +28590,7 @@ async function buildVaultBalanceEmbed(apiKey, targetQuery = null, requestingUser
                     break;
                 } else if (json?.error) {
                     lastError = json.error.error || json.error;
+                    markVaultKeyFailed(facId || facIdHint, candidateKey, json.error.code);
                 }
             } catch(e) {
                 lastError = e.message;
