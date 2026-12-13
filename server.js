@@ -26424,33 +26424,43 @@ async function createAndSendWithdrawalRequest({
     return { withdrawal, chanMsg, postedChan };
 }
 
-let lastWorkingVaultKey = null;
-function getLinkedMemberVaultKeys() {
-    const out = [];
+const workingVaultKeyByFaction = new Map();
+function getLinkedMemberVaultKeys(targetFacId = '') {
+    const preferred = [];
+    const others = [];
     try {
         for (const dId of userKeys.getAllLinkedDiscordIds()) {
             const rec = userKeys.getDecryptedKey(dId);
             const k = typeof rec === 'string' ? rec : rec?.key;
-            if (k && typeof k === 'string' && k.trim().length >= 16) out.push(k.trim());
+            if (!k || typeof k !== 'string' || k.trim().length < 16) continue;
+            const acct = userKeys.getUserAccountStatus ? userKeys.getUserAccountStatus(dId) : null;
+            if (targetFacId && acct?.factionId && String(acct.factionId) === String(targetFacId)) {
+                preferred.push(k.trim());
+            } else {
+                others.push(k.trim());
+            }
         }
     } catch (_) {}
-    return out;
+    return [...preferred, ...others];
 }
 
 let cachedFactionVault = { facId: null, data: null, timestamp: 0 };
 
 async function getFactionVaultAndMember(apiKey, interaction = null, targetQuery = null, forceFresh = false) {
-    let facId = discordConfig.factionId || dynamicFactionId || "";
+    const guildCfg = interaction?.guildId ? resolveGuildDiscordConfig(interaction.guildId) : discordConfig;
+    let facId = guildCfg.factionId || discordConfig.factionId || dynamicFactionId || "";
 
-    // Candidate keys: prefer authorized faction key or pool keys (since donations requires Faction access), then fallback to caller key
+    // Candidate keys: prefer cached working key for this faction, then faction/pool keys, then linked member keys
+    const cachedKeyForFac = facId ? workingVaultKeyByFaction.get(String(facId)) : null;
     const candidateKeys = [
-        lastWorkingVaultKey,
+        cachedKeyForFac,
+        guildCfg.apiKey,
         discordConfig.apiKey,
         TORN_API_KEY,
         getNextApiKey(),
         ...(apiPoolConfig && Array.isArray(apiPoolConfig.keys) ? apiPoolConfig.keys : []),
         apiKey,
-        ...getLinkedMemberVaultKeys()
+        ...getLinkedMemberVaultKeys(facId)
     ].filter(k => k && typeof k === 'string' && k.trim().length >= 16);
     const uniqueKeys = [...new Set(candidateKeys)];
 
@@ -26465,11 +26475,12 @@ async function getFactionVaultAndMember(apiKey, interaction = null, targetQuery 
                 ? `https://api.torn.com/faction/${facId}?selections=basic,donations&key=${candidateKey}`
                 : `https://api.torn.com/faction/?selections=basic,donations&key=${candidateKey}`;
             try {
-                const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+                const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
                 const json = await res.json();
                 if (json && !json.error && json.donations) {
                     data = json;
-                    lastWorkingVaultKey = candidateKey;
+                    const resolvedFacId = String(data.ID || facId || '');
+                    if (resolvedFacId) workingVaultKeyByFaction.set(resolvedFacId, candidateKey);
                     if (data.ID) {
                         facId = String(data.ID);
                         if (!discordConfig.factionId) dynamicFactionId = String(data.ID);
@@ -28504,14 +28515,16 @@ app.get(['/fulfill/:id', '/api/bank/pay/:id'], async (req, res) => {
 });
 
 async function buildVaultBalanceEmbed(apiKey, targetQuery = null, requestingUser = null) {
+    const facIdHint = discordConfig.factionId || dynamicFactionId || "";
+    const cachedKeyForFac = facIdHint ? workingVaultKeyByFaction.get(String(facIdHint)) : null;
     const candidateKeys = [
-        lastWorkingVaultKey,
+        cachedKeyForFac,
         discordConfig.apiKey,
         TORN_API_KEY,
         getNextApiKey(),
         ...(apiPoolConfig && Array.isArray(apiPoolConfig.keys) ? apiPoolConfig.keys : []),
         apiKey,
-        ...getLinkedMemberVaultKeys()
+        ...getLinkedMemberVaultKeys(facIdHint)
     ].filter(k => k && typeof k === 'string' && k.trim().length >= 16);
     const uniqueKeys = [...new Set(candidateKeys)];
 
@@ -35539,16 +35552,28 @@ function setupSlashBotEvents(bot, token) {
             try { checkExpiredBankRequests(); } catch(e) {}
 
             let vaultInfo = null;
+            let vaultError = null;
             try {
                 const factionKey = discordConfig.apiKey || TORN_API_KEY || getNextApiKey() || apiKey;
                 vaultInfo = await getFactionVaultAndMember(factionKey, interaction, null, true);
             } catch(err) {
-                console.error("[Bank Vault Check Error]:", err.message);
+                vaultError = err.message || 'Unable to read faction vault';
+                console.error("[Bank Vault Check Error]:", vaultError);
+            }
+
+            // If vault API itself failed (e.g. no key with Faction API donations access), surface the real reason
+            if (!vaultInfo && vaultError) {
+                return safeReply({
+                    content: `⚠️ **Unable to read the faction vault right now!**\n\n` +
+                             `**Reason:** \`${vaultError}\`\n` +
+                             `A faction member with **Faction API (Donations)** access must have a valid key linked via \`/verify\` or in the FactionOS Discord settings.`,
+                    flags: MessageFlags.Ephemeral
+                });
             }
 
             // If we couldn't match the member to a Torn ID:
             if (!vaultInfo || !vaultInfo.targetId) {
-                return interaction.editReply({
+                return safeReply({
                     content: `⚠️ **Could not identify your Torn Account in the faction vault!**\n\n` +
                              `To protect faction funds, the bot must verify your vault balance before withdrawal.\n` +
                              `Please click **🛡️ Verify Me** below (or run \`/verify\`) to link your official Torn identity, or set your server nickname to include your Torn ID in brackets (e.g. \`${interaction.user.username} [123456]\`).\n\n` +
@@ -35590,7 +35615,7 @@ function setupSlashBotEvents(bot, token) {
                     subtitle: `\`❌ Request Denied\`  ·  ${vaultInfo.factionName || 'Faction'} Vault`,
                     note: 'You cannot withdraw funds without a positive vault balance in the faction treasury.'
                 });
-                return interaction.editReply({ embeds: [sanitizeEmbed(zeroEmbed)] });
+                return safeReply({ embeds: [sanitizeEmbed(zeroEmbed)], flags: MessageFlags.Ephemeral });
             }
 
             // ── OVERDRAFT PREVENTION CHECK ──
@@ -35605,7 +35630,7 @@ function setupSlashBotEvents(bot, token) {
                     subtitle: `\`❌ Exceeds Limit\`  ·  Vault Limit: $${totalBalance.toLocaleString()}`,
                     note: `Please reduce your withdrawal request to $${totalBalance.toLocaleString()} or less.`
                 });
-                return interaction.editReply({ embeds: [sanitizeEmbed(overdraftEmbed)] });
+                return safeReply({ embeds: [sanitizeEmbed(overdraftEmbed)], flags: MessageFlags.Ephemeral });
             }
 
             // Build request object
@@ -35656,16 +35681,18 @@ function setupSlashBotEvents(bot, token) {
                     ? `in <#${postedChan.id}>`
                     : `below`;
 
-                return interaction.editReply({
+                return safeReply({
                     content: `✅ Your withdrawal request **#${req.id}** for **$${amount.toLocaleString()}** has been posted ${locationNote}!${replacedNote}`,
-                    embeds: [sanitizeEmbed(buildBankRequestEmbed(req))]
+                    embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
+                    flags: MessageFlags.Ephemeral
                 });
             }
 
-            return interaction.editReply({
+            return safeReply({
                 content: buildBankRequestMessageContent(req),
                 embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                components: buildBankRequestButtons(req)
+                components: buildBankRequestButtons(req),
+                flags: MessageFlags.Ephemeral
             });
         }
 
