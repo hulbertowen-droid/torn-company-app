@@ -26424,6 +26424,19 @@ async function createAndSendWithdrawalRequest({
     return { withdrawal, chanMsg, postedChan };
 }
 
+let lastWorkingVaultKey = null;
+function getLinkedMemberVaultKeys() {
+    const out = [];
+    try {
+        for (const dId of userKeys.getAllLinkedDiscordIds()) {
+            const rec = userKeys.getDecryptedKey(dId);
+            const k = typeof rec === 'string' ? rec : rec?.key;
+            if (k && typeof k === 'string' && k.trim().length >= 16) out.push(k.trim());
+        }
+    } catch (_) {}
+    return out;
+}
+
 let cachedFactionVault = { facId: null, data: null, timestamp: 0 };
 
 async function getFactionVaultAndMember(apiKey, interaction = null, targetQuery = null, forceFresh = false) {
@@ -26431,11 +26444,13 @@ async function getFactionVaultAndMember(apiKey, interaction = null, targetQuery 
 
     // Candidate keys: prefer authorized faction key or pool keys (since donations requires Faction access), then fallback to caller key
     const candidateKeys = [
+        lastWorkingVaultKey,
         discordConfig.apiKey,
         TORN_API_KEY,
         getNextApiKey(),
         ...(apiPoolConfig && Array.isArray(apiPoolConfig.keys) ? apiPoolConfig.keys : []),
-        apiKey
+        apiKey,
+        ...getLinkedMemberVaultKeys()
     ].filter(k => k && typeof k === 'string' && k.trim().length >= 16);
     const uniqueKeys = [...new Set(candidateKeys)];
 
@@ -26454,6 +26469,7 @@ async function getFactionVaultAndMember(apiKey, interaction = null, targetQuery 
                 const json = await res.json();
                 if (json && !json.error && json.donations) {
                     data = json;
+                    lastWorkingVaultKey = candidateKey;
                     if (data.ID) {
                         facId = String(data.ID);
                         if (!discordConfig.factionId) dynamicFactionId = String(data.ID);
@@ -28489,11 +28505,13 @@ app.get(['/fulfill/:id', '/api/bank/pay/:id'], async (req, res) => {
 
 async function buildVaultBalanceEmbed(apiKey, targetQuery = null, requestingUser = null) {
     const candidateKeys = [
+        lastWorkingVaultKey,
         discordConfig.apiKey,
         TORN_API_KEY,
         getNextApiKey(),
         ...(apiPoolConfig && Array.isArray(apiPoolConfig.keys) ? apiPoolConfig.keys : []),
-        apiKey
+        apiKey,
+        ...getLinkedMemberVaultKeys()
     ].filter(k => k && typeof k === 'string' && k.trim().length >= 16);
     const uniqueKeys = [...new Set(candidateKeys)];
 
