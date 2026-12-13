@@ -26500,9 +26500,10 @@ async function getFactionVaultAndMember(apiKey, interaction = null, targetQuery 
         const orderedKeys = freshCandidates.length > 0 ? freshCandidates : uniqueAll;
 
         for (const candidateKey of orderedKeys) {
+            const cacheBuster = forceFresh ? `&timestamp=${Date.now()}` : '';
             const url = facId
-                ? `https://api.torn.com/faction/${facId}?selections=basic,donations&key=${candidateKey}`
-                : `https://api.torn.com/faction/?selections=basic,donations&key=${candidateKey}`;
+                ? `https://api.torn.com/faction/${facId}?selections=basic,donations${cacheBuster}&key=${candidateKey}`
+                : `https://api.torn.com/faction/?selections=basic,donations${cacheBuster}&key=${candidateKey}`;
             try {
                 const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
                 const json = await res.json();
@@ -26796,260 +26797,340 @@ function buildBankHistoryEmbed(targetMember = null) {
 }
 
 // ── Faction Log & Balance Verification for Vault Payments ───────────────────
-async function checkFactionLogForPayment(req, apiKey) {
-    if (!apiKey) return { verified: false, reason: "no_api_key" };
-    const facId = discordConfig.factionId || dynamicFactionId || "";
-    const requiredAmount = Number(req.amount);
-    const targetId = String(req.tornId || "").trim();
-    const targetName = (req.tornName || "").trim().toLowerCase();
+const workingFundsNewsKeyByFaction = new Map();
+const failedFundsNewsKeysByFaction = new Map();
+const activeVerifyBankPollers = new Set();
+const activeClaimEphemeralUpdaters = new Map();
 
-    // Cache-busting parameter forces Torn's CDN to bypass its 30-second cache
-    // and query live fresh database balances immediately!
-    const cacheBuster = Date.now();
-    const donUrl = facId
-        ? `https://api.torn.com/faction/${facId}?selections=donations&timestamp=${cacheBuster}&key=${apiKey}`
-        : `https://api.torn.com/faction/?selections=donations&timestamp=${cacheBuster}&key=${apiKey}`;
-    const newsUrl = facId
-        ? `https://api.torn.com/faction/${facId}?selections=fundsnews,mainnews&timestamp=${cacheBuster}&key=${apiKey}`
-        : `https://api.torn.com/faction/?selections=fundsnews,mainnews&timestamp=${cacheBuster}&key=${apiKey}`;
+const TORN_GIVE_MONEY_RE = /^\s*<a\s+[^>]*XID\s*=\s*(\d+)[^>]*>([^<]+)<\/a>\s+was\s+given\s+\$([0-9,]+)\s+by\s+(?:<a\s+[^>]*XID\s*=\s*(\d+)[^>]*>([^<]+)<\/a>|([A-Za-z0-9_\-. ]+?))\.?\s*$/i;
 
-    try {
-        // Fetch both donations & news simultaneously in parallel for maximum speed
-        const [donResult, newsResult] = await Promise.allSettled([
-            fetch(donUrl, { signal: AbortSignal.timeout(6000) }).then(r => r.json()),
-            fetch(newsUrl, { signal: AbortSignal.timeout(6000) }).then(r => r.json())
-        ]);
-
-        // ── Strategy 1: Verify via Faction Donations (Vault Balance Drop) ──
-        if (donResult.status === 'fulfilled') {
-            const donData = donResult.value;
-            if (donData && !donData.error && donData.donations && targetId && donData.donations[targetId]) {
-                const donor = donData.donations[targetId];
-                const currentBal = Number(donor.money_balance ?? donor.money ?? 0);
-
-                if (req.balanceBefore !== undefined && req.balanceBefore > 0) {
-                    const expectedMax = req.balanceBefore - requiredAmount;
-                    if (currentBal <= expectedMax) {
-                        let bankerFromNews = null;
-                        let bankerIdFromNews = null;
-                        if (newsResult.status === 'fulfilled' && newsResult.value && !newsResult.value.error) {
-                            const allItems = [
-                                ...Object.values(newsResult.value.fundsnews || {}),
-                                ...Object.values(newsResult.value.mainnews || {})
-                            ];
-                            for (const entry of allItems) {
-                                if (!entry || !entry.news) continue;
-                                const raw = String(entry.news);
-                                if (raw.toLowerCase().includes(targetId) || (targetName && raw.toLowerCase().includes(targetName))) {
-                                    const pLinks = [];
-                                    const re = /<a[^>]*XID\s*=\s*(\d+)[^>]*>([^<]+)<\/a>/gi;
-                                    let m;
-                                    while ((m = re.exec(raw)) !== null) {
-                                        pLinks.push({ id: m[1], name: m[2].trim() });
-                                    }
-                                    if (pLinks.length > 0) {
-                                        const other = pLinks.find(p => p.id !== targetId);
-                                        if (other) {
-                                            bankerFromNews = other.name;
-                                            bankerIdFromNews = other.id;
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        return {
-                            verified: true,
-                            source: "donations_drop",
-                            currentBal,
-                            balanceBefore: req.balanceBefore,
-                            detail: `Vault balance dropped from $${req.balanceBefore.toLocaleString()} to $${currentBal.toLocaleString()}`,
-                            bankerName: bankerFromNews,
-                            bankerId: bankerIdFromNews
-                        };
-                    }
-                }
-            }
-        }
-
-        // ── Strategy 2: Check Faction News Logs (fundsnews & mainnews) ──
-        if (newsResult.status === 'fulfilled') {
-            const newsData = newsResult.value;
-            if (newsData && !newsData.error) {
-                // STRICT CUTOFF: Log must have occurred AFTER the request was made!
-                // Allow only up to 5 seconds before request timestamp for clock skew
-                const cutoff = Math.floor((req.timestamp - 5000) / 1000);
-
-                const newsItems = [
-                    ...Object.values(newsData.fundsnews || {}),
-                    ...Object.values(newsData.mainnews || {})
-                ];
-
-                for (const entry of newsItems) {
-                    if (!entry || !entry.timestamp) continue;
-                    if (entry.timestamp < cutoff) continue;
-
-                    const newsRaw = String(entry.news || "");
-                    const newsLower = newsRaw.toLowerCase();
-
-                    // Must mention target by ID or name
-                    const idMatched = targetId && (
-                        newsLower.includes(targetId) ||
-                        newsLower.includes(`xid=${targetId}`) ||
-                        newsLower.includes(`[${targetId}]`) ||
-                        (entry.id && String(entry.id) === targetId)
-                    );
-                    const nameMatched = targetName && targetName.length > 2 && newsLower.includes(targetName);
-
-                    if (!idMatched && !nameMatched) continue;
-
-                    // Must mention the amount
-                    const amtFormatted = requiredAmount.toLocaleString();
-                    const amtRaw = String(requiredAmount);
-                    const amountMatched =
-                        newsLower.includes(amtFormatted.toLowerCase()) ||
-                        newsLower.includes(`$${amtFormatted.toLowerCase()}`) ||
-                        newsLower.includes(amtRaw) ||
-                        newsLower.includes(`$${amtRaw}`);
-
-                    if (!amountMatched) continue;
-
-                    // Action keywords
-                    const isGiveAction =
-                        newsLower.includes("gave") ||
-                        newsLower.includes("give") ||
-                        newsLower.includes("transfer") ||
-                        newsLower.includes("sent") ||
-                        newsLower.includes("withdr") ||
-                        newsLower.includes("paid");
-
-                    if (isGiveAction) {
-                        let bankerFromLog = null;
-                        let bankerIdFromLog = null;
-                        const playerLinks = [];
-                        const linkRegex = /<a[^>]*XID\s*=\s*(\d+)[^>]*>([^<]+)<\/a>/gi;
-                        let m;
-                        while ((m = linkRegex.exec(newsRaw)) !== null) {
-                            playerLinks.push({ id: m[1], name: m[2].trim() });
-                        }
-                        if (playerLinks.length > 0) {
-                            const other = playerLinks.find(p => p.id !== targetId);
-                            if (other) {
-                                bankerFromLog = other.name;
-                                bankerIdFromLog = other.id;
-                            } else {
-                                bankerFromLog = playerLinks[0].name;
-                                bankerIdFromLog = playerLinks[0].id;
-                            }
-                        } else {
-                            const giverMatch = newsRaw.match(/([A-Za-z0-9_\-]+)\s*(?:gave|transferred|sent|paid)/i);
-                            if (giverMatch) bankerFromLog = giverMatch[1];
-                        }
-
-                        return {
-                            verified: true,
-                            source: "news",
-                            entry: newsRaw,
-                            bankerName: bankerFromLog,
-                            bankerId: bankerIdFromLog
-                        };
-                    }
-                }
-            }
-        }
-
-        return { verified: false, reason: "not_found" };
-    } catch(err) {
-        return { verified: false, reason: err.message };
+function resolveDiscordIdByTornId(tornId) {
+    const cleanTorn = String(tornId || '').trim();
+    if (!cleanTorn) return null;
+    for (const [dId, v] of Object.entries(verifiedDiscordToTorn || {})) {
+        const tid = (typeof v === 'object' && v) ? String(v.tornId || '') : String(v || '');
+        if (tid === cleanTorn) return dId;
     }
+    try {
+        const directRec = userKeys?.userKeysStore?.get?.(`torn:${cleanTorn}`);
+        if (directRec?.discordUserId) return String(directRec.discordUserId);
+        if (userKeys?.userKeysStore) {
+            for (const [k, rec] of userKeys.userKeysStore.entries()) {
+                if (rec && String(rec.tornId || '') === cleanTorn && !String(k).startsWith('torn:')) {
+                    return String(k);
+                }
+            }
+        }
+    } catch (_) {}
+    return null;
+}
+
+function parseTornFundsNewsGiveEntry(newsId, entry) {
+    if (!entry || !entry.timestamp || !entry.news) return null;
+    const raw = String(entry.news);
+    const match = TORN_GIVE_MONEY_RE.exec(raw);
+    if (!match) return null;
+    const amount = Number(String(match[3]).replace(/,/g, ''));
+    const timestamp = Number(entry.timestamp);
+    if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(timestamp) || timestamp <= 0) {
+        return null;
+    }
+    return {
+        newsId: String(newsId),
+        timestamp,
+        recipientId: String(match[1]),
+        recipientName: match[2].trim(),
+        amount,
+        bankerId: match[4] ? String(match[4]) : null,
+        bankerName: (match[5] || match[6] || '').trim() || null,
+        raw
+    };
+}
+
+function getConsumedFundsNewsIds(parsedEntries, excludeReqId = null) {
+    const consumed = new Set();
+    const excludeStr = excludeReqId !== null && excludeReqId !== undefined ? String(excludeReqId) : null;
+    const sorted = [...parsedEntries].sort((a, b) => a.timestamp - b.timestamp);
+
+    for (const r of Object.values(bankRequests || {})) {
+        if (!r || (excludeStr && String(r.id) === excludeStr)) continue;
+        const st = String(r.status || '').toLowerCase();
+        if (st !== 'fulfilled' && st !== 'completed') continue;
+
+        if (r.matchedFundsNewsId) {
+            consumed.add(String(r.matchedFundsNewsId));
+            continue;
+        }
+
+        // Legacy completed records prior to matchedFundsNewsId tracking
+        const rTornId = String(r.tornId || r.tornUserId || '').trim();
+        const rAmt = Number(r.amount || 0);
+        if (!rTornId || rAmt <= 0) continue;
+        const minTs = Math.floor((Number(r.timestamp) || 0) / 1000) - 2;
+        const maxTs = Math.ceil((Number(r.fulfilledAt || r.verifiedAt || r.timestamp) || 0) / 1000) + 60;
+        const legacyMatch = sorted.find(p =>
+            !consumed.has(p.newsId) &&
+            p.recipientId === rTornId &&
+            p.amount === rAmt &&
+            p.timestamp >= minTs &&
+            p.timestamp <= maxTs
+        );
+        if (legacyMatch) {
+            consumed.add(legacyMatch.newsId);
+        }
+    }
+    return consumed;
+}
+
+function isFundsNewsKeyTemporarilyFailed(facId, key) {
+    if (!key) return false;
+    const scope = String(facId || 'default');
+    const exp = failedFundsNewsKeysByFaction.get(`${scope}:${key}`);
+    if (!exp) return false;
+    if (Date.now() < exp) return true;
+    failedFundsNewsKeysByFaction.delete(`${scope}:${key}`);
+    return false;
+}
+
+function markFundsNewsKeyFailed(facId, key, errCode) {
+    if (!key || !VAULT_NEGATIVE_ERROR_CODES.has(Number(errCode))) return;
+    const scope = String(facId || 'default');
+    failedFundsNewsKeysByFaction.set(`${scope}:${key}`, Date.now() + VAULT_NEGATIVE_TTL_MS);
+    if (facId && workingFundsNewsKeyByFaction.get(String(facId)) === key) {
+        workingFundsNewsKeyByFaction.delete(String(facId));
+    }
+}
+
+async function fetchFactionFundsNewsForBank(facId = '', fallbackKey = null) {
+    const facStr = String(facId || discordConfig.factionId || dynamicFactionId || '').trim();
+    const candidateKeys = [
+        facStr ? workingFundsNewsKeyByFaction.get(facStr) : null,
+        facStr ? workingVaultKeyByFaction.get(facStr) : null,
+        discordConfig.apiKey,
+        TORN_API_KEY,
+        getNextApiKey(),
+        ...(apiPoolConfig && Array.isArray(apiPoolConfig.keys) ? apiPoolConfig.keys : []),
+        fallbackKey,
+        ...getLinkedMemberVaultKeys(facStr)
+    ].filter(k => k && typeof k === 'string' && k.trim().length >= 16);
+
+    const uniqueKeys = [...new Set(candidateKeys)];
+    if (uniqueKeys.length === 0) return { error: 'no_api_key', fundsnews: null };
+
+    const freshKeys = uniqueKeys.filter(k => !isFundsNewsKeyTemporarilyFailed(facStr, k));
+    const orderedKeys = freshKeys.length > 0 ? freshKeys : uniqueKeys;
+
+    let lastError = null;
+    for (const candidateKey of orderedKeys) {
+        const cacheBuster = Date.now();
+        const url = facStr
+            ? `https://api.torn.com/faction/${facStr}?selections=fundsnews&timestamp=${cacheBuster}&key=${candidateKey}`
+            : `https://api.torn.com/faction/?selections=fundsnews&timestamp=${cacheBuster}&key=${candidateKey}`;
+        try {
+            const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+            const json = await res.json();
+            if (json && !json.error && json.fundsnews && typeof json.fundsnews === 'object') {
+                const resolvedFac = String(json.ID || facStr || '');
+                if (resolvedFac) {
+                    workingFundsNewsKeyByFaction.set(resolvedFac, candidateKey);
+                }
+                return { facId: resolvedFac, fundsnews: json.fundsnews };
+            }
+            if (json?.error) {
+                lastError = json.error.error || String(json.error.code || 'torn_error');
+                markFundsNewsKeyFailed(facStr, candidateKey, json.error.code);
+            }
+        } catch (err) {
+            lastError = err.message;
+        }
+    }
+    return { error: lastError || 'fundsnews_unavailable', fundsnews: null };
+}
+
+function applyMatchedBankFulfillment(req, matchInfo) {
+    if (!req || !matchInfo) return;
+    req.status = 'COMPLETED';
+    req.verifiedAt = Date.now();
+    if (!req.fulfilledAt) req.fulfilledAt = Date.now();
+    req.matchedFundsNewsId = matchInfo.newsId;
+    if (matchInfo.bankerName && !req.fulfillerName) {
+        req.fulfillerName = matchInfo.bankerName;
+    }
+    if (matchInfo.bankerId) {
+        req.fulfillerTornId = matchInfo.bankerId;
+        if (!req.fulfilledBy) {
+            const dId = resolveDiscordIdByTornId(matchInfo.bankerId);
+            if (dId) req.fulfilledBy = dId;
+        }
+    }
+}
+
+async function notifyBankRequestFulfilled(req, botClient) {
+    if (!req) return;
+    const updater = activeClaimEphemeralUpdaters.get(String(req.id));
+    if (updater) {
+        activeClaimEphemeralUpdaters.delete(String(req.id));
+        try { await updater(req); } catch (_) {}
+    }
+
+    if (req.channelId && req.messageId && botClient?.isReady?.()) {
+        try {
+            const chan = botClient.channels.cache.get(req.channelId)
+                || await botClient.channels.fetch(req.channelId).catch(() => null);
+            if (chan) {
+                const msg = await chan.messages.fetch(req.messageId).catch(() => null);
+                if (msg) {
+                    await msg.edit({
+                        content: buildBankRequestMessageContent(req),
+                        embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
+                        components: buildBankRequestButtons(req)
+                    }).catch(() => {});
+                }
+            }
+        } catch (_) {}
+    }
+
+    const requesterDiscordId = req.userId || req.requesterId;
+    if (requesterDiscordId && botClient?.users?.fetch) {
+        try {
+            const user = await botClient.users.fetch(requesterDiscordId).catch(() => null);
+            if (user) {
+                const bankerLabel = req.fulfillerName ? `@${req.fulfillerName}` : 'a Banker';
+                await user.send(`✅ Your vault withdrawal of **$${Number(req.amount).toLocaleString()}** has been automatically confirmed via Torn faction logs (${bankerLabel})! Spend or deposit quickly to stay safe!`).catch(() => {});
+            }
+        } catch (_) {}
+    }
+}
+
+async function checkFactionLogForPayment(req, apiKey) {
+    const facId = discordConfig.factionId || dynamicFactionId || "";
+    const requiredAmount = Number(req.amount || 0);
+    const targetId = String(req.tornId || req.tornUserId || "").trim();
+    if (!targetId || requiredAmount <= 0) return { verified: false, reason: "invalid_request" };
+
+    const { error, fundsnews } = await fetchFactionFundsNewsForBank(facId, apiKey);
+    if (!fundsnews) {
+        return { verified: false, reason: error || "fundsnews_unavailable" };
+    }
+
+    const parsed = [];
+    for (const [newsId, entry] of Object.entries(fundsnews)) {
+        const p = parseTornFundsNewsGiveEntry(newsId, entry);
+        if (p) parsed.push(p);
+    }
+    parsed.sort((a, b) => a.timestamp - b.timestamp);
+
+    const consumedIds = getConsumedFundsNewsIds(parsed, req.id);
+    const cutoffSec = Math.floor((Number(req.timestamp) || Date.now()) / 1000) - 1;
+
+    const match = parsed.find(p =>
+        !consumedIds.has(p.newsId) &&
+        p.recipientId === targetId &&
+        p.amount === requiredAmount &&
+        p.timestamp >= cutoffSec
+    );
+
+    if (match) {
+        return {
+            verified: true,
+            source: "fundsnews",
+            matchedFundsNewsId: match.newsId,
+            entry: match.raw,
+            bankerName: match.bankerName,
+            bankerId: match.bankerId
+        };
+    }
+    return { verified: false, reason: "not_found" };
 }
 
 // ── Background Polling for Log Verification ────────────────────────────────
 async function verifyBankPayment(req, apiKey, botClient) {
+    if (!req || !req.id) return;
+    const reqKey = String(req.id);
+    if (activeVerifyBankPollers.has(reqKey)) return;
+    activeVerifyBankPollers.add(reqKey);
+
     const maxWait = 5 * 60 * 1000;    // 5-minute window to find the payment in logs
     const pollInterval = 2500;      // high-speed 2.5s poller
     const startedAt = Date.now();
 
-    const updateMsg = async () => {
-        if (!req.channelId || !req.messageId) return;
-        try {
-            const chan = botClient.channels.cache.get(req.channelId)
-                || await botClient.channels.fetch(req.channelId).catch(() => null);
-            if (!chan) return;
-            const msg = await chan.messages.fetch(req.messageId).catch(() => null);
-            if (msg) await msg.edit({
-                content: buildBankRequestMessageContent(req),
-                embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                components: buildBankRequestButtons(req)
-            }).catch(() => {});
-        } catch(e) {}
-    };
+    try {
+        while (Date.now() - startedAt < maxWait) {
+            await new Promise(r => setTimeout(r, pollInterval));
+            const currentSt = String(req.status || '').toLowerCase();
+            if (currentSt !== 'verifying' && currentSt !== 'claimed') return; // Cancelled, fulfilled, or reverted manually
 
-    while (Date.now() - startedAt < maxWait) {
-        await new Promise(r => setTimeout(r, pollInterval));
-        const currentSt = String(req.status || '').toLowerCase();
-        if (currentSt !== 'verifying' && currentSt !== 'claimed') return; // Cancelled, fulfilled, or reverted manually
-
-        try {
-            const check = await checkFactionLogForPayment(req, apiKey);
-            if (check.verified) {
-                req.status = 'COMPLETED';
-                req.verifiedAt = Date.now();
-                if (!req.fulfilledAt) req.fulfilledAt = Date.now();
-                if (!req.fulfillerName && check.bankerName) {
-                    req.fulfillerName = check.bankerName;
-                }
-                saveBankRequests();
-                await updateMsg();
-
-                // DM requester
-                try {
-                    const user = await botClient.users.fetch(req.userId || req.requesterId).catch(() => null);
-                    if (user) await user.send(`✅ Your vault withdrawal of **$${Number(req.amount).toLocaleString()}** has been confirmed by @${req.fulfillerName || 'a Banker'}! Spend or deposit quickly to stay safe!`).catch(() => {});
-                } catch(e) {}
-                return;
-            }
-        } catch(e) {}
-    }
-
-    // 5 minutes elapsed and still not verified — revert to unclaimed (pending)
-    const timeoutSt = String(req.status || '').toLowerCase();
-    if (timeoutSt === 'verifying' || timeoutSt === 'claimed') {
-        const bankerId = req.claimedBy || req.fulfilledBy;
-        req.status = 'PENDING';
-        req.claimedBy = null;
-        req.fulfilledBy = null;
-        req.fulfillerName = null;
-        req.claimedAt = null;
-        req.fulfilledAt = null;
-        saveBankRequests();
-        await updateMsg();
-
-        if (bankerId) {
             try {
-                const bankerUser = await botClient.users.fetch(bankerId).catch(() => null);
-                if (bankerUser) {
-                    await bankerUser.send(
-                        `⚠️ **Faction Vault Alert:** Request **#${req.id}** ($${Number(req.amount).toLocaleString()} for **${req.tornName || 'member'}**) was **not found in Torn faction logs within 5 minutes** and has returned to unclaimed for any banker to take.\n\nIf you still wish to fulfill it, click **💸 Fulfill** on the Discord request card.`
-                    ).catch(() => {});
+                const check = await checkFactionLogForPayment(req, apiKey);
+                if (check.verified) {
+                    applyMatchedBankFulfillment(req, {
+                        newsId: check.matchedFundsNewsId,
+                        bankerName: check.bankerName,
+                        bankerId: check.bankerId
+                    });
+                    saveBankRequests();
+                    await notifyBankRequestFulfilled(req, botClient || slashCommandBot);
+                    return;
                 }
-            } catch(e) {}
+            } catch (_) {}
         }
+
+        // 5 minutes elapsed and still not verified — revert to unclaimed (pending)
+        const timeoutSt = String(req.status || '').toLowerCase();
+        if (timeoutSt === 'verifying' || timeoutSt === 'claimed') {
+            const bankerId = req.claimedBy || req.fulfilledBy;
+            activeClaimEphemeralUpdaters.delete(reqKey);
+            req.status = 'PENDING';
+            req.claimedBy = null;
+            req.fulfilledBy = null;
+            req.fulfillerName = null;
+            req.claimedAt = null;
+            req.fulfilledAt = null;
+            saveBankRequests();
+
+            const clientRef = botClient || slashCommandBot;
+            if (req.channelId && req.messageId && clientRef?.isReady?.()) {
+                try {
+                    const chan = clientRef.channels.cache.get(req.channelId)
+                        || await clientRef.channels.fetch(req.channelId).catch(() => null);
+                    if (chan) {
+                        const msg = await chan.messages.fetch(req.messageId).catch(() => null);
+                        if (msg) {
+                            await msg.edit({
+                                content: buildBankRequestMessageContent(req),
+                                embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
+                                components: buildBankRequestButtons(req)
+                            }).catch(() => {});
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            if (bankerId && clientRef?.users?.fetch) {
+                try {
+                    const bankerUser = await clientRef.users.fetch(bankerId).catch(() => null);
+                    if (bankerUser) {
+                        await bankerUser.send(
+                            `⚠️ **Faction Vault Alert:** Request **#${req.id}** ($${Number(req.amount).toLocaleString()} for **${req.tornName || 'member'}**) was **not found in Torn faction logs within 5 minutes** and has returned to unclaimed for any banker to take.\n\nIf you still wish to fulfill it, click **💸 Claim & Fulfill** on the Discord request card.`
+                        ).catch(() => {});
+                    }
+                } catch (_) {}
+            }
+        }
+    } finally {
+        activeVerifyBankPollers.delete(reqKey);
     }
 }
 
 // ── Continuous High-Speed Background Watcher for ALL Bank Requests ─────────
-// Automatically monitors Torn logs & vault balances for ANY active request (pending or verifying).
-// Accurately handles MULTIPLE withdrawals per user:
-// - If user has $10k and $5k requests, and banker sends $10k: only the $10k request is fulfilled, $5k stays pending.
-// - If banker sends $15k in one transfer: both $10k and $5k get fulfilled!
-// - If banker sends $5k: only the $5k request is fulfilled!
+// Strictly verifies payouts via Torn `fundsnews` logs using all available faction keys.
 let isAutoCheckingBank = false;
 async function autoCheckActiveBankRequests() {
     if (isAutoCheckingBank) return;
     if (!slashCommandBot?.isReady?.()) return;
 
     const activeReqs = Object.values(bankRequests).filter(r => {
+        if (!r) return false;
         const st = String(r.status || '').toLowerCase();
         return st === 'pending' || st === 'verifying' || st === 'claimed';
     });
@@ -27057,256 +27138,83 @@ async function autoCheckActiveBankRequests() {
 
     isAutoCheckingBank = true;
     try {
-        const apiKey = discordConfig.apiKey || TORN_API_KEY || getNextApiKey();
-        if (!apiKey) return;
-
         const facId = discordConfig.factionId || dynamicFactionId || "";
-        const cacheBuster = Date.now();
-        const donUrl = facId
-            ? `https://api.torn.com/faction/${facId}?selections=donations&timestamp=${cacheBuster}&key=${apiKey}`
-            : `https://api.torn.com/faction/?selections=donations&timestamp=${cacheBuster}&key=${apiKey}`;
-        const newsUrl = facId
-            ? `https://api.torn.com/faction/${facId}?selections=fundsnews,mainnews&timestamp=${cacheBuster}&key=${apiKey}`
-            : `https://api.torn.com/faction/?selections=fundsnews,mainnews&timestamp=${cacheBuster}&key=${apiKey}`;
+        const { fundsnews } = await fetchFactionFundsNewsForBank(facId, discordConfig.apiKey || TORN_API_KEY || getNextApiKey());
+        if (!fundsnews) return;
 
-        // Single parallel fetch for the entire faction per cycle (saves API calls & runs in 200ms)
-        const [donResult, newsResult] = await Promise.allSettled([
-            fetch(donUrl, { signal: AbortSignal.timeout(6000) }).then(r => r.json()),
-            fetch(newsUrl, { signal: AbortSignal.timeout(6000) }).then(r => r.json())
-        ]);
+        const parsedLogs = [];
+        for (const [newsId, entry] of Object.entries(fundsnews)) {
+            const p = parseTornFundsNewsGiveEntry(newsId, entry);
+            if (p) parsedLogs.push(p);
+        }
+        if (parsedLogs.length === 0) return;
+        parsedLogs.sort((a, b) => a.timestamp - b.timestamp);
 
-        const donData = (donResult.status === 'fulfilled' && !donResult.value?.error) ? donResult.value : null;
-        const newsData = (newsResult.status === 'fulfilled' && !newsResult.value?.error) ? newsResult.value : null;
+        const consumedIds = getConsumedFundsNewsIds(parsedLogs, null);
 
-        // Group active requests by target Torn ID
+        // Group active requests by target Torn ID (oldest first)
         const reqsByTornId = {};
         for (const req of activeReqs) {
-            const tId = String(req.tornId || 'unknown');
+            const tId = String(req.tornId || req.tornUserId || '').trim();
+            if (!tId) continue;
             if (!reqsByTornId[tId]) reqsByTornId[tId] = [];
             reqsByTornId[tId].push(req);
         }
 
         const fulfilledToNotify = [];
-        const usedNewsEntries = new Set();
 
         for (const [tId, userReqs] of Object.entries(reqsByTornId)) {
-            // Sort oldest request first
             userReqs.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
 
-            const donor = donData?.donations?.[tId];
-            const currentBal = (donor && donor.money_balance !== undefined) ? Number(donor.money_balance) : null;
-            const targetName = (userReqs[0].tornName || '').trim().toLowerCase();
-
-            // Extract relevant news entries for this player
-            // STRICT: Must have occurred at or after the request was created!
-            const minReqTsSec = Math.floor((Math.min(...userReqs.map(r => r.timestamp || Date.now())) - 5000) / 1000);
-            const relevantNews = [];
-            if (newsData) {
-                const allNews = [
-                    ...Object.values(newsData.fundsnews || {}),
-                    ...Object.values(newsData.mainnews || {})
-                ];
-                for (const entry of allNews) {
-                    if (!entry || !entry.timestamp || !entry.news) continue;
-
-                    // STRICT: Discard any news entries that happened before the request was created!
-                    if (entry.timestamp < minReqTsSec) continue;
-
-                    const newsRaw = String(entry.news);
-                    const newsLower = newsRaw.toLowerCase();
-
-                    const idMatched = tId && tId !== 'unknown' && (
-                        newsLower.includes(tId) ||
-                        newsLower.includes(`xid=${tId}`) ||
-                        newsLower.includes(`[${tId}]`) ||
-                        (entry.id && String(entry.id) === tId)
-                    );
-                    const nameMatched = targetName && targetName.length > 2 && newsLower.includes(targetName);
-                    if (!idMatched && !nameMatched) continue;
-
-                    const isGiveAction =
-                        newsLower.includes("gave") ||
-                        newsLower.includes("give") ||
-                        newsLower.includes("transfer") ||
-                        newsLower.includes("sent") ||
-                        newsLower.includes("withdr") ||
-                        newsLower.includes("paid");
-                    if (!isGiveAction) continue;
-
-                    let bankerName = null;
-                    let bankerId = null;
-                    const playerLinks = [];
-                    const linkRegex = /<a[^>]*XID\s*=\s*(\d+)[^>]*>([^<]+)<\/a>/gi;
-                    let m;
-                    while ((m = linkRegex.exec(newsRaw)) !== null) {
-                        playerLinks.push({ id: m[1], name: m[2].trim() });
-                    }
-                    if (playerLinks.length > 0) {
-                        const other = playerLinks.find(p => p.id !== tId);
-                        if (other) {
-                            bankerName = other.name;
-                            bankerId = other.id;
-                        } else {
-                            bankerName = playerLinks[0].name;
-                            bankerId = playerLinks[0].id;
-                        }
-                    } else {
-                        const giverMatch = newsRaw.match(/([A-Za-z0-9_\-]+)\s*(?:gave|transferred|sent|paid)/i);
-                        if (giverMatch) bankerName = giverMatch[1];
-                    }
-
-                    relevantNews.push({ entry, newsLower, newsRaw, bankerName, bankerId, ts: entry.timestamp });
+            // 1. Exact single-request 1-to-1 matching
+            for (const r of userReqs) {
+                const reqAmt = Number(r.amount || 0);
+                if (reqAmt <= 0) continue;
+                const cutoffSec = Math.floor((Number(r.timestamp) || Date.now()) / 1000) - 1;
+                const match = parsedLogs.find(p =>
+                    !consumedIds.has(p.newsId) &&
+                    p.recipientId === tId &&
+                    p.amount === reqAmt &&
+                    p.timestamp >= cutoffSec
+                );
+                if (match) {
+                    consumedIds.add(match.newsId);
+                    applyMatchedBankFulfillment(r, match);
+                    fulfilledToNotify.push(r);
                 }
             }
 
-            // ── Multi-request balance drop logic ──
-            if (currentBal !== null) {
-                const totalRequested = userReqs.reduce((sum, r) => sum + Number(r.amount || 0), 0);
-                const baseline = Math.max(...userReqs.map(r => Number(r.balanceBefore || 0)));
-                const totalPaidOut = (baseline > 0 && currentBal < baseline) ? (baseline - currentBal) : 0;
-
-                if (totalPaidOut >= totalRequested && totalRequested > 0) {
-                    // Banker paid enough to satisfy ALL pending requests! (e.g. sent 15k for 10k + 5k requests)
-                    for (const r of userReqs) {
-                        r.status = 'fulfilled';
-                        r.verifiedAt = Date.now();
-                        if (!r.fulfilledAt) r.fulfilledAt = Date.now();
-                        const logMatch = relevantNews.find(n => !usedNewsEntries.has(n.entry));
-                        if (logMatch) {
-                            usedNewsEntries.add(logMatch.entry);
-                            if (!r.fulfillerName && logMatch.bankerName) {
-                                r.fulfillerName = logMatch.bankerName;
-                                r.fulfillerId = logMatch.bankerId;
-                            }
-                        }
+            // 2. Exact combined payout (if a banker paid the exact sum of 2+ active requests in one transfer)
+            const remainingReqs = userReqs.filter(r => {
+                const st = String(r.status || '').toLowerCase();
+                return st !== 'fulfilled' && st !== 'completed';
+            });
+            if (remainingReqs.length >= 2) {
+                const totalRemaining = remainingReqs.reduce((s, r) => s + Number(r.amount || 0), 0);
+                const maxReqCutoff = Math.floor((Math.max(...remainingReqs.map(r => Number(r.timestamp) || 0))) / 1000) - 1;
+                const combinedMatch = parsedLogs.find(p =>
+                    !consumedIds.has(p.newsId) &&
+                    p.recipientId === tId &&
+                    p.amount === totalRemaining &&
+                    p.timestamp >= maxReqCutoff
+                );
+                if (combinedMatch) {
+                    consumedIds.add(combinedMatch.newsId);
+                    for (const r of remainingReqs) {
+                        applyMatchedBankFulfillment(r, combinedMatch);
                         fulfilledToNotify.push(r);
                     }
-                } else if (totalPaidOut > 0) {
-                    // Banker paid a partial amount.
-                    // Case 1: Does totalPaidOut match ANY single request's exact amount?
-                    const exactReq = userReqs.find(r => Number(r.amount) === totalPaidOut);
-                    if (exactReq) {
-                        exactReq.status = 'fulfilled';
-                        exactReq.verifiedAt = Date.now();
-                        if (!exactReq.fulfilledAt) exactReq.fulfilledAt = Date.now();
-                        const logMatch = relevantNews.find(n => !usedNewsEntries.has(n.entry));
-                        if (logMatch) {
-                            usedNewsEntries.add(logMatch.entry);
-                            if (!exactReq.fulfillerName && logMatch.bankerName) {
-                                exactReq.fulfillerName = logMatch.bankerName;
-                                exactReq.fulfillerId = logMatch.bankerId;
-                            }
-                        }
-                        fulfilledToNotify.push(exactReq);
-
-                        // For all remaining unfulfilled requests of this user, update balanceBefore to currentBal
-                        for (const r of userReqs) {
-                            if (r.status !== 'fulfilled') {
-                                r.balanceBefore = currentBal;
-                            }
-                        }
-                    } else {
-                        // Case 2: Greedily satisfy from oldest to newest with remaining paid-out
-                        let remainingPaid = totalPaidOut;
-                        for (const r of userReqs) {
-                            const amt = Number(r.amount || 0);
-                            if (remainingPaid >= amt && amt > 0) {
-                                r.status = 'fulfilled';
-                                r.verifiedAt = Date.now();
-                                if (!r.fulfilledAt) r.fulfilledAt = Date.now();
-                                const logMatch = relevantNews.find(n => !usedNewsEntries.has(n.entry));
-                                if (logMatch) {
-                                    usedNewsEntries.add(logMatch.entry);
-                                    if (!r.fulfillerName && logMatch.bankerName) {
-                                        r.fulfillerName = logMatch.bankerName;
-                                        r.fulfillerId = logMatch.bankerId;
-                                    }
-                                }
-                                remainingPaid -= amt;
-                                fulfilledToNotify.push(r);
-                            } else {
-                                r.balanceBefore = currentBal;
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── Cross-check News Logs for any remaining pending requests ──
-            for (const r of userReqs) {
-                if (r.status === 'fulfilled') continue; // already fulfilled above
-
-                const reqAmt = Number(r.amount || 0);
-                const amtFormatted = reqAmt.toLocaleString();
-                const amtRaw = String(reqAmt);
-                const reqTsSec = Math.floor(((r.timestamp || Date.now()) - 5000) / 1000);
-
-                // Find a matching news log that hasn't been used AND occurred after request creation
-                const matchingLog = relevantNews.find(n => {
-                    if (usedNewsEntries.has(n.entry)) return false;
-                    if (n.ts < reqTsSec) return false; // STRICT: log timestamp must be >= request creation timestamp
-                    const amtMatched =
-                        n.newsLower.includes(amtFormatted.toLowerCase()) ||
-                        n.newsLower.includes(`$${amtFormatted.toLowerCase()}`) ||
-                        n.newsLower.includes(amtRaw) ||
-                        n.newsLower.includes(`$${amtRaw}`);
-                    return amtMatched;
-                });
-
-                if (matchingLog) {
-                    usedNewsEntries.add(matchingLog.entry);
-                    r.status = 'fulfilled';
-                    r.verifiedAt = Date.now();
-                    if (!r.fulfilledAt) r.fulfilledAt = Date.now();
-                    if (!r.fulfillerName && matchingLog.bankerName) {
-                        r.fulfillerName = matchingLog.bankerName;
-                        r.fulfillerId = matchingLog.bankerId;
-                    }
-                    fulfilledToNotify.push(r);
-
-                    // Update baseline for other pending requests
-                    if (currentBal !== null) {
-                        for (const other of userReqs) {
-                            if (other.status !== 'fulfilled') other.balanceBefore = currentBal;
-                        }
-                    }
                 }
             }
         }
 
-        // Save state if any requests were fulfilled
         if (fulfilledToNotify.length > 0) {
             saveBankRequests();
-
-            // Update Discord embeds & send DMs
             for (const req of fulfilledToNotify) {
-                if (req.channelId && req.messageId) {
-                    try {
-                        const chan = slashCommandBot.channels.cache.get(req.channelId)
-                            || await slashCommandBot.channels.fetch(req.channelId).catch(() => null);
-                        if (chan) {
-                            const msg = await chan.messages.fetch(req.messageId).catch(() => null);
-                            if (msg) {
-                                await msg.edit({
-                                    content: buildBankRequestMessageContent(req),
-                                    embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                                    components: buildBankRequestButtons(req)
-                                }).catch(() => {});
-                            }
-                        }
-                    } catch(e) {}
-                }
-
-                try {
-                    const user = await slashCommandBot.users.fetch(req.userId).catch(() => null);
-                    if (user) {
-                        const bankerLabel = req.fulfillerName ? `@${req.fulfillerName}` : 'a Banker';
-                        await user.send(`✅ Your vault withdrawal of **$${Number(req.amount).toLocaleString()}** has been confirmed by ${bankerLabel}! Spend or deposit quickly to stay safe!`).catch(() => {});
-                    }
-                } catch(e) {}
+                await notifyBankRequestFulfilled(req, slashCommandBot);
             }
         }
-    } catch(err) {
+    } catch (_) {
         // Ignore transient errors
     } finally {
         isAutoCheckingBank = false;
@@ -28570,8 +28478,8 @@ async function buildVaultBalanceEmbed(apiKey, targetQuery = null, requestingUser
 
         for (const candidateKey of orderedKeys) {
             const url = facId
-                ? `https://api.torn.com/faction/${facId}?selections=basic,donations&key=${candidateKey}`
-                : `https://api.torn.com/faction/?selections=basic,donations&key=${candidateKey}`;
+                ? `https://api.torn.com/faction/${facId}?selections=basic,donations&timestamp=${Date.now()}&key=${candidateKey}`
+                : `https://api.torn.com/faction/?selections=basic,donations&timestamp=${Date.now()}&key=${candidateKey}`;
             try {
                 const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
                 const json = await res.json();
@@ -33293,7 +33201,7 @@ function setupSlashBotEvents(bot, token) {
                         components: buildBankRequestButtons(withdrawal)
                     }).catch(err => console.error('[Bank] Error updating public button on claim:', err));
 
-                    // Step 4: Send the Torn City Link Privately via Ephemeral Follow-Up (Direct Universal Link to open app with ZERO prompts!)
+                    // Step 4: Send the Torn City Link Privately via Ephemeral Follow-Up (No manual Mark Fulfilled button — auto-detected!)
                     const tornUrl = withdrawal.tornUrl || getPreFilledVaultUrl(withdrawal.tornUserId || withdrawal.tornId, withdrawal.amount);
                     const ephemeralRow = new ActionRowBuilder().addComponents(
                         new ButtonBuilder()
@@ -33301,11 +33209,6 @@ function setupSlashBotEvents(bot, token) {
                             .setStyle(ButtonStyle.Link)
                             .setURL(tornUrl)
                             .setEmoji('🏦'),
-                        new ButtonBuilder()
-                            .setCustomId(`complete_withdrawal:${withdrawalId}`)
-                            .setLabel('Mark Fulfilled')
-                            .setStyle(ButtonStyle.Success)
-                            .setEmoji('✅'),
                         new ButtonBuilder()
                             .setCustomId(`release_withdrawal:${withdrawalId}`)
                             .setLabel('Release Claim')
@@ -33317,19 +33220,34 @@ function setupSlashBotEvents(bot, token) {
                     const recipientName = withdrawal.tornName || withdrawal.userName || 'Member';
                     const recipientId = withdrawal.tornUserId || withdrawal.tornId || '';
 
-                    await interaction.followUp({
+                    const ephemeralReply = await interaction.followUp({
                         content: `💸 **You claimed Vault Request #${withdrawalId} ($${amtFmt}) for ${recipientName}${recipientId ? ` [${recipientId}]` : ''}!**\n\n` +
                                  `1. Tap **Open in Torn PDA / App** below to open directly in your app with **zero popups**.\n` +
-                                 `2. Once transferred, click **Mark Fulfilled** (or F.R.I.D.A.Y. will auto-detect it from logs).\n` +
+                                 `2. Send the pre-filled cash in Torn — **F.R.I.D.A.Y. will automatically detect the transfer in faction logs and mark this request Fulfilled** within seconds.\n` +
                                  `3. If you are unable to fulfill it right now, click **Release Claim** to return it to the queue.`,
                         components: [ephemeralRow],
-                        flags: MessageFlags.Ephemeral
-                    }).catch(err => console.error('[Bank] Error sending ephemeral follow-up on claim:', err));
+                        flags: MessageFlags.Ephemeral,
+                        fetchReply: true
+                    }).catch(err => {
+                        console.error('[Bank] Error sending ephemeral follow-up on claim:', err);
+                        return null;
+                    });
 
-                    // Background poller: watch faction logs in background as backup verification
+                    if (ephemeralReply && ephemeralReply.id && interaction.webhook?.editMessage) {
+                        activeClaimEphemeralUpdaters.set(String(withdrawalId), async (doneReq) => {
+                            const doneAmt = Number(doneReq?.amount || withdrawal.amount || 0).toLocaleString('en-US');
+                            const doneName = doneReq?.tornName || withdrawal.tornName || recipientName;
+                            await interaction.webhook.editMessage(ephemeralReply.id, {
+                                content: `✅ **Withdrawal #${withdrawalId} Automatically Fulfilled!**\nTorn faction logs confirmed payment of **$${doneAmt}** to **${doneName}**.`,
+                                components: []
+                            }).catch(() => {});
+                        });
+                    }
+
+                    // Background poller: watch Torn faction logs (auto-resolves working faction keys)
                     const apiKey = discordConfig.apiKey || TORN_API_KEY || getNextApiKey();
                     const client = interaction.client || slashCommandBot;
-                    if (client && apiKey) {
+                    if (client) {
                         verifyBankPayment(withdrawal, apiKey, client).catch(() => {});
                     }
 
@@ -33339,7 +33257,7 @@ function setupSlashBotEvents(bot, token) {
                 return;
             }
 
-            // 2. Mark Fulfilled (complete_withdrawal:<withdrawalId>)
+            // 2. Legacy Mark Fulfilled fallback (for pre-update ephemeral messages; requires Torn fundsnews confirmation)
             if (customId.startsWith('complete_withdrawal:')) {
                 const withdrawalId = customId.replace('complete_withdrawal:', '').trim();
 
@@ -33360,67 +33278,50 @@ function setupSlashBotEvents(bot, token) {
                         }).catch(() => {});
                     }
 
-                    // Verify claimedBy === interaction.user.id and status === 'CLAIMED' (or verifying)
                     const isClaimer = (withdrawal.claimedBy === interaction.user.id || withdrawal.fulfilledBy === interaction.user.id);
                     const isAdmin = interaction.member?.permissions?.has?.('Administrator');
                     if (!isClaimer && !isAdmin) {
                         return interaction.reply({
-                            content: '⚠️ Only the banker who claimed this withdrawal can mark it fulfilled.',
+                            content: '⚠️ Only the banker who claimed this withdrawal can fulfill it.',
                             flags: MessageFlags.Ephemeral
                         }).catch(() => {});
                     }
 
-                    const isClaimedState = withdrawal.status === 'CLAIMED' || withdrawal.status === 'verifying';
-                    if (!isClaimedState) {
-                        const msg = (withdrawal.status === 'COMPLETED' || withdrawal.status === 'fulfilled')
-                            ? '⚠️ This withdrawal has already been marked as completed.'
-                            : `⚠️ This withdrawal cannot be completed because its status is ${withdrawal.status}.`;
-                        return interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => {});
+                    const stCheck = String(withdrawal.status || '').toLowerCase();
+                    if (stCheck === 'completed' || stCheck === 'fulfilled') {
+                        return interaction.reply({ content: '✅ This withdrawal has already been fulfilled.', flags: MessageFlags.Ephemeral }).catch(() => {});
+                    }
+                    if (stCheck !== 'claimed' && stCheck !== 'verifying' && stCheck !== 'pending') {
+                        return interaction.reply({ content: `⚠️ This withdrawal cannot be completed because its status is ${withdrawal.status}.`, flags: MessageFlags.Ephemeral }).catch(() => {});
                     }
 
-                    // Update database status to 'COMPLETED'
-                    withdrawal.status = 'COMPLETED';
-                    withdrawal.fulfilledAt = Date.now();
-                    withdrawal.verifiedAt = Date.now();
+                    await interaction.deferUpdate().catch(() => {});
+                    const apiKey = discordConfig.apiKey || TORN_API_KEY || getNextApiKey();
+                    const check = await checkFactionLogForPayment(withdrawal, apiKey);
+
+                    if (!check.verified) {
+                        const client = interaction.client || slashCommandBot;
+                        if (client) verifyBankPayment(withdrawal, apiKey, client).catch(() => {});
+                        return interaction.followUp({
+                            content: `⏳ **Transfer not detected in Torn faction logs yet.**\nOnce you send the money in Torn, F.R.I.D.A.Y. will mark Request **#${withdrawalId}** as **Fulfilled** automatically within seconds.`,
+                            flags: MessageFlags.Ephemeral
+                        }).catch(() => {});
+                    }
+
+                    applyMatchedBankFulfillment(withdrawal, {
+                        newsId: check.matchedFundsNewsId,
+                        bankerName: check.bankerName,
+                        bankerId: check.bankerId
+                    });
                     saveBankRequests();
+                    await notifyBankRequestFulfilled(withdrawal, interaction.client || slashCommandBot);
 
-                    // Edit original public withdrawal message (using stored channelId and messageId)
-                    if (withdrawal.channelId && withdrawal.messageId) {
-                        try {
-                            const client = interaction.client || slashCommandBot;
-                            const channel = client.channels.cache.get(withdrawal.channelId)
-                                || await client.channels.fetch(withdrawal.channelId).catch(() => null);
-                            if (channel) {
-                                const publicMsg = await channel.messages.fetch(withdrawal.messageId).catch(() => null);
-                                if (publicMsg) {
-                                    await publicMsg.edit({
-                                        content: buildBankRequestMessageContent(withdrawal),
-                                        embeds: [sanitizeEmbed(buildBankRequestEmbed(withdrawal))],
-                                        components: buildBankRequestButtons(withdrawal)
-                                    }).catch(err => console.error('[Bank] Error updating public message on complete:', err));
-                                }
-                            }
-                        } catch(err) {
-                            console.error('[Bank] Failed to fetch channel/message on complete:', err);
-                        }
-                    }
-
-                    // Update banker's ephemeral message to disable its buttons and confirm completion
                     const amtFmt = Number(withdrawal.amount).toLocaleString('en-US');
                     const recipientName = withdrawal.tornName || withdrawal.userName || 'Member';
-                    await interaction.update({
-                        content: `✅ **Withdrawal #${withdrawalId} Marked as Fulfilled!**\nPayment of **$${amtFmt}** to **${recipientName}** is completed. Thank you!`,
+                    await interaction.editReply({
+                        content: `✅ **Withdrawal #${withdrawalId} Automatically Fulfilled!**\nTorn faction logs confirmed payment of **$${amtFmt}** to **${recipientName}**.`,
                         components: []
                     }).catch(() => {});
-
-                    // DM notification to requester
-                    try {
-                        const client = interaction.client || slashCommandBot;
-                        const user = await client?.users?.fetch(withdrawal.userId || withdrawal.requesterId).catch(() => null);
-                        if (user) {
-                            await user.send(`✅ Your vault withdrawal of **$${amtFmt}** has been fulfilled by <@${interaction.user.id}>! Spend or deposit quickly to stay safe!`).catch(() => {});
-                        }
-                    } catch(e) {}
 
                 } finally {
                     processingLocks.delete(withdrawalId);
@@ -33482,6 +33383,7 @@ function setupSlashBotEvents(bot, token) {
                     }
 
                     // Reset database status to 'pending' and clear claimer data
+                    activeClaimEphemeralUpdaters.delete(String(withdrawalId));
                     withdrawal.status = 'pending';
                     withdrawal.claimedBy = null;
                     withdrawal.fulfilledBy = null;
