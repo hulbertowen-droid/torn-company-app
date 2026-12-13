@@ -31636,6 +31636,11 @@ function setupSlashBotEvents(bot, token) {
             console.warn('[Promotions] Startup reconciliation error:', e.message);
         }
 
+        // Pre-warm working faction vault key in background so /withdraw responds instantly
+        setTimeout(() => {
+            getFactionVaultAndMember(discordConfig.apiKey || TORN_API_KEY || getNextApiKey(), null, null, false).catch(() => {});
+        }, 6000);
+
         // Start Personal Opt-In DM Notifications Worker
         try {
             userAlerts.startUserAlertsWorker(bot, userKeys, { getLiveYataStocks });
@@ -32814,11 +32819,13 @@ function setupSlashBotEvents(bot, token) {
                 const typed = (focusedOption.value || '').replace(/[$,\s]/g, '');
                 const apiKey = discordConfig.apiKey || TORN_API_KEY || getNextApiKey();
 
-                // Build smart preset suggestions based on vault balance if possible
+                // Build smart preset suggestions from warm vault cache without blocking autocomplete on Torn API scans
                 let userBalance = null;
                 try {
-                    const vaultInfo = await getFactionVaultAndMember(apiKey, interaction);
-                    if (vaultInfo && vaultInfo.totalBalance > 0) userBalance = vaultInfo.totalBalance;
+                    if (cachedFactionVault?.data && (Date.now() - cachedFactionVault.timestamp) < 60000) {
+                        const vaultInfo = await getFactionVaultAndMember(apiKey, interaction, null, false);
+                        if (vaultInfo && vaultInfo.totalBalance > 0) userBalance = vaultInfo.totalBalance;
+                    }
                 } catch(e) {}
 
                 // Generate nicely formatted amount suggestions
@@ -34232,8 +34239,9 @@ function setupSlashBotEvents(bot, token) {
                 const cmdDefaults = ocDmEngine.getConfig().commandSettings?.[cmd];
                 isEphemeral = (optEph !== null && optEph !== undefined) ? optEph : Boolean(cmdDefaults?.defaultEphemeral);
             }
+            const ageBeforeDeferMs = Date.now() - (interaction.createdTimestamp || Date.now());
             await interaction.deferReply({ flags: isEphemeral ? MessageFlags.Ephemeral : undefined }).catch(err => {
-                console.error(`[Slash Bot] Failed to deferReply for /${cmd}:`, err.message);
+                console.error(`[Slash Bot] Failed to deferReply for /${cmd} (age=${ageBeforeDeferMs}ms):`, err.message);
             });
         }
 
