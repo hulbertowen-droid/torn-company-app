@@ -769,7 +769,14 @@ async function refreshGreasyForkCatalog() {
 function getAllScripts() {
     const custom = loadCustomScripts();
     const community = loadCommunityScripts();
-    return [...custom, ...community, ..._cachedCommunityScripts];
+    const customUrls = new Set(custom.map(s => String(s.install_url || '')).filter(Boolean));
+    const customKeys = new Set(custom.map(s => `${String(s.name || '').toLowerCase().trim()}::${String(s.author || '').toLowerCase().trim()}`));
+    const cached = _cachedCommunityScripts.filter(s => {
+        if (s.install_url && customUrls.has(String(s.install_url))) return false;
+        const k = `${String(s.name || '').toLowerCase().trim()}::${String(s.author || '').toLowerCase().trim()}`;
+        return !customKeys.has(k);
+    });
+    return [...custom, ...community, ...cached];
 }
 
 function expandIntentQuery(rawQuery) {
