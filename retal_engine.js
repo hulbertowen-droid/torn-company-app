@@ -13,6 +13,7 @@
 
 const RETAL_WINDOW_SECS = 300; // 5-minute Torn retaliation window
 const PEACE_POLL_MS = 25_000;
+const ACTIVE_RETAL_POLL_MS = 15_000;
 const WAR_POLL_MS = 12_000;
 const DEDUP_CACHE_SIZE = 3000;
 
@@ -28,7 +29,10 @@ let _db = null;
 let _ourFactionId = 52355;
 let _alertedAttackCodes = new Set();
 let _outgoingWinsByTarget = new Map(); // enemyPlayerId -> latest win unix ts
+let _outgoingWinDetailsByTarget = new Map(); // enemyPlayerId -> full attack match info
 let _onAttackAlertCallback = null;
+let _onPollTickCallback = null;
+let _hasActiveAlertsFn = null;
 let _isWarMode = false;
 let _backoffUntil = 0;
 let _lastKeyErrorLogAt = 0;
@@ -41,6 +45,21 @@ function setOurFactionId(facId) {
 
 function setOnAttackAlertCallback(fn) {
     _onAttackAlertCallback = fn;
+}
+
+function setOnPollTickCallback(fn, hasActiveFn = null) {
+    _onPollTickCallback = fn;
+    _hasActiveAlertsFn = hasActiveFn;
+}
+
+function getOutgoingRetalMatch(targetId, minTs = 0, maxTs = 0) {
+    const tid = Number(targetId);
+    if (!tid) return null;
+    const match = _outgoingWinDetailsByTarget.get(tid);
+    if (!match) return null;
+    if (minTs && match.timestampEnded < Number(minTs)) return null;
+    if (maxTs && match.timestampEnded > Number(maxTs)) return null;
+    return match;
 }
 
 function setApiKeysProvider(fn) {
@@ -265,12 +284,27 @@ async function pollFactionAttacks() {
         const isOurDef = (_ourFactionId && defFac === _ourFactionId) || Boolean(data.members?.[defId]);
         if (isOurAtk && !isOurDef && defId > 0 && isRetaliatableResult(atk.result)) {
             const prev = _outgoingWinsByTarget.get(defId) || 0;
-            if (ts > prev) _outgoingWinsByTarget.set(defId, ts);
+            if (ts >= prev) {
+                _outgoingWinsByTarget.set(defId, ts);
+                _outgoingWinDetailsByTarget.set(defId, {
+                    code: atk.code || '',
+                    attackerId: atkId,
+                    attackerName: atk.attacker_name || data.members?.[atkId]?.name || `Member [${atkId}]`,
+                    defenderId: defId,
+                    result: atk.result || 'Attacked',
+                    respect: Number(atk.respect_gain ?? atk.respect ?? 0),
+                    modifiers: atk.modifiers || {},
+                    timestampEnded: ts
+                });
+            }
         }
     }
     // Prune stale outgoing win markers
     for (const [tid, ts] of _outgoingWinsByTarget.entries()) {
-        if ((now - ts) > 1200) _outgoingWinsByTarget.delete(tid);
+        if ((now - ts) > 1200) {
+            _outgoingWinsByTarget.delete(tid);
+            _outgoingWinDetailsByTarget.delete(tid);
+        }
     }
 
     // Pass 2: Dispatch real-time alerts only for active (<5m), in-Torn, non-internal, retaliatable enemy hits
@@ -323,7 +357,12 @@ async function pollFactionAttacks() {
 async function pollLoop() {
     while (_running) {
         await pollFactionAttacks().catch(e => console.warn('[RetalWatcher] Cycle error:', e.message));
-        await sleep(_isWarMode ? WAR_POLL_MS : PEACE_POLL_MS);
+        if (typeof _onPollTickCallback === 'function') {
+            await Promise.resolve(_onPollTickCallback()).catch(e => console.warn('[RetalWatcher] Tick callback error:', e.message));
+        }
+        const hasActive = typeof _hasActiveAlertsFn === 'function' ? Boolean(_hasActiveAlertsFn()) : false;
+        const intervalMs = _isWarMode ? WAR_POLL_MS : (hasActive ? ACTIVE_RETAL_POLL_MS : PEACE_POLL_MS);
+        await sleep(intervalMs);
     }
 }
 
@@ -345,9 +384,11 @@ module.exports = {
     pollOnce: pollFactionAttacks,
     setOurFactionId,
     setOnAttackAlertCallback,
+    setOnPollTickCallback,
     setApiKeysProvider,
     isOverseasAttack,
     isRetaliatableResult,
     hasRecentRetalWin,
+    getOutgoingRetalMatch,
     _recordOutgoingWinForTest: (targetId, ts) => _outgoingWinsByTarget.set(Number(targetId), Number(ts))
 };

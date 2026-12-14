@@ -821,6 +821,10 @@ async function loadConfigFromMongo() {
                     const getKeys = () => typeof getFactionArmoryCandidateKeys === 'function'
                         ? getFactionArmoryCandidateKeys(discordConfig.factionId || dynamicFactionId || '52355', getNextApiKey() || discordConfig.apiKey || TORN_API_KEY)
                         : [getNextApiKey(), discordConfig.apiKey, TORN_API_KEY].filter(Boolean);
+                    retalEngine.setOnPollTickCallback(
+                        () => typeof processActiveRetalMonitors === 'function' ? processActiveRetalMonitors() : undefined,
+                        () => typeof activeRetalMonitors !== 'undefined' && activeRetalMonitors.size > 0
+                    );
                     retalEngine.startRetalWatcher(
                         getKeys,
                         mongoose.connection.db,
@@ -2305,13 +2309,46 @@ async function executeDiscordSend(token, channelId, embed, content = "") {
         }
 
         console.log(`[Discord Bot] '${embed?.title || 'alert'}' delivered to channel ${cleanChannelId}.`);
-        return { success: true };
+        return { success: true, messageId: data?.id || null, channelId: cleanChannelId };
     } catch (err) {
         if (err.name === 'AbortError') {
             return { success: false, error: "Discord request timed out after 8s." };
         }
         console.error("[Discord REST Error]:", err.message);
         return { success: false, error: err.message };
+    }
+}
+
+async function editChannelMessage(token, channelId, messageId, embed, content = undefined) {
+    const cleanToken = String(token || '').trim();
+    const cleanChannelId = String(channelId || '').replace(/\D/g, '');
+    const cleanMsgId = String(messageId || '').replace(/\D/g, '');
+    if (!cleanToken || !cleanChannelId || !cleanMsgId) return { success: false };
+
+    const body = {};
+    if (content !== undefined) body.content = content;
+    if (embed) body.embeds = [sanitizeEmbed(embed)];
+    if (embed && Array.isArray(embed.components)) {
+        body.components = embed.components;
+    } else if (embed && (Array.isArray(embed.buttons) || Array.isArray(embed.links))) {
+        body.components = buildDiscordComponents(embed, false) || [];
+    } else if (embed) {
+        body.components = [];
+    }
+
+    try {
+        const res = await fetch(`https://discord.com/api/v10/channels/${cleanChannelId}/messages/${cleanMsgId}`, {
+            method: 'PATCH',
+            headers: {
+                'Authorization': `Bot ${cleanToken}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(8000)
+        });
+        return { success: res.ok, status: res.status };
+    } catch (e) {
+        return { success: false, error: e.message };
     }
 }
 
@@ -2948,6 +2985,41 @@ async function fetchLiveAttackerSnapshot(playerId, apiKey = null, force = false)
     return null;
 }
 
+function decodeHtmlEntities(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&#(\d+);/g, (_, dec) => {
+            const code = Number(dec);
+            return Number.isFinite(code) ? String.fromCodePoint(code) : _;
+        })
+        .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+            const code = parseInt(hex, 16);
+            return Number.isFinite(code) ? String.fromCodePoint(code) : _;
+        })
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, "'")
+        .replace(/&nbsp;/g, ' ');
+}
+
+function normalizeValidFairFight(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 1.0 || n > 3.0) return null;
+    return n.toFixed(2);
+}
+
+function formatSpyAgeLabel(tsMsOrSec) {
+    const raw = Number(tsMsOrSec || 0);
+    if (!raw) return '';
+    const tsMs = raw < 1e12 ? raw * 1000 : raw;
+    const ageDays = Math.floor((Date.now() - tsMs) / 86_400_000);
+    if (ageDays < 0) return '';
+    if (ageDays === 0) return 'today';
+    return `${ageDays}d ago`;
+}
+
 async function buildRetalAttackerStatsInfo(attackerId, defenderId = null, attackerLevel = 0, preFetchedFF = null) {
     const ffStats = preFetchedFF !== undefined ? preFetchedFF : await getPlayerStatsFromFFScouter(attackerId);
     const resolved = resolvePlayerBattleStats(attackerId, attackerLevel);
@@ -2955,29 +3027,25 @@ async function buildRetalAttackerStatsInfo(attackerId, defenderId = null, attack
     let total = 0;
     let statLine = 'Unknown';
     let sourceLabel = '';
-    const ffVal = ffStats?.fairFight || statsCache[String(attackerId)]?.fairFight || null;
+    const validFF = normalizeValidFairFight(ffStats?.fairFight ?? statsCache[String(attackerId)]?.fairFight);
 
     if (resolved && resolved.total > 0 && !resolved.isEstimated && (resolved.source === 'api_key' || resolved.source === 'verified' || resolved.source === 'spy' || resolved.source === 'manual')) {
         total = Number(resolved.total);
-        sourceLabel = resolved.source === 'spy' ? 'Spy DB'
+        const ageStr = formatSpyAgeLabel(resolved.timestamp);
+        sourceLabel = resolved.source === 'spy' ? `Spy DB${ageStr ? ` · ${ageStr}` : ''}`
             : resolved.source === 'manual' ? 'Leadership'
             : 'Verified /bs';
-        const ffPart = ffVal ? ` · FF ${ffVal}` : '';
-        statLine = `**${formatCompactBattleStats(total)}** (${sourceLabel}${ffPart})`;
+        const ffPart = validFF ? ` · FF ${validFF}` : '';
+        statLine = `**${formatCompactBattleStats(total)}**\n${sourceLabel}${ffPart}`;
     } else if (ffStats && (ffStats.total > 0 || ffStats.human)) {
         total = Number(ffStats.total || 0);
         const humanDisplay = ffStats.human || formatCompactBattleStats(total);
-        const ffPart = ffStats.fairFight ? ` · FF ${ffStats.fairFight}` : '';
-        statLine = `**~${String(humanDisplay).replace(/^~/, '')}** (FF Scouter${ffPart})`;
+        const ffPart = validFF ? ` · FF ${validFF}` : '';
+        statLine = `**~${String(humanDisplay).replace(/^~/, '')}**\nFF Scouter${ffPart}`;
     } else if (resolved && resolved.total > 0) {
         total = Number(resolved.total);
         const lvlNote = attackerLevel > 0 ? `Lv ${attackerLevel} Est.` : 'Est.';
-        statLine = `~${formatCompactBattleStats(total)} (${lvlNote})`;
-    }
-
-    let breakdownLine = '';
-    if (resolved && (resolved.strength > 0 || resolved.defense > 0 || resolved.speed > 0 || resolved.dexterity > 0)) {
-        breakdownLine = `STR \`${formatCompactBattleStats(resolved.strength)}\` · DEF \`${formatCompactBattleStats(resolved.defense)}\`\nSPD \`${formatCompactBattleStats(resolved.speed)}\` · DEX \`${formatCompactBattleStats(resolved.dexterity)}\``;
+        statLine = `**~${formatCompactBattleStats(total)}**\n${lvlNote}`;
     }
 
     let matchupLine = '';
@@ -2985,38 +3053,188 @@ async function buildRetalAttackerStatsInfo(attackerId, defenderId = null, attack
         const defStats = resolvePlayerBattleStats(defenderId);
         if (defStats && defStats.total > 0 && !defStats.isEstimated) {
             const ratio = total / defStats.total;
-            if (ratio >= 2.0) matchupLine = `⚠️ ~${ratio.toFixed(1)}x stronger than defender`;
-            else if (ratio <= 0.75) matchupLine = `🟢 Lower than defender (${formatCompactBattleStats(defStats.total)})`;
-            else matchupLine = `⚖️ Comparable to defender (${formatCompactBattleStats(defStats.total)})`;
+            if (ratio >= 2.0) matchupLine = `Stronger than defender`;
+            else if (ratio <= 0.75) matchupLine = `Lower than defender`;
+            else matchupLine = `Comparable to defender`;
         }
     }
 
-    return { total, statLine, breakdownLine, fairFight: ffVal, matchupLine };
+    return { total, statLine, fairFight: validFF, matchupLine };
 }
 
 function formatAttackerLiveStatusLine(snap) {
     if (!snap) return '⚪ Checking in Torn...';
-    const actIcon = snap.lastActionStatus === 'Online' ? '🟢'
-        : snap.lastActionStatus === 'Idle' ? '🟡' : '⚪';
-    const actStr = `${actIcon} ${snap.lastActionStatus}${snap.lastActionRel ? ` (${snap.lastActionRel})` : ''}`;
-    const hpStr = snap.lifeMax > 0 ? ` · HP ${snap.lifeCur.toLocaleString()}/${snap.lifeMax.toLocaleString()}` : '';
+    const actText = snap.lastActionStatus || 'Offline';
+    const hpStr = snap.lifeMax > 0 ? ` · HP ${snap.lifeCur.toLocaleString()} / ${snap.lifeMax.toLocaleString()}` : '';
 
     if (snap.locationCategory === 'hospital') {
         const outTimer = snap.statusUntil > 0 ? `<t:${snap.statusUntil}:R>` : 'Soon';
-        return `🔴 **In Hospital** — Out ${outTimer}\n${actStr}${hpStr}`;
+        return `🔴 **Hospitalized** — Out ${outTimer}\n${actText}${hpStr}`;
     }
     if (snap.locationCategory === 'jail') {
         const outTimer = snap.statusUntil > 0 ? `<t:${snap.statusUntil}:R>` : 'Soon';
-        return `🟠 **In Jail** — Out ${outTimer}\n${actStr}`;
+        return `🟠 **In Jail** — Out ${outTimer}\n${actText}`;
     }
     if (snap.locationCategory === 'returning') {
-        return `✈️ **Returning to Torn**${snap.statusUntil > 0 ? ` (<t:${snap.statusUntil}:R>)` : ''}\n${actStr}`;
+        return `✈️ **Returning**${snap.statusUntil > 0 ? ` (<t:${snap.statusUntil}:R>)` : ''}\n${actText}`;
     }
     if (snap.locationCategory === 'abroad' || snap.locationCategory === 'traveling_away') {
-        return `✈️ **Overseas / Left Torn** (${snap.statusDesc})`;
+        return `✈️ **Traveling / Abroad**\n${decodeHtmlEntities(snap.statusDesc || 'Overseas')}`;
     }
-    return `🟢 **Okay — Ready in Torn!**\n${actStr}${hpStr}`;
+    return `🟢 **Okay** (In Torn)\n${actText}${hpStr}`;
 }
+
+const activeRetalMonitors = new Map(); // compKey -> monitor state
+
+function buildActiveRetalEmbedPayload(m, liveSnap = null) {
+    const atkName = decodeHtmlEntities(m.attackerName);
+    const defName = decodeHtmlEntities(m.defenderName);
+    const facName = decodeHtmlEntities(m.attackerFactionName || 'Factionless');
+    const lvlText = m.attackerLevel > 0 ? ` (Lv ${m.attackerLevel})` : '';
+    const respectStr = m.respectNum > 0 ? ` (+${m.respectNum.toFixed(2)} resp)` : '';
+    const statusDisplay = liveSnap ? formatAttackerLiveStatusLine(liveSnap) : (m.lastStatusDisplay || '🟢 **Okay** (In Torn)');
+    const locCat = liveSnap?.locationCategory || m.lastLocationCategory || 'in_torn';
+    const isWarningState = ['hospital', 'jail', 'abroad', 'traveling_away', 'returning'].includes(locCat);
+
+    const statExtra = m.statsInfo?.matchupLine ? `\n${m.statsInfo.matchupLine}` : '';
+    const facValue = m.resolvedAtkFac > 0
+        ? `[${facName}](https://www.torn.com/factions.php?step=profile&ID=${m.resolvedAtkFac})\n[${m.resolvedAtkFac}]`
+        : 'Factionless';
+
+    return {
+        title: `🚨 RETAL · ${atkName} [${m.attackerId}]${lvlText}`,
+        description:
+            `[${defName}](https://www.torn.com/profiles.php?XID=${m.defenderId}) was **${String(m.result || 'attacked').toLowerCase()}**${respectStr} by **[${atkName}](https://www.torn.com/profiles.php?XID=${m.attackerId})**\n` +
+            `⏱️ **1.5x Window closes <t:${m.expiresAt}:R>** (<t:${m.expiresAt}:T>)`,
+        color: isWarningState ? 0xF59E0B : 0xEF4444,
+        fields: [
+            { name: '💪 Target Stats', value: `${m.statsInfo?.statLine || 'Unknown'}${statExtra}`, inline: true },
+            { name: '📍 Live Status', value: statusDisplay, inline: true },
+            { name: '🏛️ Faction', value: facValue, inline: true }
+        ],
+        links: [
+            {
+                label: `⚔️ Attack ${atkName}`.slice(0, 80),
+                url: `https://www.torn.com/loader.php?sid=attack&user2ID=${m.attackerId}`
+            }
+        ],
+        footer: { text: 'F.R.I.D.A.Y Retal Sentinel · Tracking live' },
+        timestamp: new Date().toISOString()
+    };
+}
+
+function buildCompletedRetalEmbedPayload(m, match) {
+    const atkName = decodeHtmlEntities(m.attackerName);
+    const hitterName = decodeHtmlEntities(match.attackerName || 'Faction Member');
+    const hitterId = match.attackerId || '';
+    const hitterLink = hitterId
+        ? `[${hitterName}](https://www.torn.com/profiles.php?XID=${hitterId})`
+        : hitterName;
+    const elapsedSec = Math.max(1, Number(match.timestampEnded || Math.floor(Date.now() / 1000)) - Number(m.atkTs || 0));
+    const mins = Math.floor(elapsedSec / 60);
+    const secs = elapsedSec % 60;
+    const elapsedStr = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+    const retalMod = Number(match.modifiers?.retaliation || 1);
+    const modStr = retalMod > 1 ? `, ${retalMod}x retal` : '';
+
+    return {
+        title: `✅ RETALIATION COMPLETE · ${atkName} [${m.attackerId}]`,
+        description: `Avenged by **${hitterLink}** in **${elapsedStr}** · **${match.result || 'Attacked'}** (**+${Number(match.respect || 0).toFixed(2)} resp**${modStr})`,
+        color: 0x22C55E,
+        components: [{
+            type: 1,
+            components: [{
+                type: 2,
+                style: 2,
+                custom_id: `retal_done:${m.attackerId}:${m.atkTs}`,
+                label: `✅ Retaliated by ${hitterName}`.slice(0, 80),
+                disabled: true
+            }]
+        }],
+        footer: { text: 'F.R.I.D.A.Y Retal Sentinel · Retaliation verified' },
+        timestamp: new Date().toISOString()
+    };
+}
+
+function buildExpiredRetalEmbedPayload(m) {
+    const atkName = decodeHtmlEntities(m.attackerName);
+    const defName = decodeHtmlEntities(m.defenderName);
+    return {
+        title: `⏱️ RETAL EXPIRED · ${atkName} [${m.attackerId}]`,
+        description:
+            `[${defName}](https://www.torn.com/profiles.php?XID=${m.defenderId}) was **${String(m.result || 'attacked').toLowerCase()}** by **[${atkName}](https://www.torn.com/profiles.php?XID=${m.attackerId})**\n` +
+            `Window closed without a retaliation (<t:${m.expiresAt}:R>).`,
+        color: 0x475569,
+        components: [{
+            type: 1,
+            components: [{
+                type: 2,
+                style: 2,
+                custom_id: `retal_expired:${m.attackerId}:${m.atkTs}`,
+                label: '⏱️ Window Expired',
+                disabled: true
+            }]
+        }],
+        footer: { text: 'F.R.I.D.A.Y Retal Sentinel · Window closed' },
+        timestamp: new Date().toISOString()
+    };
+}
+
+let isProcessingRetalMonitors = false;
+async function processActiveRetalMonitors() {
+    if (isProcessingRetalMonitors || activeRetalMonitors.size === 0) return;
+    if (!discordConfig.globalBotToken) return;
+
+    isProcessingRetalMonitors = true;
+    const nowSec = Math.floor(Date.now() / 1000);
+    try {
+        for (const [key, m] of [...activeRetalMonitors.entries()]) {
+            // 1. Check if a faction member landed the retaliation hit
+            const match = typeof retalEngine.getOutgoingRetalMatch === 'function'
+                ? retalEngine.getOutgoingRetalMatch(m.attackerId, m.atkTs, m.expiresAt + 15)
+                : null;
+
+            if (match) {
+                const completedEmbed = buildCompletedRetalEmbedPayload(m, match);
+                await editChannelMessage(discordConfig.globalBotToken, m.channelId, m.messageId, completedEmbed, '');
+                activeRetalMonitors.delete(key);
+                if (mongoose.connection.readyState === 1) {
+                    mongoose.connection.db.collection('active_retal_monitors').deleteOne({ _id: key }).catch(() => {});
+                }
+                continue;
+            }
+
+            // 2. Check if 5-minute window + 30s grace buffer expired
+            if (nowSec > m.expiresAt + 30) {
+                const expiredEmbed = buildExpiredRetalEmbedPayload(m);
+                await editChannelMessage(discordConfig.globalBotToken, m.channelId, m.messageId, expiredEmbed, '');
+                activeRetalMonitors.delete(key);
+                if (mongoose.connection.readyState === 1) {
+                    mongoose.connection.db.collection('active_retal_monitors').deleteOne({ _id: key }).catch(() => {});
+                }
+                continue;
+            }
+
+            // 3. Refresh target live status mid-window so flying/hospital changes update in-place
+            const snap = await fetchLiveAttackerSnapshot(m.attackerId, null, true).catch(() => null);
+            if (snap) {
+                const nextDisplay = formatAttackerLiveStatusLine(snap);
+                if (snap.locationCategory !== m.lastLocationCategory || nextDisplay !== m.lastStatusDisplay) {
+                    m.lastLocationCategory = snap.locationCategory;
+                    m.lastStatusDisplay = nextDisplay;
+                    const updatedEmbed = buildActiveRetalEmbedPayload(m, snap);
+                    await editChannelMessage(discordConfig.globalBotToken, m.channelId, m.messageId, updatedEmbed);
+                }
+            }
+        }
+    } finally {
+        isProcessingRetalMonitors = false;
+    }
+}
+
+setInterval(() => {
+    processActiveRetalMonitors().catch(() => {});
+}, 15_000);
 
 async function handleMemberAttackedAlert(atk) {
     let lockKey = '';
@@ -3121,21 +3339,21 @@ async function handleMemberAttackedAlert(atk) {
             processedAlertedAttacks.delete(oldest);
         }
 
-        let attackerName = (liveSnap?.name) || atk.attacker_name;
+        let attackerName = decodeHtmlEntities((liveSnap?.name) || atk.attacker_name);
         if (!attackerName || attackerName === 'Unknown') {
-            attackerName = await resolvePlayerName(attackerId, `Player [${attackerId}]`);
+            attackerName = decodeHtmlEntities(await resolvePlayerName(attackerId, `Player [${attackerId}]`));
         }
 
-        let defenderName = atk.defender_name;
+        let defenderName = decodeHtmlEntities(atk.defender_name);
         if (!defenderName || defenderName === 'Unknown') {
-            defenderName = await resolvePlayerName(defenderId, `Member [${defenderId}]`);
+            defenderName = decodeHtmlEntities(await resolvePlayerName(defenderId, `Member [${defenderId}]`));
         }
 
-        let attackerFactionName = (liveSnap?.factionName) || atk.attacker_faction_name || atk.attacker_factionname || atk.attackerFactionName;
+        let attackerFactionName = decodeHtmlEntities((liveSnap?.factionName) || atk.attacker_faction_name || atk.attacker_factionname || atk.attackerFactionName);
         const resolvedAtkFac = atkFac || Number(liveSnap?.factionId || 0);
         if (!attackerFactionName || attackerFactionName === `Faction ${resolvedAtkFac}` || attackerFactionName.startsWith('Faction ')) {
             if (resolvedAtkFac > 0) {
-                attackerFactionName = await resolveFactionName(resolvedAtkFac, `Faction [${resolvedAtkFac}]`);
+                attackerFactionName = decodeHtmlEntities(await resolveFactionName(resolvedAtkFac, `Faction [${resolvedAtkFac}]`));
             } else {
                 attackerFactionName = "Factionless";
             }
@@ -3143,45 +3361,7 @@ async function handleMemberAttackedAlert(atk) {
 
         const attackerLevel = Number(liveSnap?.level || atk.attacker_level || 0);
         const statsInfo = await buildRetalAttackerStatsInfo(attackerId, defenderId, attackerLevel, ffPre);
-        const statusDisplay = formatAttackerLiveStatusLine(liveSnap);
         const respectNum = Number(atk.respect || atk.respect_gain || 0);
-        const resultLabel = respectNum > 0 ? `**${result}** (+${respectNum.toFixed(2)} resp)` : `**${result}**`;
-        const lvlBadge = attackerLevel > 0 ? ` · Lv **${attackerLevel}**` : '';
-
-        const facValue = resolvedAtkFac > 0
-            ? `[${attackerFactionName}](https://www.torn.com/factions.php?step=profile&ID=${resolvedAtkFac}) \`[${resolvedAtkFac}]\``
-            : 'Factionless';
-
-        const defStatsStr = statsInfo.matchupLine ? `\n${statsInfo.matchupLine}` : '';
-        const fields = [
-            { name: "⚔️ Hit Outcome", value: resultLabel, inline: true },
-            { name: "⏱️ Retal Window (1.5x)", value: `🟢 Closes **<t:${retalExpireTs}:R>** (<t:${retalExpireTs}:T>)`, inline: true },
-            { name: "📍 Torn Status", value: statusDisplay, inline: true },
-            {
-                name: "💪 Attacker Stats",
-                value: `${statsInfo.statLine}${statsInfo.breakdownLine ? `\n${statsInfo.breakdownLine}` : ''}`,
-                inline: true
-            },
-            {
-                name: "🛡️ Member Attacked",
-                value: `[**${defenderName}** \`[${defenderId}]\`](https://www.torn.com/profiles.php?XID=${defenderId})${defStatsStr}`,
-                inline: true
-            },
-            { name: "🏢 Attacker Faction", value: facValue, inline: true }
-        ];
-
-        const buttons = [
-            { type: 2, style: 3, custom_id: `retal_claim:${attackerId}:${retalExpireTs}:${defenderId}`, label: 'Claim Retal', emoji: { name: '🎯' } },
-            { type: 2, style: 2, custom_id: `retal_refresh:${attackerId}:${retalExpireTs}`, label: 'Live Status Check', emoji: { name: '🔄' } }
-        ];
-
-        const links = [
-            { label: "⚔️ Retaliate / Attack", url: `https://www.torn.com/page.php?sid=attack&user2ID=${attackerId}` },
-            { label: "👤 Attacker Profile", url: `https://www.torn.com/profiles.php?XID=${attackerId}` }
-        ];
-        if (defenderId !== "0" && defenderId) {
-            links.push({ label: "🛡️ Defender Profile", url: `https://www.torn.com/profiles.php?XID=${defenderId}` });
-        }
 
         // Ping Retaliator Role + optional Defender
         let pingStr = "";
@@ -3205,19 +3385,42 @@ async function handleMemberAttackedAlert(atk) {
             if (rPing) pingStr = pingStr ? `${pingStr} ${rPing}` : rPing;
         }
 
-        const embed = {
-            title: `🚨 Retaliate in Torn: ${attackerName} [${attackerId}]`,
-            description: `**[${defenderName}](https://www.torn.com/profiles.php?XID=${defenderId})** \`[${defenderId}]\` was **${result.toLowerCase()}** in **Torn City** by **[${attackerName}](https://www.torn.com/profiles.php?XID=${attackerId})** \`[${attackerId}]\`${lvlBadge}`,
-            color: liveSnap?.locationCategory === 'hospital' ? (UI.COLORS?.WARNING || 0xf59e0b) : (UI.COLORS?.ERROR || 0xE74C3C),
-            footer: { text: 'F.R.I.D.A.Y Torn Retaliation Sentinel · In-Torn Only' },
-            timestamp: new Date().toISOString(),
-            fields,
-            buttons,
-            links
+        const monitorState = {
+            compKey,
+            channelId: retalTargetChannel,
+            messageId: null,
+            attackerId,
+            attackerName,
+            attackerLevel,
+            defenderId,
+            defenderName,
+            resolvedAtkFac,
+            attackerFactionName,
+            result,
+            respectNum,
+            atkTs,
+            expiresAt: retalExpireTs,
+            statsInfo,
+            lastLocationCategory: liveSnap?.locationCategory || 'in_torn',
+            lastStatusDisplay: formatAttackerLiveStatusLine(liveSnap)
         };
 
+        const embed = buildActiveRetalEmbedPayload(monitorState, liveSnap);
+
         console.log(`[Discord Retal Sentinel] Sending in-Torn retal alert to ${retalTargetChannel}: ${defenderName} hit by ${attackerName} [${attackerId}]`);
-        await sendChannelMessage(discordConfig.globalBotToken, retalTargetChannel, embed, pingStr, true);
+        const sendRes = await sendChannelMessage(discordConfig.globalBotToken, retalTargetChannel, embed, pingStr, true);
+        if (sendRes?.success && sendRes?.messageId) {
+            monitorState.messageId = sendRes.messageId;
+            monitorState.channelId = sendRes.channelId || retalTargetChannel;
+            activeRetalMonitors.set(compKey, monitorState);
+            if (mongoose.connection.readyState === 1) {
+                mongoose.connection.db.collection('active_retal_monitors').updateOne(
+                    { _id: compKey },
+                    { $set: { ...monitorState, _id: compKey } },
+                    { upsert: true }
+                ).catch(() => {});
+            }
+        }
 
         if (mongoose.connection.readyState === 1) {
             const alertDoc = {
@@ -31751,18 +31954,42 @@ function setupSlashBotEvents(bot, token) {
         });
 
         // ── Start Torn Retaliation Watcher (In-Torn only) ──
+        async function loadActiveRetalMonitorsFromMongo() {
+            try {
+                if (mongoose.connection.readyState !== 1) return;
+                const docs = await mongoose.connection.db.collection('active_retal_monitors').find({}).toArray();
+                let restored = 0;
+                for (const doc of docs) {
+                    const key = String(doc._id || '');
+                    if (!key || activeRetalMonitors.has(key)) continue;
+                    activeRetalMonitors.set(key, doc);
+                    restored++;
+                }
+                if (restored > 0) {
+                    console.log(`[RetalWatcher] Restored ${restored} active retal monitor(s) from MongoDB.`);
+                }
+            } catch (e) {
+                console.warn('[RetalWatcher] Failed restoring active monitors:', e.message);
+            }
+        }
         try {
             const getKeys = () => typeof getFactionArmoryCandidateKeys === 'function'
                 ? getFactionArmoryCandidateKeys(discordConfig.factionId || dynamicFactionId || '52355', getNextApiKey() || discordConfig.apiKey || TORN_API_KEY)
                 : [getNextApiKey(), discordConfig.apiKey, TORN_API_KEY].filter(Boolean);
+            retalEngine.setOnPollTickCallback(
+                () => typeof processActiveRetalMonitors === 'function' ? processActiveRetalMonitors() : undefined,
+                () => typeof activeRetalMonitors !== 'undefined' && activeRetalMonitors.size > 0
+            );
             if (mongoose.connection.readyState === 1) {
+                await loadActiveRetalMonitorsFromMongo();
                 retalEngine.startRetalWatcher(
                     getKeys,
                     mongoose.connection.db,
                     handleMemberAttackedAlert
                 ).catch(e => console.warn('[RetalWatcher] Start error:', e.message));
             } else {
-                mongoose.connection.once('connected', () => {
+                mongoose.connection.once('connected', async () => {
+                    await loadActiveRetalMonitorsFromMongo();
                     retalEngine.startRetalWatcher(
                         getKeys,
                         mongoose.connection.db,
