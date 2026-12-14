@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#0d1117">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="FactionOS">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="application-name" content="FactionOS">
+    <meta name="format-detection" content="telephone=no">
+
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+    <link rel="apple-touch-icon" href="/icons/icon-180.png">
+    <title>Auction House Tracker | FactionOS</title>
+    <meta name="description" content="Live Torn City Ranked War Weapon & Armor Auction House Scanner with Bonus Tiering, Sales Comps & Deal Verdicts.">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/global.css?v=4.4.0">
+
+    <script src="/auth-gate.js?v=4.4.0"></script>
+    <script src="/global_settings.js?v=4.4.0"></script>
+    <script src="/global-topbar.js?v=4.5.0"></script>
+    <script src="/friday-helper.js?v=4.5.0" defer></script>
+    <script src="/pwa-helper.js?v=1.3.0" defer></script>
+    <script src="/instant-nav.js?v=1.0.0" defer></script>
+
+    <style>
+        .auction-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 14px;
+            margin-bottom: 18px;
+        }
+        .auction-header-left h1 {
+            margin: 0;
+            font-size: 1.45rem;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .auction-header-left p {
+            margin: 4px 0 0;
+            font-size: 0.84rem;
+            color: var(--text-secondary);
+        }
+        .auction-header-right {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .live-status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 12px;
+            border-radius: 999px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-default);
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            font-family: var(--font-mono);
+        }
+        .live-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #10b981;
+            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+            animation: livePulse 2s infinite;
+        }
+        @keyframes livePulse {
+            0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+        .count-pill {
+            padding: 6px 12px;
+            border-radius: 999px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            font-family: var(--font-mono);
+        }
+
+        /* Sticky 2-Row Filter Bar */
+        .sticky-filter-bar {
+            position: sticky;
+            top: calc(var(--topbar-height, 54px) + 8px);
+            z-index: 30;
+            background: rgba(12, 16, 23, 0.94);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border-default);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+            margin-bottom: 16px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        body.light-mode .sticky-filter-bar {
+            background: rgba(255, 255, 255, 0.95);
+        }
+        .filter-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .filter-row-bottom {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            padding-top: 8px;
+            border-top: 1px solid var(--border-subtle);
+        }
+        .search-input-wrap {
+            position: relative;
+            flex: 1 1 210px;
+            max-width: 280px;
+        }
+        .search-input-wrap input {
+            width: 100%;
+            padding: 7px 12px 7px 32px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border-default);
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+            font-size: 0.84rem;
+            outline: none;
+            transition: border-color var(--transition-fast);
+        }
+        .search-input-wrap input:focus {
+            border-color: var(--accent-cobalt);
+        }
+        .search-icon {
+            position: absolute;
+            left: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-tertiary);
+            font-size: 0.85rem;
+            pointer-events: none;
+        }
+        .pill-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background: var(--bg-elevated);
+            padding: 3px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border-subtle);
+            flex-wrap: wrap;
+        }
+        .filter-pill {
+            border: 1px solid transparent;
+            background: transparent;
+            color: var(--text-secondary);
+            padding: 5px 10px;
+            border-radius: 6px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all var(--transition-fast);
+            white-space: nowrap;
+        }
+        .filter-pill:hover {
+            color: var(--text-primary);
+            background: rgba(255, 255, 255, 0.05);
+        }
+        .filter-pill.active {
+            background: var(--accent-cobalt-dim);
+            color: #60a5fa;
+            border-color: var(--accent-cobalt-border);
+        }
+        .filter-pill.rarity-yellow.active {
+            background: rgba(234, 179, 8, 0.16);
+            color: #facc15;
+            border-color: rgba(234, 179, 8, 0.45);
+        }
+        .filter-pill.rarity-orange.active {
+            background: rgba(249, 115, 22, 0.16);
+            color: #fb923c;
+            border-color: rgba(249, 115, 22, 0.45);
+        }
+        .filter-pill.rarity-red.active {
+            background: rgba(239, 68, 68, 0.16);
+            color: #f87171;
+            border-color: rgba(239, 68, 68, 0.45);
+        }
+        .filter-select {
+            padding: 6px 10px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border-default);
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+            font-size: 0.8rem;
+            font-weight: 600;
+            outline: none;
+            cursor: pointer;
+        }
+        .deals-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+            padding: 5px 10px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-elevated);
+            user-select: none;
+        }
+        .deals-toggle input {
+            accent-color: #10b981;
+            width: 15px;
+            height: 15px;
+            cursor: pointer;
+        }
+        .clear-filters-btn {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 0.8rem;
+            font-weight: 700;
+            cursor: pointer;
+            padding: 4px 8px;
+            border-radius: 6px;
+        }
+        .clear-filters-btn:hover {
+            color: var(--text-primary);
+            background: var(--bg-elevated);
+        }
+
+        /* Main Listings Feed (Spacious 4-Zone Card-Row Layout) */
+        .listings-feed {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .auction-card {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 16px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-left-width: 3px;
+            border-left-style: solid;
+            border-radius: var(--radius-md);
+            cursor: pointer;
+            transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+        }
+        .auction-card:hover {
+            background: var(--bg-elevated);
+            border-color: var(--border-strong);
+            transform: translateY(-1px);
+        }
+        .auction-card.rarity-yellow { border-left-color: #eab308; }
+        .auction-card.rarity-orange { border-left-color: #f97316; }
+        .auction-card.rarity-red { border-left-color: #ef4444; }
+
+        /* 4 Zones */
+        .zone-identity {
+            flex: 0 0 28%;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .item-thumb {
+            width: 58px;
+            height: 44px;
+            border-radius: var(--radius-sm);
+            background: var(--bg-overlay);
+            border: 1px solid var(--border-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            overflow: hidden;
+        }
+        .item-thumb img {
+            max-width: 52px;
+            max-height: 38px;
+            object-fit: contain;
+        }
+        .identity-text {
+            min-width: 0;
+        }
+        .item-title {
+            font-size: 0.96rem;
+            font-weight: 800;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .identity-sub {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-top: 5px;
+            font-size: 0.76rem;
+            color: var(--text-secondary);
+        }
+        .rarity-label {
+            font-weight: 700;
+            text-transform: capitalize;
+        }
+        .rarity-label.yellow { color: #facc15; }
+        .rarity-label.orange { color: #fb923c; }
+        .rarity-label.red { color: #f87171; }
+        .quality-pill {
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border-subtle);
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .zone-stats {
+            flex: 0 0 20%;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .stat-row {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .stat-row-head {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.74rem;
+            font-weight: 700;
+            font-family: var(--font-mono);
+            color: var(--text-secondary);
+        }
+        .stat-row-head span:last-child {
+            color: var(--text-primary);
+        }
+        .stat-bar-track {
+            height: 5px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.07);
+            overflow: hidden;
+        }
+        .stat-bar-fill {
+            height: 100%;
+            border-radius: 999px;
+        }
+        .stat-bar-fill.dmg { background: linear-gradient(90deg, #ef4444, #f97316); }
+        .stat-bar-fill.acc { background: linear-gradient(90deg, #3b82f6, #06b6d4); }
+        .stat-bar-fill.arm { background: linear-gradient(90deg, #10b981, #3b82f6); }
+
+        .zone-bonus {
+            flex: 0 0 24%;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .bonus-headline {
+            font-size: 0.9rem;
+            font-weight: 800;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .bonus-secondary {
+            font-size: 0.74rem;
+            color: var(--text-secondary);
+            font-weight: 600;
+        }
+        .bonus-meta {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .tier-badge {
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+        }
+        .tier-S { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.45); }
+        .tier-A { background: rgba(139, 92, 246, 0.18); color: #a78bfa; border: 1px solid rgba(139, 92, 246, 0.45); }
+        .tier-B { background: rgba(59, 130, 246, 0.16); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); }
+        .tier-C { background: rgba(100, 116, 139, 0.18); color: #94a3b8; border: 1px solid rgba(100, 116, 139, 0.35); }
+        .roll-label {
+            font-size: 0.76rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+        }
+
+        .zone-pricing {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 6px;
+            text-align: right;
+        }
+        .pricing-top {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+        }
+        .verdict-badge {
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            font-family: var(--font-mono);
+            letter-spacing: 0.03em;
+            white-space: nowrap;
+        }
+        .verdict-STEAL { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.5); }
+        .verdict-GOOD { background: rgba(6, 182, 212, 0.18); color: #22d3ee; border: 1px solid rgba(6, 182, 212, 0.45); }
+        .verdict-FAIR { background: rgba(100, 116, 139, 0.18); color: #cbd5e1; border: 1px solid rgba(100, 116, 139, 0.38); }
+        .verdict-OVERPRICED { background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.45); }
+
+        .countdown-pill {
+            font-family: var(--font-mono);
+            font-size: 0.76rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.04);
+            white-space: nowrap;
+        }
+        .countdown-pill.soon { color: #fb923c; background: rgba(249, 115, 22, 0.12); }
+        .countdown-pill.urgent { color: #f87171; background: rgba(239, 68, 68, 0.16); }
+
+        .current-bid {
+            font-size: 1.12rem;
+            font-weight: 900;
+            font-family: var(--font-mono);
+            color: var(--text-primary);
+            letter-spacing: -0.02em;
+        }
+        .est-worth {
+            font-size: 0.76rem;
+            color: var(--text-secondary);
+            font-family: var(--font-mono);
+        }
+        .open-torn-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 5px 10px;
+            border-radius: 6px;
+            border: 1px solid var(--border-default);
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+            font-size: 0.76rem;
+            font-weight: 700;
+            text-decoration: none;
+            transition: all var(--transition-fast);
+        }
+        .open-torn-btn:hover {
+            border-color: var(--accent-cobalt);
+            color: #60a5fa;
+        }
+
+        /* Skeleton & Empty States */
+        .skeleton-card {
+            height: 92px;
+            border-radius: var(--radius-md);
+            background: linear-gradient(90deg, var(--bg-surface) 25%, var(--bg-elevated) 50%, var(--bg-surface) 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.4s infinite;
+            border: 1px solid var(--border-subtle);
+        }
+        @keyframes shimmer {
+            0% { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+        .empty-state {
+            text-align: center;
+            padding: 56px 20px;
+            background: var(--bg-surface);
+            border: 1px dashed var(--border-default);
+            border-radius: var(--radius-md);
+            color: var(--text-secondary);
+        }
+        .empty-state h3 {
+            margin: 0 0 8px;
+            color: var(--text-primary);
+        }
+
+        /* Slide-Over Detail Drawer */
+        .drawer-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.62);
+            backdrop-filter: blur(4px);
+            z-index: 200;
+            display: none;
+            justify-content: flex-end;
+        }
+        .drawer-backdrop.open {
+            display: flex;
+        }
+        .detail-drawer {
+            width: min(460px, 100vw);
+            height: 100%;
+            background: var(--bg-surface);
+            border-left: 1px solid var(--border-default);
+            box-shadow: -12px 0 36px rgba(0, 0, 0, 0.5);
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+            animation: slideInRight 0.2s ease-out;
+        }
+        @keyframes slideInRight {
+            from { transform: translateX(30px); opacity: 0.4; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        .drawer-header {
+            padding: 18px 20px;
+            border-bottom: 1px solid var(--border-subtle);
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 12px;
+            position: sticky;
+            top: 0;
+            background: var(--bg-surface);
+            z-index: 5;
+        }
+        .drawer-close {
+            border: 1px solid var(--border-default);
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+            border-radius: 8px;
+            padding: 6px 10px;
+            cursor: pointer;
+            font-weight: 700;
+        }
+        .drawer-body {
+            padding: 18px 20px 28px;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+        .drawer-section {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-sm);
+            padding: 14px;
+        }
+        .drawer-section h4 {
+            margin: 0 0 10px;
+            font-size: 0.78rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-tertiary);
+        }
+        .breakdown-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.84rem;
+            padding: 5px 0;
+            border-bottom: 1px solid var(--border-subtle);
+        }
+        .breakdown-row:last-child {
+            border-bottom: none;
+            font-weight: 800;
+            padding-top: 8px;
+        }
+        .history-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 0;
+            border-bottom: 1px solid var(--border-subtle);
+            font-size: 0.82rem;
+        }
+        .history-row:last-child { border-bottom: none; }
+
+        /* Responsive */
+        @media (max-width: 960px) {
+            .auction-card {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 12px;
+            }
+            .zone-identity, .zone-stats, .zone-bonus, .zone-pricing {
+                flex: none;
+                width: 100%;
+                align-items: flex-start;
+                text-align: left;
+            }
+            .pricing-top {
+                justify-content: flex-start;
+            }
+        }
+    </style>
+</head>
+<body>
+    <nav class="sidebar" id="app-sidebar">
+        <div class="sidebar-header">
+            <div class="sidebar-logo">
+                <span class="brand-icon">🕷️</span>
+                <span class="brand-text">FactionOS</span>
+            </div>
+            <div class="sidebar-actions">
+                <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark/Light Mode" aria-label="Toggle Dark/Light Mode"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button>
+                <button type="button" class="toggle-btn" onclick="toggleSidebar()" title="Collapse Sidebar" aria-label="Collapse Sidebar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+            </div>
+        </div>
+        <div class="nav-items">
+            <div class="nav-section-title">Live Operations</div>
+            <a href="/" class="nav-link"><span class="nav-icon">📡</span> <span class="nav-text">Live Warboard</span></a>
+            <a href="/chain.html" class="nav-link"><span class="nav-icon">🔗</span> <span class="nav-text">Chain Sentinel</span></a>
+            <a href="/dashboard.html" class="nav-link" id="nav-link-overview"><span class="nav-icon">📊</span> <span class="nav-text">Operations Overview</span></a>
+            <a href="/armory.html" class="nav-link" id="nav-link-armory"><span class="nav-icon">🛡️</span> <span class="nav-text">Armory &amp; Logistics</span> <span class="nav-badge" id="nav-armory-badge" style="display:none;"></span></a>
+            <a href="/gym-stats.html" class="nav-link"><span class="nav-icon">🏋️</span> <span class="nav-text">Gym &amp; Stat Tracker</span></a>
+            <a href="/payout.html" class="nav-link"><span class="nav-icon">💰</span> <span class="nav-text">War Payouts</span></a>
+            <a href="/oc.html" class="nav-link"><span class="nav-icon">💼</span> <span class="nav-text">OC Manager</span></a>
+
+            <div class="nav-section-title">Tactical Desk</div>
+            <a href="/travel.html" class="nav-link"><span class="nav-icon">🌍</span> <span class="nav-text">Travel Profit Desk</span></a>
+            <a href="/auctions.html" class="nav-link active"><span class="nav-icon">🔨</span> <span class="nav-text">Auction Tracker</span></a>
+            <a href="/crimes.html" class="nav-link"><span class="nav-icon">🕵️</span> <span class="nav-text">Crime &amp; Level Analytics</span></a>
+            <a href="/company.html" class="nav-link"><span class="nav-icon">🏢</span> <span class="nav-text">Company Hub</span></a>
+            <a href="/gamble.html" class="nav-link"><span class="nav-icon">🎰</span> <span class="nav-text">Casino Analytics</span></a>
+
+            <div class="nav-section-title">Intelligence &amp; Alerts</div>
+            <a href="/discord.html" class="nav-link"><span class="nav-icon">📢</span> <span class="nav-text">Discord Sentinel</span></a>
+            <a href="/bugs.html" class="nav-link"><span class="nav-icon">🐛</span> <span class="nav-text">Bug Tracker</span></a>
+        </div>
+    </nav>
+
+    <div class="main-wrapper">
+        <header class="app-topbar">
+            <div class="topbar-left">
+                <button class="toggle-btn" onclick="toggleSidebar()" title="Toggle Sidebar" id="mobile-nav-toggle" style="display:none;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+                <div class="topbar-crumb">
+                    <span>TACTICAL DESK</span> / <strong style="color:var(--text-primary);">AUCTION HOUSE TRACKER</strong>
+                </div>
+            </div>
+            <div class="topbar-right">
+                <div class="tct-clock-chip" title="Torn City Time (TCT)">
+                    <span class="tct-label">TCT</span>
+                    <span id="global-tct-clock">--:--:--</span>
+                </div>
+                <div class="telemetry-chip live-ws" id="global-ws-badge" title="Data Feed Status">
+                    <span class="pulse-indicator"></span>
+                    <span id="global-ws-status">LIVE WS</span>
+                </div>
+                <button class="btn btn-secondary btn-sm" onclick="openGlobalSettings ? openGlobalSettings() : openSettings()" title="Settings" style="padding:4px 8px;">⚙️</button>
+            </div>
+        </header>
+
+        <main class="main-content">
+            <div class="auction-header">
+                <div class="auction-header-left">
+                    <h1><span>🔨</span> Auction House Tracker</h1>
+                    <p>Live RW Weapon &amp; Armor Deal Scanner</p>
+                </div>
+                <div class="auction-header-right">
+                    <div class="live-status-pill" id="live-updated-pill">
+                        <span class="live-dot"></span>
+                        <span id="updated-ago-text">Loading...</span>
+                    </div>
+                    <div class="count-pill" id="total-count-pill">0 Active</div>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-auctions" onclick="manualRefreshAuctions()">↻ Refresh</button>
+                </div>
+            </div>
+
+            <!-- Sticky Filter & Sort Bar -->
+            <div class="sticky-filter-bar">
+                <div class="filter-row">
+                    <div class="search-input-wrap">
+                        <span class="search-icon">🔍</span>
+                        <input type="text" id="filter-search" placeholder="Search ArmaLite, Enfield, Riot..." oninput="applyFiltersAndRender()">
+                    </div>
+
+                    <div class="pill-group" id="category-pills">
+                        <button type="button" class="filter-pill active" data-cat="All" onclick="setCategory('All')">All</button>
+                        <button type="button" class="filter-pill" data-cat="Primary" onclick="setCategory('Primary')">Primary</button>
+                        <button type="button" class="filter-pill" data-cat="Secondary" onclick="setCategory('Secondary')">Secondary</button>
+                        <button type="button" class="filter-pill" data-cat="Melee" onclick="setCategory('Melee')">Melee</button>
+                        <button type="button" class="filter-pill" data-cat="Armor" onclick="setCategory('Armor')">Armor</button>
+                    </div>
+
+                    <div class="pill-group" id="rarity-pills">
+                        <button type="button" class="filter-pill rarity-yellow" data-rarity="yellow" onclick="toggleRarity('yellow')">Yellow</button>
+                        <button type="button" class="filter-pill rarity-orange" data-rarity="orange" onclick="toggleRarity('orange')">Orange</button>
+                        <button type="button" class="filter-pill rarity-red" data-rarity="red" onclick="toggleRarity('red')">Red</button>
+                    </div>
+
+                    <select id="filter-bonus" class="filter-select" onchange="applyFiltersAndRender()">
+                        <option value="">All Bonuses</option>
+                    </select>
+
+                    <label class="deals-toggle">
+                        <input type="checkbox" id="filter-deals-only" onchange="applyFiltersAndRender()">
+                        <span>Deals Only</span>
+                    </label>
+                </div>
+
+                <div class="filter-row-bottom">
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                        <label for="sort-select" style="font-size:0.78rem;font-weight:700;color:var(--text-tertiary);text-transform:uppercase;">Sort:</label>
+                        <select id="sort-select" class="filter-select" onchange="applyFiltersAndRender()">
+                            <option value="ending">Ending Soonest</option>
+                            <option value="deal">Best Deal (% Under Value)</option>
+                            <option value="bid_asc">Lowest Bid</option>
+                            <option value="est_desc">Highest Est. Value</option>
+                            <option value="quality_desc">Highest Quality %</option>
+                        </select>
+                        <span id="visible-count-label" style="font-size:0.78rem;color:var(--text-secondary);font-family:var(--font-mono);"></span>
+                    </div>
+                    <button type="button" class="clear-filters-btn" onclick="clearAllFilters()">Clear Filters</button>
+                </div>
+            </div>
+
+            <!-- Main Listings Feed -->
+            <div id="listings-feed" class="listings-feed">
+                <div class="skeleton-card"></div>
+                <div class="skeleton-card"></div>
+                <div class="skeleton-card"></div>
+                <div class="skeleton-card"></div>
+                <div class="skeleton-card"></div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Slide-Over Detail Drawer -->
+    <div class="drawer-backdrop" id="drawer-backdrop" onclick="closeDetailDrawer(event)">
+        <aside class="detail-drawer" onclick="event.stopPropagation()">
+            <div class="drawer-header">
+                <div>
+                    <div id="drawer-item-title" style="font-size:1.1rem;font-weight:800;color:var(--text-primary);">Item Details</div>
+                    <div id="drawer-item-sub" style="font-size:0.8rem;color:var(--text-secondary);margin-top:3px;"></div>
+                </div>
+                <button type="button" class="drawer-close" onclick="closeDetailDrawer()">✕</button>
+            </div>
+            <div class="drawer-body" id="drawer-body"></div>
+        </aside>
+    </div>
+
+    <script>
+        let allListings = [];
+        let lastUpdatedMs = 0;
+        let activeCategory = 'All';
+        let activeRarities = new Set();
+
+        function escHtml(s) {
+            return String(s || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function fmtMoney(n) {
+            return '$' + Number(n || 0).toLocaleString('en-US');
+        }
+
+        function fmtCompactMoney(n) {
+            const v = Number(n || 0);
+            if (v >= 1_000_000_000) return '$' + (v / 1_000_000_000).toFixed(2).replace(/\.00$/, '') + 'B';
+            if (v >= 1_000_000) return '$' + (v / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
+            if (v >= 1_000) return '$' + (v / 1_000).toFixed(0) + 'K';
+            return '$' + v.toLocaleString('en-US');
+        }
+
+        function fmtCountdown(endTs) {
+            const diff = Math.max(0, Number(endTs || 0) - Math.floor(Date.now() / 1000));
+            if (diff <= 0) return { text: 'Ended', cls: 'urgent' };
+            const d = Math.floor(diff / 86400);
+            const h = Math.floor((diff % 86400) / 3600);
+            const m = Math.floor((diff % 3600) / 60);
+            const s = diff % 60;
+            let text = '';
+            if (d > 0) text = `${d}d ${h}h`;
+            else if (h > 0) text = `${h}h ${m}m`;
+            else text = `${m}m ${s}s`;
+
+            let cls = '';
+            if (diff < 600) cls = 'urgent';
+            else if (diff < 3600) cls = 'soon';
+            return { text, cls };
+        }
+
+        function updateLastUpdatedText() {
+            const el = document.getElementById('updated-ago-text');
+            if (!el) return;
+            if (!lastUpdatedMs) {
+                el.textContent = 'Syncing...';
+                return;
+            }
+            const sec = Math.max(0, Math.floor((Date.now() - lastUpdatedMs) / 1000));
+            el.textContent = sec < 60 ? `Updated ${sec}s ago` : `Updated ${Math.floor(sec / 60)}m ago`;
+        }
+
+        function updateLiveCountdowns() {
+            document.querySelectorAll('[data-end-ts]').forEach(el => {
+                const ts = Number(el.getAttribute('data-end-ts') || 0);
+                const { text, cls } = fmtCountdown(ts);
+                el.textContent = text;
+                el.className = `countdown-pill ${cls}`;
+            });
+        }
+
+        function populateBonusDropdown(listings) {
+            const sel = document.getElementById('filter-bonus');
+            if (!sel) return;
+            const current = sel.value;
+            const names = new Set();
+            for (const l of listings) {
+                for (const b of (l.bonuses || [])) {
+                    if (b.name && b.name !== 'None') names.add(b.name);
+                }
+            }
+            const sorted = [...names].sort((a, b) => a.localeCompare(b));
+            sel.innerHTML = `<option value="">All Bonuses</option>` +
+                sorted.map(n => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join('');
+            if (sorted.includes(current)) sel.value = current;
+        }
+
+        function setCategory(cat) {
+            activeCategory = cat;
+            document.querySelectorAll('#category-pills .filter-pill').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.cat === cat);
+            });
+            applyFiltersAndRender();
+        }
+
+        function toggleRarity(r) {
+            if (activeRarities.has(r)) activeRarities.delete(r);
+            else activeRarities.add(r);
+            document.querySelectorAll('#rarity-pills .filter-pill').forEach(btn => {
+                btn.classList.toggle('active', activeRarities.has(btn.dataset.rarity));
+            });
+            applyFiltersAndRender();
+        }
+
+        function clearAllFilters() {
+            document.getElementById('filter-search').value = '';
+            document.getElementById('filter-bonus').value = '';
+            document.getElementById('filter-deals-only').checked = false;
+            document.getElementById('sort-select').value = 'ending';
+            activeCategory = 'All';
+            activeRarities.clear();
+            document.querySelectorAll('#category-pills .filter-pill').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.cat === 'All');
+            });
+            document.querySelectorAll('#rarity-pills .filter-pill').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            applyFiltersAndRender();
+        }
+
+        function getFilteredSortedListings() {
+            const q = (document.getElementById('filter-search').value || '').trim().toLowerCase();
+            const bonusFilter = document.getElementById('filter-bonus').value;
+            const dealsOnly = document.getElementById('filter-deals-only').checked;
+            const sortBy = document.getElementById('sort-select').value;
+
+            const filtered = allListings.filter(item => {
+                if (activeCategory !== 'All' && item.category !== activeCategory) return false;
+                if (activeRarities.size > 0 && !activeRarities.has(item.rarity)) return false;
+                if (dealsOnly && item.dealVerdict !== 'STEAL' && item.dealVerdict !== 'GOOD DEAL') return false;
+                if (bonusFilter) {
+                    const hasB = (item.bonuses || []).some(b => b.name === bonusFilter);
+                    if (!hasB) return false;
+                }
+                if (q) {
+                    const hay = `${item.item_name} ${item.category} ${item.sub_type || ''} ${item.bonus_name} ${item.rarity}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
+
+            filtered.sort((a, b) => {
+                if (sortBy === 'deal') return (a.percentDiff - b.percentDiff) || (a.end_timestamp - b.end_timestamp);
+                if (sortBy === 'bid_asc') return a.current_bid - b.current_bid;
+                if (sortBy === 'est_desc') return b.estimated_worth - a.estimated_worth;
+                if (sortBy === 'quality_desc') return b.quality - a.quality;
+                return a.end_timestamp - b.end_timestamp;
+            });
+
+            return filtered;
+        }
+
+        function verdictClass(verdict) {
+            if (verdict === 'STEAL') return 'verdict-STEAL';
+            if (verdict === 'GOOD DEAL') return 'verdict-GOOD';
+            if (verdict === 'OVERPRICED') return 'verdict-OVERPRICED';
+            return 'verdict-FAIR';
+        }
+
+        function renderListings(list) {
+            const feed = document.getElementById('listings-feed');
+            const countLabel = document.getElementById('visible-count-label');
+            if (countLabel) {
+                countLabel.textContent = `Showing ${list.length} of ${allListings.length} listings`;
+            }
+
+            if (!list.length) {
+                feed.innerHTML = `
+                    <div class="empty-state">
+                        <h3>No auctions match your filters</h3>
+                        <p style="margin-bottom:14px;">Try widening your rarity, bonus, or search filters.</p>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="clearAllFilters()">Reset All Filters</button>
+                    </div>`;
+                return;
+            }
+
+            feed.innerHTML = list.map(item => {
+                const isArmor = item.category === 'Armor';
+                const statsHtml = isArmor
+                    ? `<div class="stat-row">
+                           <div class="stat-row-head"><span>ARMOR</span><span>${item.stats?.armor ?? '—'}</span></div>
+                           <div class="stat-bar-track"><div class="stat-bar-fill arm" style="width:${Math.min(100, Number(item.stats?.armor || 0))}%"></div></div>
+                       </div>
+                       <div style="font-size:0.73rem;color:var(--text-tertiary);">${escHtml(item.sub_type || 'Armor Piece')}</div>`
+                    : `<div class="stat-row">
+                           <div class="stat-row-head"><span>DMG</span><span>${item.stats?.damage ?? '—'}</span></div>
+                           <div class="stat-bar-track"><div class="stat-bar-fill dmg" style="width:${Math.min(100, Number(item.stats?.damage || 0))}%"></div></div>
+                       </div>
+                       <div class="stat-row">
+                           <div class="stat-row-head"><span>ACC</span><span>${item.stats?.accuracy ?? '—'}</span></div>
+                           <div class="stat-bar-track"><div class="stat-bar-fill acc" style="width:${Math.min(100, Number(item.stats?.accuracy || 0))}%"></div></div>
+                       </div>`;
+
+                const primary = (item.bonuses && item.bonuses[0]) || null;
+                const secondary = (item.bonuses && item.bonuses.length > 1) ? item.bonuses.slice(1) : [];
+                const bonusText = primary ? `${escHtml(primary.name)} ${primary.value ? primary.value + '%' : ''}` : 'No Bonus';
+                const secHtml = secondary.length
+                    ? `<div class="bonus-secondary">+ ${secondary.map(b => `${escHtml(b.name)} ${b.value ? b.value + '%' : ''}`).join(', ')}</div>`
+                    : '';
+
+                const tier = item.bonusRating?.bonusTier || 'C';
+                const rollStr = item.bonusRating?.rollStrength || 'Mid Roll';
+                const diffStr = `${item.percentDiff > 0 ? '+' : ''}${item.percentDiff}%`;
+                const countdown = fmtCountdown(item.end_timestamp);
+                const fallbackSvg = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="36" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.6"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/></svg>')}`;
+
+                return `
+                <article class="auction-card rarity-${escHtml(item.rarity)}" onclick="openDetailDrawer('${escHtml(item.id)}')">
+                    <div class="zone-identity">
+                        <div class="item-thumb">
+                            <img src="${escHtml(item.image_url)}" alt="${escHtml(item.item_name)}" loading="lazy" onerror="this.onerror=null;this.src='${fallbackSvg}'">
+                        </div>
+                        <div class="identity-text">
+                            <div class="item-title" title="${escHtml(item.item_name)}">${escHtml(item.item_name)}</div>
+                            <div class="identity-sub">
+                                <span class="rarity-label ${escHtml(item.rarity)}">${escHtml(item.rarity)}</span>
+                                <span>•</span>
+                                <span>${escHtml(item.category)}</span>
+                                <span class="quality-pill">${Number(item.quality || 0).toFixed(1)}% Q</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="zone-stats">
+                        ${statsHtml}
+                    </div>
+
+                    <div class="zone-bonus">
+                        <div class="bonus-headline">${bonusText}</div>
+                        ${secHtml}
+                        <div class="bonus-meta">
+                            <span class="tier-badge tier-${escHtml(tier)}">${escHtml(tier)}-Tier</span>
+                            <span class="roll-label">${escHtml(rollStr)}</span>
+                        </div>
+                    </div>
+
+                    <div class="zone-pricing">
+                        <div class="pricing-top">
+                            <span class="verdict-badge ${verdictClass(item.dealVerdict)}">${escHtml(item.dealVerdict)} ${diffStr}</span>
+                            <span class="countdown-pill ${countdown.cls}" data-end-ts="${item.end_timestamp}">${countdown.text}</span>
+                        </div>
+                        <div class="current-bid">${fmtMoney(item.current_bid)}</div>
+                        <div class="est-worth" title="Source: ${escHtml(item.estimateSource)}">
+                            Est. Worth: ${fmtCompactMoney(item.estimated_worth)} · ${escHtml(item.estimateSource)}
+                        </div>
+                        <a href="${escHtml(item.torn_url)}" target="_blank" rel="noopener noreferrer" class="open-torn-btn" onclick="event.stopPropagation()">Open in Torn ↗</a>
+                    </div>
+                </article>`;
+            }).join('');
+        }
+
+        function applyFiltersAndRender() {
+            const list = getFilteredSortedListings();
+            renderListings(list);
+        }
+
+        async function loadAuctions() {
+            try {
+                const res = await fetch('/api/auctions');
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                allListings = Array.isArray(data.listings) ? data.listings : [];
+                lastUpdatedMs = data.lastUpdated || Date.now();
+                document.getElementById('total-count-pill').textContent = `${allListings.length} Active`;
+                populateBonusDropdown(allListings);
+                updateLastUpdatedText();
+                applyFiltersAndRender();
+            } catch (err) {
+                document.getElementById('listings-feed').innerHTML = `
+                    <div class="empty-state">
+                        <h3>Unable to load auctions</h3>
+                        <p style="margin-bottom:14px;">${escHtml(err.message)}</p>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="loadAuctions()">Retry</button>
+                    </div>`;
+            }
+        }
+
+        async function manualRefreshAuctions() {
+            const btn = document.getElementById('btn-refresh-auctions');
+            if (btn) { btn.disabled = true; btn.textContent = '↻ Refreshing...'; }
+            try {
+                const res = await fetch('/api/auctions/refresh', { method: 'POST' });
+                if (res.ok) {
+                    const data = await res.json();
+                    allListings = Array.isArray(data.listings) ? data.listings : [];
+                    lastUpdatedMs = data.lastUpdated || Date.now();
+                    document.getElementById('total-count-pill').textContent = `${allListings.length} Active`;
+                    populateBonusDropdown(allListings);
+                    updateLastUpdatedText();
+                    applyFiltersAndRender();
+                }
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = '↻ Refresh'; }
+            }
+        }
+
+        async function openDetailDrawer(listingId) {
+            const item = allListings.find(x => String(x.id) === String(listingId));
+            if (!item) return;
+
+            const backdrop = document.getElementById('drawer-backdrop');
+            const titleEl = document.getElementById('drawer-item-title');
+            const subEl = document.getElementById('drawer-item-sub');
+            const bodyEl = document.getElementById('drawer-body');
+
+            titleEl.textContent = item.item_name;
+            subEl.textContent = `${item.rarity.toUpperCase()} • ${item.category} • ${item.quality}% Quality • ${item.bids} Bids`;
+
+            const b = item.valuationBreakdown || {};
+            const breakdownRows = b.source === 'Sales Data'
+                ? `
+                    <div class="breakdown-row"><span>Valuation Method</span><span>Sales Data (${b.compsCount} comps)</span></div>
+                    <div class="breakdown-row"><span>Median Sold Price</span><span>${fmtMoney(b.medianPrice)}</span></div>
+                    <div class="breakdown-row"><span>Quality Adjustment</span><span>${b.qualityAdjustmentPct >= 0 ? '+' : ''}${b.qualityAdjustmentPct}%</span></div>
+                    <div class="breakdown-row"><span>Estimated Worth</span><span>${fmtMoney(item.estimated_worth)}</span></div>
+                  `
+                : `
+                    <div class="breakdown-row"><span>Base Item Value</span><span>${fmtMoney(b.baseItemValue)}</span></div>
+                    <div class="breakdown-row"><span>Rarity Multiplier (${escHtml(item.rarity)})</span><span>×${b.rarityMultiplier} (${fmtMoney(b.rarityScaledBase)})</span></div>
+                    <div class="breakdown-row"><span>Bonus Tier &amp; Roll</span><span>+${fmtMoney(b.primaryBonusValue + (b.secondaryBonusValue || 0))}</span></div>
+                    <div class="breakdown-row"><span>Quality Adjustment</span><span>${b.qualityAdjustment >= 0 ? '+' : ''}${fmtMoney(b.qualityAdjustment)}</span></div>
+                    <div class="breakdown-row"><span>Estimated Worth</span><span>${fmtMoney(item.estimated_worth)}</span></div>
+                  `;
+
+            const bonusesHtml = (item.bonuses || []).length
+                ? item.bonuses.map(bn => `
+                    <div style="margin-bottom:8px;">
+                        <div style="font-weight:800;color:var(--text-primary);">${escHtml(bn.name)} ${bn.value ? bn.value + '%' : ''} <span class="tier-badge tier-${escHtml(bn.bonusTier)}" style="margin-left:6px;">${escHtml(bn.bonusTier)}-Tier · ${escHtml(bn.rollStrength)}</span></div>
+                        <div style="font-size:0.82rem;color:var(--text-secondary);margin-top:3px;">${escHtml(bn.description || 'Ranked War bonus')}</div>
+                    </div>`).join('')
+                : '<div style="color:var(--text-secondary);font-size:0.84rem;">No special bonuses on this item.</div>';
+
+            bodyEl.innerHTML = `
+                <div class="drawer-section">
+                    <h4>Stats &amp; Bonuses</h4>
+                    <div style="display:flex;gap:16px;flex-wrap:wrap;font-family:var(--font-mono);font-size:0.84rem;margin-bottom:12px;">
+                        ${item.category === 'Armor'
+                            ? `<span>ARMOR: <strong>${item.stats?.armor ?? '—'}</strong></span>`
+                            : `<span>DMG: <strong>${item.stats?.damage ?? '—'}</strong></span><span>ACC: <strong>${item.stats?.accuracy ?? '—'}</strong></span>`}
+                        <span>QUALITY: <strong>${item.quality}%</strong></span>
+                    </div>
+                    ${bonusesHtml}
+                </div>
+
+                <div class="drawer-section">
+                    <h4>Valuation Breakdown (${escHtml(item.estimateSource)})</h4>
+                    ${breakdownRows}
+                </div>
+
+                <div class="drawer-section">
+                    <h4>Recent Recorded Sales</h4>
+                    <div id="drawer-history-list" style="color:var(--text-secondary);font-size:0.82rem;">Loading recent sales...</div>
+                </div>
+
+                <a href="${escHtml(item.torn_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="text-align:center;text-decoration:none;">Open in Torn Auction House ↗</a>
+            `;
+
+            backdrop.classList.add('open');
+
+            try {
+                const hRes = await fetch(`/api/auctions/history/${item.item_id}?limit=15`);
+                const hData = await hRes.json();
+                const histEl = document.getElementById('drawer-history-list');
+                if (!histEl) return;
+                const rows = Array.isArray(hData.history) ? hData.history : [];
+                if (!rows.length) {
+                    histEl.textContent = 'No completed sales recorded yet for this item. History builds automatically as auctions finish.';
+                } else {
+                    histEl.innerHTML = rows.map(r => {
+                        const dt = new Date((r.timestamp || 0) * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                        return `
+                            <div class="history-row">
+                                <div>
+                                    <span class="rarity-label ${escHtml(r.rarity)}">${escHtml(r.rarity)}</span>
+                                    · <strong>${escHtml(r.bonus_name)} ${r.bonus_value ? r.bonus_value + '%' : ''}</strong>
+                                    <span style="color:var(--text-tertiary);">(${Number(r.quality || 0).toFixed(1)}% Q)</span>
+                                </div>
+                                <div style="text-align:right;font-family:var(--font-mono);">
+                                    <div style="font-weight:800;color:var(--text-primary);">${fmtMoney(r.final_price)}</div>
+                                    <div style="font-size:0.72rem;color:var(--text-tertiary);">${dt}</div>
+                                </div>
+                            </div>`;
+                    }).join('');
+                }
+            } catch (_) {
+                const histEl = document.getElementById('drawer-history-list');
+                if (histEl) histEl.textContent = 'Could not load sales history.';
+            }
+        }
+
+        function closeDetailDrawer(e) {
+            if (e && e.target && e.target.id !== 'drawer-backdrop') return;
+            document.getElementById('drawer-backdrop').classList.remove('open');
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadAuctions();
+            setInterval(updateLastUpdatedText, 1000);
+            setInterval(updateLiveCountdowns, 1000);
+            setInterval(loadAuctions, 90000);
+        });
+    </script>
+</body>
+</html>

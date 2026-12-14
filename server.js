@@ -67,6 +67,7 @@ const warboardRoomEngine = require('./warboard-room-engine');
 const warboardDeepIntel = require('./warboard-deep-intel');
 const retalEngine = require('./retal_engine');
 const promotionManager = require('./promotion-manager');
+const auctionService = require('./services/auctionService');
 promotionManager.initPromotionManager(null);
 
 const mongoose = require('mongoose');
@@ -962,6 +963,9 @@ app.get('/members.html', (req, res) => {
 
 app.get('/bazaar.html', (req, res) => {
     res.redirect(302, '/discord.html#market');
+});
+app.get('/auctions', (req, res) => {
+    res.redirect(302, '/auctions.html');
 });
 app.get(['/ai-sandbox.html', '/ai-sandbox'], (req, res) => {
     res.redirect(302, '/');
@@ -15689,6 +15693,57 @@ app.use('/api/bazaar', bazaarRoutes);
 
 const gymTrackerRoutes = require('./routes/gym-tracker');
 app.use('/api/gym-tracker', gymTrackerRoutes);
+
+// ── Torn City Auction House Tracker (RW Weapons & Armor Deal Scanner) ──
+auctionService.initAuctionService({
+    dataDir: path.join(__dirname, 'data'),
+    getCandidateKeys: () => {
+        const pool = Array.isArray(apiPoolConfig?.keys)
+            ? apiPoolConfig.keys.map(k => (typeof k === 'string' ? k : k?.key))
+            : [];
+        const linked = typeof getLinkedMemberVaultKeys === 'function' ? getLinkedMemberVaultKeys() : [];
+        return [
+            discordConfig?.apiKey,
+            TORN_API_KEY,
+            process.env.TORN_API_KEY,
+            getNextApiKey(),
+            ...pool,
+            ...linked
+        ].filter(k => typeof k === 'string' && k.trim().length >= 16);
+    }
+});
+
+app.get('/api/auctions', async (req, res) => {
+    try {
+        let payload = auctionService.getEnrichedAuctions();
+        if (!payload.lastUpdated) {
+            payload = await auctionService.refreshAuctions(false);
+        }
+        res.json(payload);
+    } catch (err) {
+        res.status(500).json({ error: err.message || 'Failed to load auction listings' });
+    }
+});
+
+app.post('/api/auctions/refresh', async (req, res) => {
+    try {
+        const payload = await auctionService.refreshAuctions(true);
+        res.json(payload);
+    } catch (err) {
+        res.status(500).json({ error: err.message || 'Failed to refresh auction listings' });
+    }
+});
+
+app.get('/api/auctions/history/:itemId', (req, res) => {
+    try {
+        const itemId = Number(req.params.itemId);
+        const limit = Math.min(30, Math.max(1, Number(req.query.limit) || 15));
+        const history = auctionService.getItemHistory(itemId, limit);
+        res.json({ itemId, count: history.length, history });
+    } catch (err) {
+        res.status(500).json({ error: err.message || 'Failed to load auction history' });
+    }
+});
 
 // Read-only Crime & Level Analytics Snapshot (hydrates Torn v1 + v2 skills, lifetime crime telemetry, HoF & public fallback; never persists Full Access keys)
 const CRIMES_V2_META = [
