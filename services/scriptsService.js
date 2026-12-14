@@ -6,6 +6,7 @@ const path = require('path');
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const CACHE_FILE = path.join(DATA_DIR, 'greasyfork_torn_scripts.json');
 const COMMUNITY_DB_FILE = path.join(DATA_DIR, 'community_scripts.json');
+const INSTALL_COUNTS_FILE = path.join(DATA_DIR, 'script_installs.json');
 const COMMUNITY_SCRIPTS_DIR = path.join(__dirname, '..', 'public', 'userscripts', 'community');
 const CUSTOM_MANIFEST = path.join(__dirname, '..', 'public', 'userscripts', 'custom-scripts.json');
 const REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000; // 12 hours
@@ -253,12 +254,35 @@ function deduplicateScripts(list) {
     return [...byKey.values()];
 }
 
+function loadInstallCounts() {
+    try {
+        if (fs.existsSync(INSTALL_COUNTS_FILE)) {
+            return JSON.parse(fs.readFileSync(INSTALL_COUNTS_FILE, 'utf8')) || {};
+        }
+    } catch (_) {}
+    return {};
+}
+
+function recordScriptInstall(idOrUrl) {
+    if (!idOrUrl) return 0;
+    const key = String(idOrUrl).trim();
+    const counts = loadInstallCounts();
+    counts[key] = Number(counts[key] || 0) + 1;
+    try {
+        if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+        fs.writeFileSync(INSTALL_COUNTS_FILE, JSON.stringify(counts, null, 2));
+    } catch (_) {}
+    return counts[key];
+}
+
 function loadCustomScripts() {
     try {
         if (!fs.existsSync(CUSTOM_MANIFEST)) return [];
         const raw = JSON.parse(fs.readFileSync(CUSTOM_MANIFEST, 'utf8'));
+        const counts = loadInstallCounts();
         return (Array.isArray(raw) ? raw : []).map(item => ({
             ...item,
+            total_installs: Number(counts[item.id] ?? counts[item.install_url] ?? 0),
             is_custom: true,
             ...autoTagScript({ ...item, is_custom: true })
         }));
@@ -272,8 +296,10 @@ function loadCommunityScripts() {
     try {
         if (!fs.existsSync(COMMUNITY_DB_FILE)) return [];
         const raw = JSON.parse(fs.readFileSync(COMMUNITY_DB_FILE, 'utf8'));
+        const counts = loadInstallCounts();
         return (Array.isArray(raw) ? raw : []).map(item => ({
             ...item,
+            total_installs: Number(counts[item.id] ?? counts[item.install_url] ?? item.total_installs ?? 0),
             is_community: true,
             source: 'community',
             author: item.author_torn_id ? `${item.author_name} [${item.author_torn_id}]` : (item.author_name || 'Community'),
@@ -772,6 +798,7 @@ module.exports = {
     getAllScripts,
     loadCommunityScripts,
     saveCommunityScripts,
+    recordScriptInstall,
     makeUniqueSlug,
     searchScripts,
     searchScriptsWithMeta,

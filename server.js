@@ -1125,6 +1125,13 @@ async function resolveAndScanSubmission(body) {
     return { ...scan, code, resolvedUrl, mode };
 }
 
+app.post('/api/scripts/track-install/:id', (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ success: false });
+    const count = scriptsService.recordScriptInstall(id);
+    res.json({ success: true, id, total_installs: count });
+});
+
 app.get('/api/scripts/code/:id', (req, res) => {
     const id = String(req.params.id || '').trim();
     const all = scriptsService.getAllScripts();

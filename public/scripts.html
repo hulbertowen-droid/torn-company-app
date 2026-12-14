@@ -956,7 +956,16 @@ function toggleInstallHelp() {
     el.style.display = el.style.display === 'none' ? 'block' : 'none';
 }
 
-function copyInstallUrl(url, btn) {
+function trackInstallClick(id) {
+    if (!id) return;
+    try {
+        if (navigator.sendBeacon) navigator.sendBeacon(`/api/scripts/track-install/${encodeURIComponent(id)}`);
+        else fetch(`/api/scripts/track-install/${encodeURIComponent(id)}`, { method: 'POST', keepalive: true }).catch(() => {});
+    } catch (_) {}
+}
+
+function copyInstallUrl(url, btn, id) {
+    if (id) trackInstallClick(id);
     const abs = url.startsWith('http') ? url : (location.origin + url);
     navigator.clipboard?.writeText(abs).then(() => {
         const orig = btn.innerHTML;
@@ -1073,11 +1082,11 @@ function buildCardHtml(s) {
             <div class="script-desc" onclick="this.classList.toggle('expanded')" title="Click to expand">${escHtml(s.description || 'No description provided.')}</div>
             <div class="script-tags">${tagsHtml}</div>
             <div class="script-actions">
-                <a href="${escHtml(s.install_url)}" target="_blank" rel="noopener" class="btn-install" title="Install .user.js in Tampermonkey / Violentmonkey">
+                <a href="${escHtml(s.install_url)}" target="_blank" rel="noopener" class="btn-install" onclick="trackInstallClick('${escHtml(s.id)}')" title="Install .user.js in Tampermonkey / Violentmonkey">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                     Install
                 </a>
-                <button type="button" class="btn-pda-copy" onclick="copyInstallUrl('${escHtml(s.install_url)}', this)" title="Copy .user.js URL for TornPDA or Tampermonkey">
+                <button type="button" class="btn-pda-copy" onclick="copyInstallUrl('${escHtml(s.install_url)}', this, '${escHtml(s.id)}')" title="Copy .user.js URL for TornPDA or Tampermonkey">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                     Copy Link
                 </button>
