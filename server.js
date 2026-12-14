@@ -990,6 +990,9 @@ app.use(express.static('public', {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
         } else if (p.endsWith('.user.js') || p.endsWith('.html') || p.endsWith('.js') || p.endsWith('.css')) {
             // Immediate fresh delivery for scripts, pages, and styles — never stale
+            if (p.endsWith('.user.js')) {
+                res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            }
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
             res.setHeader('Pragma', 'no-cache');
             res.setHeader('Expires', '0');
@@ -1004,6 +1007,58 @@ app.use(express.static('public', {
 
 app.use(express.json());
 app.use(sessionManager.resolveSessionMiddleware(userKeys));
+
+// ── Torn Scripts Hub API (Greasy Fork Catalog + FactionOS Originals + Semantic Search) ──
+const scriptsService = require('./services/scriptsService');
+scriptsService.initScriptsService();
+
+app.get('/api/scripts', (req, res) => {
+    const status = scriptsService.getStatus();
+    const scripts = scriptsService.searchScripts('', {
+        category: req.query.category || 'All',
+        pdaOnly: req.query.pdaOnly === '1' || req.query.pdaOnly === 'true',
+        updatedWithinYear: req.query.updatedWithinYear === '1' || req.query.updatedWithinYear === 'true',
+        sort: req.query.sort || 'semantic'
+    });
+    res.json({ success: true, ...status, count: scripts.length, scripts });
+});
+
+app.post('/api/scripts/refresh', async (req, res) => {
+    try {
+        await scriptsService.refreshGreasyForkCatalog();
+        const status = scriptsService.getStatus();
+        res.json({ success: true, ...status });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.get('/api/scripts/search', (req, res) => {
+    const status = scriptsService.getStatus();
+    const q = String(req.query.q || '');
+    const scripts = scriptsService.searchScripts(q, {
+        category: req.query.category || 'All',
+        pdaOnly: req.query.pdaOnly === '1' || req.query.pdaOnly === 'true',
+        updatedWithinYear: req.query.updatedWithinYear === '1' || req.query.updatedWithinYear === 'true',
+        sort: req.query.sort || 'semantic'
+    });
+    res.json({ success: true, ...status, query: q, count: scripts.length, scripts });
+});
+
+app.get('/api/scripts/code/:id', (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const all = scriptsService.getAllScripts();
+    const match = all.find(s => String(s.id) === id && s.is_custom && s.install_url);
+    if (!match) return res.status(404).json({ success: false, error: 'Custom script not found' });
+    const rel = String(match.install_url).replace(/^\/+/, '');
+    const fullPath = path.resolve(__dirname, 'public', rel);
+    const allowedRoot = path.resolve(__dirname, 'public', 'userscripts');
+    if (!fullPath.startsWith(allowedRoot) || !fs.existsSync(fullPath)) {
+        return res.status(404).json({ success: false, error: 'Script file not found' });
+    }
+    const code = fs.readFileSync(fullPath, 'utf8');
+    res.json({ success: true, id: match.id, name: match.name, version: match.version, code });
+});
 
 app.post('/api/sync-recruits-now', async (req, res) => {
     syncRecruitsToPlayers().catch(e => console.error("[Manual RecruitSync Error]", e.message));

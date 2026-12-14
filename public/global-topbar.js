@@ -331,6 +331,18 @@
                     navItems.appendChild(link);
                 }
             }
+            if (navItems && !navItems.querySelector('a[href="/scripts.html"]')) {
+                const sLink = document.createElement('a');
+                sLink.href = '/scripts.html';
+                sLink.className = 'nav-link' + (window.location.pathname.toLowerCase().includes('scripts') ? ' active' : '');
+                sLink.innerHTML = '<span class="nav-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span> <span class="nav-text">Scripts Hub</span>';
+                const gambleLink = navItems.querySelector('a[href="/gamble.html"]');
+                if (gambleLink && gambleLink.parentNode === navItems) {
+                    gambleLink.insertAdjacentElement('afterend', sLink);
+                } else {
+                    navItems.appendChild(sLink);
+                }
+            }
         } catch (_) {}
         window.addEventListener('resize', syncTopbarToggleVisibility);
         syncUserIdentity();
