@@ -1022,7 +1022,8 @@ app.use(express.static('public', {
     }
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: '25mb' }));
+app.use(express.urlencoded({ limit: '25mb', extended: true }));
 app.use(sessionManager.resolveSessionMiddleware(userKeys));
 
 // ── Torn Scripts Hub API (Greasy Fork Catalog + FactionOS Originals + Semantic Search) ──
@@ -1074,7 +1075,7 @@ app.get('/api/scripts/sync-status', (req, res) => {
     res.json(scriptsService.getSyncStatus());
 });
 
-app.post('/api/scripts/ingest-batch', express.json({ limit: '15mb' }), (req, res) => {
+app.post('/api/scripts/ingest-batch', express.json({ limit: '25mb' }), (req, res) => {
     applyIngestCors(req, res);
     const syncToken = String(req.headers['x-sync-token'] || '');
     const expectedToken = process.env.SCRIPTS_SYNC_TOKEN || 'factionos-gf-sync-v1';

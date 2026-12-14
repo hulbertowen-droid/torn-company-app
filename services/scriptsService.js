@@ -237,7 +237,7 @@ function normalizeGreasyForkScript(raw) {
         name: String(raw.name || 'Untitled Script'),
         description: String(raw.description || ''),
         version: String(raw.version || '1.0'),
-        author: String(users[0]?.name || 'Unknown'),
+        author: String(raw.author || users[0]?.name || 'Unknown'),
         total_installs: Number(raw.total_installs || 0),
         daily_installs: Number(raw.daily_installs || 0),
         good_ratings: Number(raw.good_ratings || 0),
