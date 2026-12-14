@@ -382,6 +382,31 @@
             background: rgba(15, 23, 42, 0.7);
             border: 1px solid rgba(255, 255, 255, 0.12);
         }
+        .sv-badge-name {
+            color: #f1f2f6;
+            font-weight: 700;
+            font-size: 0.8rem;
+        }
+        .sv-badge-fac-name {
+            color: #00cec9;
+            font-weight: 700;
+        }
+        .sv-badge-fac-none {
+            color: #a4b0be;
+        }
+        body.light-mode .topbar-right .sv-badge-container {
+            background: #f1f5f9;
+            border: 1px solid rgba(15, 23, 42, 0.14);
+        }
+        body.light-mode .sv-badge-name {
+            color: #0f172a;
+        }
+        body.light-mode .sv-badge-fac-name {
+            color: #0f766e;
+        }
+        body.light-mode .sv-badge-fac-none {
+            color: #64748b;
+        }
         @media (max-width: 640px) {
             .app-topbar .sv-badge-container {
                 display: none !important;
@@ -638,12 +663,12 @@
         badge.id = 'sv-user-badge';
         badge.className = 'sv-badge-container';
         const facDisplay = user.factionId && user.factionId !== '0'
-            ? `<span style="color: #00cec9; font-weight:700;">${user.factionName || 'Faction'} [${user.factionId}]</span>`
-            : '<span style="color: #a4b0be;">Factionless</span>';
+            ? `<span class="sv-badge-fac-name">${user.factionName || 'Faction'} [${user.factionId}]</span>`
+            : '<span class="sv-badge-fac-none">Factionless</span>';
 
         badge.innerHTML = `
-            <div class="sv-badge-user-info" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px;">
-                <div class="sv-badge-name" style="color: #f1f2f6; font-weight: 700; font-size: 0.8rem;">${user.playerName} [${user.playerId}]</div>
+            <div class="sv-badge-user-info" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 165px;">
+                <div class="sv-badge-name">${user.playerName} [${user.playerId}]</div>
                 <div class="sv-badge-fac" style="font-size: 0.68rem;">${facDisplay}</div>
             </div>
             <a href="#" id="sv-logout-link" title="Logout" style="color: #ff6b81; text-decoration: none; font-size: 0.72rem; padding: 3px 8px; border: 1px solid rgba(255,107,129,0.35); border-radius: 4px; transition: all 0.2s; white-space: nowrap; flex-shrink: 0;">Logout</a>

@@ -250,15 +250,44 @@ function rateBonus(bonusObj) {
     };
 }
 
+function computeQualityFactor(category, rarity, quality) {
+    const q = Number(quality || 0);
+    if (category === 'Armor') {
+        if (q <= 0) return 0.25;
+        if (rarity === 'yellow' && q < 15) {
+            // Ultra-low quality yellow armor loses most of its base premium
+            return Number((0.15 + (q / 15) * 0.45).toFixed(3));
+        }
+        return Number(Math.max(0.35, Math.min(1.25, 0.50 + (q / 40) * 0.50)).toFixed(3));
+    }
+    // Weapons (Primary / Secondary / Melee)
+    if (q <= 0) return 0.70;
+    if (rarity === 'yellow' && q < 70) {
+        return Number((0.35 + (q / 70) * 0.45).toFixed(3));
+    }
+    return Number(Math.max(0.65, Math.min(1.30, 0.75 + (q / 120) * 0.25)).toFixed(3));
+}
+
 function computeDealVerdict(currentBid, estimatedWorth, bbFloor) {
     const bid = Number(currentBid || 0);
     const est = Math.max(1, Number(estimatedWorth || 1));
     const floor = Math.max(0, Number(bbFloor || 0));
-    const percentDiff = Math.round(((bid - est) / est) * 100);
 
+    if (bid <= 0) {
+        return { verdict: 'NO BIDS', percentDiff: 0, ratio: 0 };
+    }
+
+    const percentDiff = Math.round(((bid - est) / est) * 100);
     let verdict = 'FAIR';
+
     if (floor > 0 && bid < floor) {
-        verdict = 'GUARANTEED STEAL';
+        const belowFloorPct = (floor - bid) / floor;
+        const belowFloorDollars = floor - bid;
+        if (belowFloorPct >= 0.10 || belowFloorDollars >= 5_000_000) {
+            verdict = 'GUARANTEED STEAL';
+        } else {
+            verdict = 'BELOW BB';
+        }
     } else {
         const ratio = bid / est;
         if (ratio <= 0.75) verdict = 'STEAL';
@@ -366,12 +395,13 @@ function enrichAuctionListing(raw, historyRecords = [], liveBBValue = VALUATION_
         const rarityFactor = VALUATION_CONFIG.rarityFactor[rarity] || 1.0;
         const primaryMult = primaryBonus.bonusTierMultiplier || 0;
         const rollFactor = primaryBonus.rollFactor || 1.0;
+        const qualityFactor = computeQualityFactor(category, rarity, quality);
 
-        const primaryPremium = Math.round(basePremium * primaryMult * rollFactor * rarityFactor);
+        const primaryPremium = Math.round(basePremium * primaryMult * rollFactor * rarityFactor * qualityFactor);
         let secondaryPremium = 0;
         if (secondaryBonus && ['S', 'A', 'B'].includes(secondaryBonus.bonusTier) && secondaryBonus.bonusTierMultiplier > 0) {
             secondaryPremium = Math.round(
-                basePremium * secondaryBonus.bonusTierMultiplier * secondaryBonus.rollFactor * rarityFactor * 0.40
+                basePremium * secondaryBonus.bonusTierMultiplier * secondaryBonus.rollFactor * rarityFactor * qualityFactor * 0.40
             );
         }
 
@@ -389,6 +419,7 @@ function enrichAuctionListing(raw, historyRecords = [], liveBBValue = VALUATION_
             bonusTierMultiplier: primaryMult,
             rollFactor,
             rarityFactor,
+            qualityFactor,
             primaryPremium,
             secondaryPremium,
             finalEstimate: estimatedWorth

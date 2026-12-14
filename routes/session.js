@@ -79,7 +79,8 @@ router.all('/verify', async (req, res) => {
             });
         }
 
-        const facId = String(data.faction?.faction_id || '0');
+        const facId = String(data.faction?.faction_id || req.userSession?.factionId || '0');
+        const facName = data.faction?.faction_name || req.userSession?.factionName || 'None';
         const detectedEnemyFacId = String(activeEnemyGetter(facId) || '');
         return res.json({
             ok: true,
@@ -87,7 +88,7 @@ router.all('/verify', async (req, res) => {
             player_id: data.player_id,
             name: data.name || `Player #${data.player_id}`,
             faction_id: facId,
-            faction_name: data.faction?.faction_name || 'None',
+            faction_name: facName,
             detectedEnemyFacId
         });
     } catch (err) {

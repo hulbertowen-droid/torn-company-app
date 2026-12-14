@@ -24,7 +24,7 @@ const globalSettingsHTML = `
     border: 1px solid var(--border-default, rgba(255, 255, 255, 0.12));
     padding: 28px;
     border-radius: var(--radius-lg, 14px);
-    width: 500px;
+    width: 540px;
     max-width: 95vw;
     max-height: 90vh;
     overflow-y: auto;
@@ -70,22 +70,39 @@ const globalSettingsHTML = `
     gap: 8px;
 }
 .global-status-box {
-    padding: 12px 14px;
+    padding: 10px 14px;
     background: rgba(59, 130, 246, 0.08);
     border: 1px solid rgba(59, 130, 246, 0.25);
     border-radius: var(--radius-sm, 6px);
-    font-size: 0.85em;
+    font-size: 0.83em;
     margin-bottom: 18px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 .global-status-box .auth-indicator {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-weight: 700;
+    white-space: nowrap;
+}
+.gs-auth-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(16, 185, 129, 0.15);
+    color: #10b981;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    padding: 4px 9px;
+    border-radius: 6px;
+    font-weight: 700;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .global-form-row {
     margin-bottom: 16px;
@@ -106,10 +123,132 @@ const globalSettingsHTML = `
     border-radius: var(--radius-sm, 6px);
     border: 1px solid var(--border-default, rgba(255, 255, 255, 0.12));
     background: var(--bg-elevated, #121824);
-    color: #ffffff;
-    font-size: 0.92em;
+    color: var(--text-primary, #f8fafc);
+    font-size: 0.9em;
     font-family: inherit;
     transition: all 0.15s;
+}
+.gs-intro-card {
+    margin: 12px 0 14px;
+    border: 1px solid rgba(255, 132, 31, 0.28);
+    border-radius: 8px;
+    background: rgba(255, 123, 0, 0.06);
+    padding: 11px 12px;
+}
+.gs-intro-title {
+    font-size: 0.78em;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #fbbf24;
+}
+.gs-intro-replay {
+    padding: 5px 10px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, rgba(255, 123, 0, 0.28), rgba(56, 189, 248, 0.25));
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #f8fafc;
+    font-size: 0.74em;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: inherit;
+}
+.gs-intro-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8em;
+    color: #e2e8f0;
+    cursor: pointer;
+    text-transform: none;
+    font-weight: 600;
+    letter-spacing: 0;
+}
+.gs-userscripts-box {
+    margin: 14px 0 16px;
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.55);
+    padding: 10px 12px;
+}
+.gs-script-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.gs-script-title { font-weight: 800; color: #f8fafc; }
+.gs-script-desc { font-size: 0.84em; color: #94a3b8; }
+.gs-copy-btn {
+    padding: 4px 7px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.06);
+    color: #cbd5e1;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    cursor: pointer;
+}
+body.light-mode .global-modal-content {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.14);
+    color: #0f172a;
+    box-shadow: 0 20px 60px rgba(15, 23, 42, 0.22);
+}
+body.light-mode .global-modal-content h2 {
+    color: #0f172a;
+    border-bottom-color: rgba(15, 23, 42, 0.1);
+}
+body.light-mode .global-form-row label {
+    color: #334155;
+}
+body.light-mode .global-form-row input {
+    background: #f8fafc;
+    color: #0f172a;
+    border-color: rgba(15, 23, 42, 0.18);
+}
+body.light-mode .global-form-row input::placeholder {
+    color: #64748b;
+}
+body.light-mode .global-form-row input:focus {
+    background: #ffffff;
+}
+body.light-mode .gs-auth-badge {
+    background: rgba(16, 185, 129, 0.12);
+    color: #047857;
+    border-color: rgba(16, 185, 129, 0.35);
+}
+body.light-mode .gs-intro-card {
+    background: rgba(245, 158, 11, 0.08);
+    border-color: rgba(217, 119, 6, 0.3);
+}
+body.light-mode .gs-intro-title {
+    color: #b45309;
+}
+body.light-mode .gs-intro-label {
+    color: #1e293b;
+}
+body.light-mode .gs-intro-replay {
+    background: linear-gradient(135deg, #fef3c7, #e0f2fe);
+    border-color: rgba(2, 132, 199, 0.45);
+    color: #0f172a;
+}
+body.light-mode .gs-userscripts-box {
+    background: #f8fafc;
+    border-color: rgba(2, 132, 199, 0.25);
+}
+body.light-mode .gs-script-card {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.1);
+}
+body.light-mode .gs-script-title { color: #0f172a; }
+body.light-mode .gs-script-desc { color: #475569; }
+body.light-mode .gs-copy-btn {
+    background: #f1f5f9;
+    color: #334155;
+    border-color: rgba(15, 23, 42, 0.15);
 }
 .global-form-row input:focus {
     outline: none;
@@ -199,58 +338,58 @@ const globalSettingsHTML = `
             <input type="number" id="gs-api-cpm" aria-label="API Calls Per Minute" min="1" max="60" placeholder="12 calls/min">
         </div>
 
-        <div style="margin: 12px 0 14px; border: 1px solid rgba(255, 132, 31, 0.28); border-radius: 8px; background: rgba(255, 123, 0, 0.06); padding: 11px 12px;">
+        <div class="gs-intro-card">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom: 9px;">
-                <span style="font-size:0.78em; font-weight:800; text-transform:uppercase; letter-spacing:0.5px; color:#fbbf24;">🎬 F.R.I.D.A.Y. Stark Boot Intro</span>
-                <button type="button" id="gs-btn-replay-intro" onclick="window.replayFridayIntroFromSettings()" style="padding:5px 10px; border-radius:6px; background:linear-gradient(135deg, rgba(255,123,0,0.28), rgba(56,189,248,0.25)); border:1px solid rgba(56,189,248,0.45); color:#f8fafc; font-size:0.74em; font-weight:800; cursor:pointer; font-family:inherit;">▶ Replay Intro Now</button>
+                <span class="gs-intro-title">🎬 F.R.I.D.A.Y. Stark Boot Intro</span>
+                <button type="button" id="gs-btn-replay-intro" class="gs-intro-replay" onclick="window.replayFridayIntroFromSettings()">▶ Replay Intro Now</button>
             </div>
-            <label style="display:flex; align-items:center; gap:8px; font-size:0.8em; color:#e2e8f0; cursor:pointer; margin-bottom:6px; text-transform:none; font-weight:600; letter-spacing:0;">
+            <label class="gs-intro-label" style="margin-bottom:6px;">
                 <input type="checkbox" id="gs-intro-enabled" style="width:16px; height:16px; margin:0; accent-color:#38bdf8;">
                 <span>Play Stark HUD Boot Intro when opening Live Warboard</span>
             </label>
-            <label style="display:flex; align-items:center; gap:8px; font-size:0.8em; color:#e2e8f0; cursor:pointer; margin:0; text-transform:none; font-weight:600; letter-spacing:0;">
+            <label class="gs-intro-label" style="margin:0;">
                 <input type="checkbox" id="gs-intro-sound" style="width:16px; height:16px; margin:0; accent-color:#ff7b00;">
                 <span>Enable Sci-Fi Synth Audio &amp; F.R.I.D.A.Y. Voice Greeting</span>
             </label>
         </div>
 
-        <details style="margin: 14px 0 16px; border: 1px solid rgba(56,189,248,0.22); border-radius: 8px; background: rgba(15,23,42,0.55); padding: 10px 12px;">
-            <summary style="cursor:pointer; font-size:0.78em; font-weight:800; text-transform:uppercase; letter-spacing:0.5px; color:#38bdf8; list-style:none; display:flex; justify-content:space-between; align-items:center;">
+        <details class="gs-userscripts-box">
+            <summary style="cursor:pointer; font-size:0.78em; font-weight:800; text-transform:uppercase; letter-spacing:0.5px; color:#0284c7; list-style:none; display:flex; justify-content:space-between; align-items:center;">
                 <span>🔌 Torn Userscripts &amp; PDA Hub</span>
-                <span style="font-size:0.9em; color:#94a3b8;">Tampermonkey / TornPDA ▾</span>
+                <span style="font-size:0.9em; color:var(--text-secondary, #94a3b8);">Tampermonkey / TornPDA ▾</span>
             </summary>
             <div style="margin-top:10px; display:flex; flex-direction:column; gap:8px; font-size:0.8em;">
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 9px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06);">
+                <div class="gs-script-card">
                     <div>
-                        <div style="font-weight:800; color:#f8fafc;">🎯 Torn Dibs &amp; Attack Overlay</div>
-                        <div style="font-size:0.84em; color:#94a3b8;">Shows Discord &amp; Warboard claims live on Torn attack, profile &amp; faction pages.</div>
+                        <div class="gs-script-title">🎯 Torn Dibs &amp; Attack Overlay</div>
+                        <div class="gs-script-desc">Shows Discord &amp; Warboard claims live on Torn attack, profile &amp; faction pages.</div>
                     </div>
                     <div style="display:flex; gap:5px; flex-shrink:0;">
-                        <a href="/torn-dibs.user.js" target="_blank" style="padding:4px 8px; border-radius:5px; background:rgba(16,185,129,0.16); color:#34d399; border:1px solid rgba(16,185,129,0.35); text-decoration:none; font-weight:700;">Install</a>
-                        <button type="button" onclick="window.copyGsScriptUrl('/torn-dibs.user.js')" style="padding:4px 7px; border-radius:5px; background:rgba(255,255,255,0.06); color:#cbd5e1; border:1px solid rgba(255,255,255,0.12); cursor:pointer;">📋</button>
+                        <a href="/torn-dibs.user.js" target="_blank" style="padding:4px 8px; border-radius:5px; background:rgba(16,185,129,0.16); color:#10b981; border:1px solid rgba(16,185,129,0.35); text-decoration:none; font-weight:700;">Install</a>
+                        <button type="button" class="gs-copy-btn" onclick="window.copyGsScriptUrl('/torn-dibs.user.js')">📋</button>
                     </div>
                 </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 9px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06);">
+                <div class="gs-script-card">
                     <div>
-                        <div style="font-weight:800; color:#f8fafc;">⛓️ Chain Target Lineup</div>
-                        <div style="font-size:0.84em; color:#94a3b8;">Quick sequential chain target overlay inside Torn.</div>
+                        <div class="gs-script-title">⛓️ Chain Target Lineup</div>
+                        <div class="gs-script-desc">Quick sequential chain target overlay inside Torn.</div>
                     </div>
                     <div style="display:flex; gap:5px; flex-shrink:0;">
-                        <a href="/torn-chain-lineup.user.js" target="_blank" style="padding:4px 8px; border-radius:5px; background:rgba(16,185,129,0.16); color:#34d399; border:1px solid rgba(16,185,129,0.35); text-decoration:none; font-weight:700;">Install</a>
-                        <button type="button" onclick="window.copyGsScriptUrl('/torn-chain-lineup.user.js')" style="padding:4px 7px; border-radius:5px; background:rgba(255,255,255,0.06); color:#cbd5e1; border:1px solid rgba(255,255,255,0.12); cursor:pointer;">📋</button>
+                        <a href="/torn-chain-lineup.user.js" target="_blank" style="padding:4px 8px; border-radius:5px; background:rgba(16,185,129,0.16); color:#10b981; border:1px solid rgba(16,185,129,0.35); text-decoration:none; font-weight:700;">Install</a>
+                        <button type="button" class="gs-copy-btn" onclick="window.copyGsScriptUrl('/torn-chain-lineup.user.js')">📋</button>
                     </div>
                 </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 9px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06);">
+                <div class="gs-script-card">
                     <div>
-                        <div style="font-weight:800; color:#f8fafc;">💊 Armory &amp; Vault Auto-Fill</div>
-                        <div style="font-size:0.84em; color:#94a3b8;">1-click prefill for Torn Vault payouts &amp; Armory actions.</div>
+                        <div class="gs-script-title">💊 Armory &amp; Vault Auto-Fill</div>
+                        <div class="gs-script-desc">1-click prefill for Torn Vault payouts &amp; Armory actions.</div>
                     </div>
                     <div style="display:flex; gap:5px; flex-shrink:0;">
-                        <a href="/torn-armory-autofill.user.js" target="_blank" style="padding:4px 8px; border-radius:5px; background:rgba(16,185,129,0.16); color:#34d399; border:1px solid rgba(16,185,129,0.35); text-decoration:none; font-weight:700;">Install</a>
-                        <button type="button" onclick="window.copyGsScriptUrl('/torn-armory-autofill.user.js')" style="padding:4px 7px; border-radius:5px; background:rgba(255,255,255,0.06); color:#cbd5e1; border:1px solid rgba(255,255,255,0.12); cursor:pointer;">📋</button>
+                        <a href="/torn-armory-autofill.user.js" target="_blank" style="padding:4px 8px; border-radius:5px; background:rgba(16,185,129,0.16); color:#10b981; border:1px solid rgba(16,185,129,0.35); text-decoration:none; font-weight:700;">Install</a>
+                        <button type="button" class="gs-copy-btn" onclick="window.copyGsScriptUrl('/torn-armory-autofill.user.js')">📋</button>
                     </div>
                 </div>
-                <div style="font-size:0.78em; color:#94a3b8; line-height:1.4;">
+                <div class="gs-script-desc" style="font-size:0.95em; line-height:1.4;">
                     📱 <strong>TornPDA Setup:</strong> Tap 📋 to copy any script URL → TornPDA Settings → Advanced Browser → Userscripts → Add from URL.
                 </div>
             </div>
@@ -355,11 +494,13 @@ window.openGlobalSettings = async function() {
     const logoutBtn = document.getElementById('gs-btn-logout');
 
     // Immediately show connected badge if a verified session exists in storage (prevents stuck "Verifying connection...")
-    let cachedUser = null;
-    try {
-        const rawU = sessionStorage.getItem('sv_user');
-        if (rawU) cachedUser = JSON.parse(rawU);
-    } catch (_) {}
+    let cachedUser = window.currentUser || (window.svAuth && typeof window.svAuth.getUser === 'function' ? window.svAuth.getUser() : null) || null;
+    if (!cachedUser) {
+        try {
+            const rawU = sessionStorage.getItem('sv_user') || localStorage.getItem('sv_user');
+            if (rawU) cachedUser = JSON.parse(rawU);
+        } catch (_) {}
+    }
     const cachedName = cachedUser?.playerName || localStorage.getItem('warboard_myname') || '';
     const cachedPid = cachedUser?.playerId || localStorage.getItem('warboard_myPlayerId') || '';
     const cachedFid = cachedUser?.factionId || localStorage.getItem('warboard_myFactionId') || '';
@@ -367,9 +508,9 @@ window.openGlobalSettings = async function() {
 
     if (hasAccess && cachedName) {
         const facLabel = cachedFid && String(cachedFid) !== '0' ? `${cachedFname} [${cachedFid}]` : 'Factionless';
-        if (keyInput) keyInput.placeholder = `•••••••••••••••• (Connected: ${cachedName} — paste new key to switch)`;
+        if (keyInput) keyInput.placeholder = `Connected: ${cachedName} — paste new key to switch`;
         if (statusText) {
-            statusText.innerHTML = `<span class="badge" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.35); padding:4px 8px; border-radius:4px; font-weight:700;">🟢 Connected: ${cachedName}${cachedPid ? ` [${cachedPid}]` : ''} — ${facLabel}</span>`;
+            statusText.innerHTML = `<span class="gs-auth-badge">🟢 Connected: ${cachedName}${cachedPid ? ` [${cachedPid}]` : ''} — ${facLabel}</span>`;
         }
         if (logoutBtn) logoutBtn.style.display = 'block';
     } else if (statusText) {
@@ -405,12 +546,18 @@ window.openGlobalSettings = async function() {
                     }
                     try { localStorage.setItem('warboard_enemyId', liveEnemy); } catch(e) {}
                 }
-                const facDisplay = data.faction_id && String(data.faction_id) !== '0'
-                    ? `${data.faction_name || 'Faction'} [${data.faction_id}]`
+                const resolvedFid = (data.faction_id && String(data.faction_id) !== '0')
+                    ? String(data.faction_id)
+                    : (cachedFid && String(cachedFid) !== '0' ? String(cachedFid) : '0');
+                const resolvedFname = (data.faction_name && data.faction_name !== 'None')
+                    ? data.faction_name
+                    : (cachedFname && cachedFname !== 'Faction' ? cachedFname : 'Faction');
+                const facDisplay = resolvedFid !== '0'
+                    ? `${resolvedFname} [${resolvedFid}]`
                     : 'Factionless';
-                if (keyInput) keyInput.placeholder = `•••••••••••••••• (Connected: ${data.name} — paste new key to switch)`;
+                if (keyInput) keyInput.placeholder = `Connected: ${data.name} — paste new key to switch`;
                 if (statusText) {
-                    statusText.innerHTML = `<span class="badge" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.35); padding:4px 8px; border-radius:4px; font-weight:700;">🟢 Connected: ${data.name} [${data.player_id}] — ${facDisplay}</span>`;
+                    statusText.innerHTML = `<span class="gs-auth-badge">🟢 Connected: ${data.name} [${data.player_id}] — ${facDisplay}</span>`;
                 }
                 if (logoutBtn) logoutBtn.style.display = 'block';
                 return;

@@ -288,21 +288,78 @@
             gap: 12px;
         }
         .item-thumb {
-            width: 58px;
-            height: 44px;
+            width: 64px;
+            height: 46px;
             border-radius: var(--radius-sm);
-            background: var(--bg-overlay);
-            border: 1px solid var(--border-subtle);
+            background: radial-gradient(circle at center, rgba(148, 163, 184, 0.24) 0%, rgba(30, 41, 59, 0.92) 76%);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.06);
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
             overflow: hidden;
         }
+        body.light-mode .item-thumb {
+            background: #f1f5f9;
+            border-color: rgba(15, 23, 42, 0.12);
+            box-shadow: none;
+        }
         .item-thumb img {
-            max-width: 52px;
-            max-height: 38px;
+            max-width: 56px;
+            max-height: 40px;
             object-fit: contain;
+            filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+        }
+        body.light-mode .item-thumb img {
+            filter: none;
+        }
+        .kpi-strip {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+        .kpi-card {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-sm);
+            padding: 10px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            transition: border-color var(--transition-fast), background var(--transition-fast);
+        }
+        .kpi-card.clickable { cursor: pointer; }
+        .kpi-card.clickable:hover {
+            border-color: var(--accent-cobalt-border);
+            background: var(--bg-elevated);
+        }
+        .kpi-label {
+            font-size: 0.72rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-tertiary);
+        }
+        .kpi-value {
+            font-size: 1.08rem;
+            font-weight: 900;
+            font-family: var(--font-mono);
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .kpi-sub {
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        @media (max-width: 960px) {
+            .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         .identity-text {
             min-width: 0;
@@ -438,7 +495,7 @@
             align-items: center;
             gap: 8px;
             justify-content: flex-end;
-            flex-wrap: wrap;
+            flex-wrap: nowrap;
         }
         .verdict-badge {
             padding: 3px 9px;
@@ -450,10 +507,19 @@
             white-space: nowrap;
         }
         .verdict-GUARANTEED { background: rgba(16, 185, 129, 0.30); color: #6ee7b7; border: 1px solid #10b981; box-shadow: 0 0 12px rgba(16, 185, 129, 0.25); }
+        .verdict-BELOWBB { background: rgba(34, 211, 238, 0.18); color: #67e8f9; border: 1px solid rgba(34, 211, 238, 0.45); }
         .verdict-STEAL { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.5); }
         .verdict-GOOD { background: rgba(6, 182, 212, 0.18); color: #22d3ee; border: 1px solid rgba(6, 182, 212, 0.45); }
         .verdict-FAIR { background: rgba(100, 116, 139, 0.18); color: #cbd5e1; border: 1px solid rgba(100, 116, 139, 0.38); }
         .verdict-OVERPRICED { background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.45); }
+        .verdict-NOBIDS { background: rgba(148, 163, 184, 0.14); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.35); }
+        body.light-mode .verdict-GUARANTEED { background: rgba(16, 185, 129, 0.18); color: #047857; }
+        body.light-mode .verdict-BELOWBB { background: rgba(6, 182, 212, 0.14); color: #0e7490; }
+        body.light-mode .verdict-STEAL { color: #047857; }
+        body.light-mode .verdict-GOOD { color: #0e7490; }
+        body.light-mode .verdict-FAIR { color: #334155; }
+        body.light-mode .verdict-OVERPRICED { color: #b91c1c; }
+        body.light-mode .verdict-NOBIDS { color: #475569; }
 
         .countdown-pill {
             font-family: var(--font-mono);
@@ -479,6 +545,7 @@
             font-size: 0.76rem;
             color: var(--text-secondary);
             font-family: var(--font-mono);
+            white-space: nowrap;
         }
         .bb-floor-line {
             font-size: 0.72rem;
@@ -708,7 +775,34 @@
                         <span id="updated-ago-text">Loading...</span>
                     </div>
                     <div class="count-pill" id="total-count-pill">0 Active</div>
-                    <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-auctions" onclick="manualRefreshAuctions()">↻ Refresh</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-auctions" onclick="manualRefreshAuctions()" style="display:inline-flex;align-items:center;gap:6px;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                        <span>Refresh</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 4-Card KPI Summary Strip -->
+            <div class="kpi-strip">
+                <div class="kpi-card clickable" onclick="clearAllFilters()">
+                    <div class="kpi-label">Active Listings</div>
+                    <div class="kpi-value" id="kpi-active-count">—</div>
+                    <div class="kpi-sub" id="kpi-unbid-sub">Loading...</div>
+                </div>
+                <div class="kpi-card clickable" onclick="toggleKpiDeals()">
+                    <div class="kpi-label">True Deals (Excl. $0)</div>
+                    <div class="kpi-value" id="kpi-deals-count" style="color:#10b981;">—</div>
+                    <div class="kpi-sub">Click to filter Deals Only</div>
+                </div>
+                <div class="kpi-card clickable" onclick="toggleKpiEndingSoon()">
+                    <div class="kpi-label">Ending &lt; 15m</div>
+                    <div class="kpi-value" id="kpi-ending-count" style="color:#fb923c;">—</div>
+                    <div class="kpi-sub">Click to filter closing soon</div>
+                </div>
+                <div class="kpi-card clickable" id="kpi-top-bb-card" onclick="openTopArbitrage()">
+                    <div class="kpi-label">Top BB Arbitrage</div>
+                    <div class="kpi-value" id="kpi-top-bb-val" style="color:#38bdf8;">—</div>
+                    <div class="kpi-sub" id="kpi-top-bb-sub">Scanning live bids...</div>
                 </div>
             </div>
 
@@ -741,6 +835,16 @@
                     <label class="deals-toggle">
                         <input type="checkbox" id="filter-deals-only" onchange="applyFiltersAndRender()">
                         <span>Deals Only</span>
+                    </label>
+
+                    <label class="deals-toggle">
+                        <input type="checkbox" id="filter-hide-unbid" onchange="applyFiltersAndRender()">
+                        <span>Hide Unbid ($0)</span>
+                    </label>
+
+                    <label class="deals-toggle">
+                        <input type="checkbox" id="filter-ending-soon" onchange="applyFiltersAndRender()">
+                        <span>Ending &lt; 15m</span>
                     </label>
                 </div>
 
@@ -886,6 +990,8 @@
             document.getElementById('filter-search').value = '';
             document.getElementById('filter-bonus').value = '';
             document.getElementById('filter-deals-only').checked = false;
+            document.getElementById('filter-hide-unbid').checked = false;
+            document.getElementById('filter-ending-soon').checked = false;
             document.getElementById('sort-select').value = 'ending';
             activeCategory = 'All';
             activeRarities.clear();
@@ -898,16 +1004,71 @@
             applyFiltersAndRender();
         }
 
+        let topArbListingId = null;
+        function updateKpiStrip() {
+            const nowSec = Math.floor(Date.now() / 1000);
+            const active = allListings.length;
+            const unbidCount = allListings.filter(x => Number(x.current_bid || 0) <= 0).length;
+            const trueDeals = allListings.filter(x =>
+                Number(x.current_bid || 0) > 0 &&
+                ['GUARANTEED STEAL', 'BELOW BB', 'STEAL', 'GOOD DEAL'].includes(x.dealVerdict)
+            ).length;
+            const endingSoon = allListings.filter(x => x.end_timestamp && (x.end_timestamp - nowSec) > 0 && (x.end_timestamp - nowSec) <= 900).length;
+
+            const bbArbs = allListings
+                .filter(x => Number(x.current_bid || 0) > 0 && Number(x.bbFloor || 0) > Number(x.current_bid || 0))
+                .sort((a, b) => (b.bbFloor - b.current_bid) - (a.bbFloor - a.current_bid));
+            const topArb = bbArbs[0] || null;
+            topArbListingId = topArb ? topArb.id : null;
+
+            const elAct = document.getElementById('kpi-active-count');
+            const elUnb = document.getElementById('kpi-unbid-sub');
+            const elDeals = document.getElementById('kpi-deals-count');
+            const elEnd = document.getElementById('kpi-ending-count');
+            const elTopVal = document.getElementById('kpi-top-bb-val');
+            const elTopSub = document.getElementById('kpi-top-bb-sub');
+
+            if (elAct) elAct.textContent = String(active);
+            if (elUnb) elUnb.textContent = `${unbidCount} unbid ($0)`;
+            if (elDeals) elDeals.textContent = String(trueDeals);
+            if (elEnd) elEnd.textContent = String(endingSoon);
+            if (topArb) {
+                const margin = Number(topArb.bbFloor) - Number(topArb.current_bid);
+                if (elTopVal) elTopVal.textContent = `+${fmtCompactMoney(margin)} under BB`;
+                if (elTopSub) elTopSub.textContent = `${topArb.item_name} (${topArb.rarity})`;
+            } else {
+                if (elTopVal) elTopVal.textContent = 'None';
+                if (elTopSub) elTopSub.textContent = 'No bid < BB Floor right now';
+            }
+        }
+
+        function toggleKpiDeals() {
+            const cb = document.getElementById('filter-deals-only');
+            if (cb) { cb.checked = !cb.checked; applyFiltersAndRender(); }
+        }
+        function toggleKpiEndingSoon() {
+            const cb = document.getElementById('filter-ending-soon');
+            if (cb) { cb.checked = !cb.checked; applyFiltersAndRender(); }
+        }
+        function openTopArbitrage() {
+            if (topArbListingId) openDetailDrawer(topArbListingId);
+        }
+
         function getFilteredSortedListings() {
             const q = (document.getElementById('filter-search').value || '').trim().toLowerCase();
             const bonusFilter = document.getElementById('filter-bonus').value;
             const dealsOnly = document.getElementById('filter-deals-only').checked;
+            const hideUnbid = document.getElementById('filter-hide-unbid').checked;
+            const endingSoon = document.getElementById('filter-ending-soon').checked;
             const sortBy = document.getElementById('sort-select').value;
+            const nowSec = Math.floor(Date.now() / 1000);
 
             const filtered = allListings.filter(item => {
                 if (activeCategory !== 'All' && item.category !== activeCategory) return false;
                 if (activeRarities.size > 0 && !activeRarities.has(item.rarity)) return false;
-                if (dealsOnly && item.dealVerdict !== 'GUARANTEED STEAL' && item.dealVerdict !== 'STEAL' && item.dealVerdict !== 'GOOD DEAL') return false;
+                if (hideUnbid && Number(item.current_bid || 0) <= 0) return false;
+                if (endingSoon && (!item.end_timestamp || (item.end_timestamp - nowSec) > 900 || (item.end_timestamp - nowSec) <= 0)) return false;
+                if (dealsOnly && (Number(item.current_bid || 0) <= 0 || !['GUARANTEED STEAL', 'BELOW BB', 'STEAL', 'GOOD DEAL'].includes(item.dealVerdict))) return false;
                 if (bonusFilter) {
                     const hasB = (item.bonuses || []).some(b => b.name === bonusFilter);
                     if (!hasB) return false;
@@ -920,7 +1081,12 @@
             });
 
             filtered.sort((a, b) => {
-                if (sortBy === 'deal') return (a.percentDiff - b.percentDiff) || (a.end_timestamp - b.end_timestamp);
+                if (sortBy === 'deal') {
+                    const aUnbid = Number(a.current_bid || 0) <= 0 ? 1 : 0;
+                    const bUnbid = Number(b.current_bid || 0) <= 0 ? 1 : 0;
+                    if (aUnbid !== bUnbid) return aUnbid - bUnbid;
+                    return (a.percentDiff - b.percentDiff) || (a.end_timestamp - b.end_timestamp);
+                }
                 if (sortBy === 'bid_asc') return a.current_bid - b.current_bid;
                 if (sortBy === 'est_desc') return b.estimated_worth - a.estimated_worth;
                 if (sortBy === 'quality_desc') return b.quality - a.quality;
@@ -931,11 +1097,26 @@
         }
 
         function verdictClass(verdict) {
+            if (verdict === 'NO BIDS') return 'verdict-NOBIDS';
             if (verdict === 'GUARANTEED STEAL') return 'verdict-GUARANTEED';
+            if (verdict === 'BELOW BB') return 'verdict-BELOWBB';
             if (verdict === 'STEAL') return 'verdict-STEAL';
             if (verdict === 'GOOD DEAL') return 'verdict-GOOD';
             if (verdict === 'OVERPRICED') return 'verdict-OVERPRICED';
             return 'verdict-FAIR';
+        }
+
+        function formatVerdictBadgeText(item) {
+            if (item.dealVerdict === 'NO BIDS' || Number(item.current_bid || 0) <= 0) return 'NO BIDS';
+            const diffStr = `${item.percentDiff > 0 ? '+' : ''}${item.percentDiff}%`;
+            if (item.dealVerdict === 'GUARANTEED STEAL') return `BB STEAL ${diffStr}`;
+            return `${item.dealVerdict} ${diffStr}`;
+        }
+
+        function formatCompactSource(src) {
+            if (!src) return 'Formula Est.';
+            if (src === 'Formula Estimate') return 'Formula Est.';
+            return src;
         }
 
         function renderListings(list) {
@@ -957,19 +1138,22 @@
 
             feed.innerHTML = list.map(item => {
                 const isArmor = item.category === 'Armor';
+                const armorNum = item.stats?.armor !== null && item.stats?.armor !== undefined ? Number(item.stats.armor) : null;
+                const dmgNum = item.stats?.damage !== null && item.stats?.damage !== undefined ? Number(item.stats.damage) : null;
+                const accNum = item.stats?.accuracy !== null && item.stats?.accuracy !== undefined ? Number(item.stats.accuracy) : null;
                 const statsHtml = isArmor
                     ? `<div class="stat-row">
-                           <div class="stat-row-head"><span>ARMOR</span><span>${item.stats?.armor ?? '—'}</span></div>
-                           <div class="stat-bar-track"><div class="stat-bar-fill arm" style="width:${Math.min(100, Number(item.stats?.armor || 0))}%"></div></div>
+                           <div class="stat-row-head"><span>ARMOR</span><span>${armorNum !== null ? armorNum.toFixed(2) : '—'}</span></div>
+                           <div class="stat-bar-track"><div class="stat-bar-fill arm" style="width:${Math.min(100, armorNum || 0)}%"></div></div>
                        </div>
                        <div style="font-size:0.73rem;color:var(--text-tertiary);">${escHtml(item.sub_type || 'Armor Piece')}</div>`
                     : `<div class="stat-row">
-                           <div class="stat-row-head"><span>DMG</span><span>${item.stats?.damage ?? '—'}</span></div>
-                           <div class="stat-bar-track"><div class="stat-bar-fill dmg" style="width:${Math.min(100, Number(item.stats?.damage || 0))}%"></div></div>
+                           <div class="stat-row-head"><span>DMG</span><span>${dmgNum !== null ? dmgNum.toFixed(2) : '—'}</span></div>
+                           <div class="stat-bar-track"><div class="stat-bar-fill dmg" style="width:${Math.min(100, dmgNum || 0)}%"></div></div>
                        </div>
                        <div class="stat-row">
-                           <div class="stat-row-head"><span>ACC</span><span>${item.stats?.accuracy ?? '—'}</span></div>
-                           <div class="stat-bar-track"><div class="stat-bar-fill acc" style="width:${Math.min(100, Number(item.stats?.accuracy || 0))}%"></div></div>
+                           <div class="stat-row-head"><span>ACC</span><span>${accNum !== null ? accNum.toFixed(2) : '—'}</span></div>
+                           <div class="stat-bar-track"><div class="stat-bar-fill acc" style="width:${Math.min(100, accNum || 0)}%"></div></div>
                        </div>`;
 
                 const primary = (item.bonuses && item.bonuses[0]) || null;
@@ -1017,12 +1201,12 @@
 
                     <div class="zone-pricing">
                         <div class="pricing-top">
-                            <span class="verdict-badge ${verdictClass(item.dealVerdict)}">${escHtml(item.dealVerdict)} ${diffStr}</span>
+                            <span class="verdict-badge ${verdictClass(item.dealVerdict)}">${escHtml(formatVerdictBadgeText(item))}</span>
                             <span class="countdown-pill ${countdown.cls}" data-end-ts="${item.end_timestamp}">${countdown.text}</span>
                         </div>
-                        <div class="current-bid">${fmtMoney(item.current_bid)}</div>
-                        <div class="est-worth" title="Source: ${escHtml(item.estimateSource)}">
-                            Est. Worth: ${fmtCompactMoney(item.estimatedWorth ?? item.estimated_worth)} · ${escHtml(item.estimateSource)}
+                        <div class="current-bid">${Number(item.current_bid || 0) > 0 ? fmtMoney(item.current_bid) : 'No Bids ($0)'}</div>
+                        <div class="est-worth" title="${escHtml(item.estimateSource)} · BB Floor ${fmtMoney(item.bbFloor)} · Quality factor ${item.valuationBreakdown?.qualityFactor ?? 1}">
+                            Est. Worth: ${fmtCompactMoney(item.estimatedWorth ?? item.estimated_worth)} · ${escHtml(formatCompactSource(item.estimateSource))}
                         </div>
                         <div class="bb-floor-line" title="${item.bbBucks || 0} BB × ${fmtMoney(item.bbValuePerBuck || 0)}/BB">
                             BB Floor: ${fmtCompactMoney(item.bbFloor)} (${item.bbBucks || 0} BB)
@@ -1047,6 +1231,7 @@
                 lastUpdatedMs = data.lastUpdated || Date.now();
                 document.getElementById('total-count-pill').textContent = `${allListings.length} Active`;
                 populateBonusDropdown(allListings);
+                updateKpiStrip();
                 updateLastUpdatedText();
                 applyFiltersAndRender();
             } catch (err) {
@@ -1061,7 +1246,7 @@
 
         async function manualRefreshAuctions() {
             const btn = document.getElementById('btn-refresh-auctions');
-            if (btn) { btn.disabled = true; btn.textContent = '↻ Refreshing...'; }
+            if (btn) { btn.disabled = true; btn.querySelector('span').textContent = 'Refreshing...'; }
             try {
                 const res = await fetch('/api/auctions/refresh', { method: 'POST' });
                 if (res.ok) {
@@ -1070,11 +1255,12 @@
                     lastUpdatedMs = data.lastUpdated || Date.now();
                     document.getElementById('total-count-pill').textContent = `${allListings.length} Active`;
                     populateBonusDropdown(allListings);
+                    updateKpiStrip();
                     updateLastUpdatedText();
                     applyFiltersAndRender();
                 }
             } finally {
-                if (btn) { btn.disabled = false; btn.textContent = '↻ Refresh'; }
+                if (btn) { btn.disabled = false; btn.querySelector('span').textContent = 'Refresh'; }
             }
         }
 

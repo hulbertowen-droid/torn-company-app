@@ -91,6 +91,7 @@
         if (p.includes('payout')) return 'War Payouts';
         if (p.includes('oc.html')) return 'OC 2.0';
         if (p.includes('travel')) return 'Travel Radar';
+        if (p.includes('auctions')) return 'Auction Tracker';
         if (p.includes('crimes')) return 'Crime Intel';
         if (p.includes('company')) return 'Company';
         if (p.includes('gamble')) return 'Casino Hub';
