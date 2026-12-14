@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FactionOS Catalog Syncer
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.3.0
+// @version      1.4.0
 // @description  Adds a 1-click button on Greasy Fork's Torn page to sync all Torn City userscripts directly into FactionOS.
 // @author       FactionOS
 // @match        https://greasyfork.org/en/scripts/by-site/torn.com*
@@ -63,22 +63,25 @@
         'position:fixed', 'right:18px', 'bottom:18px', 'z-index:99999',
         'background:#0f172a', 'color:#f8fafc', 'border:1px solid #334155',
         'border-radius:12px', 'padding:12px 14px', 'box-shadow:0 12px 32px rgba(0,0,0,0.45)',
-        'font-family:system-ui,-apple-system,sans-serif', 'width:360px', 'font-size:13px'
+        'font-family:system-ui,-apple-system,sans-serif', 'width:390px', 'font-size:13px'
     ].join(';');
 
     wrap.innerHTML = `
         <div style="font-weight:800;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;">
-            <span>FactionOS Catalog Syncer</span>
+            <span>FactionOS Catalog Syncer <span style="font-size:11px;color:#64748b;font-weight:600;">v1.4.0</span></span>
             <span id="fos-gf-badge" style="font-size:11px;color:#38bdf8;">Ready</span>
         </div>
-        <div id="fos-gf-status" style="font-size:12px;color:#94a3b8;margin-bottom:6px;word-break:break-word;">Click below to sync all Torn scripts to FactionOS.</div>
-        <div id="fos-gf-stats" style="font-size:11px;color:#cbd5e1;font-family:ui-monospace,monospace;margin-bottom:8px;">Page 0 · Unique Fetched: 0 · Added: +0 · Updated: 0 · FactionOS GF Total: —</div>
+        <div id="fos-gf-status" style="font-size:12px;color:#94a3b8;margin-bottom:6px;word-break:break-word;">Click below for multi-pass full Torn catalog sync.</div>
+        <div id="fos-gf-stats" style="font-size:11px;color:#cbd5e1;font-family:ui-monospace,monospace;margin-bottom:8px;line-height:1.4;">Pass 0/28 · Page 0/0 · Unique Found: 0 · Added: +0 · FactionOS GF Total: —</div>
         <div style="height:6px;background:#1e293b;border-radius:999px;overflow:hidden;margin-bottom:10px;">
             <div id="fos-gf-bar" style="height:100%;width:0%;background:#38bdf8;transition:width 0.25s;"></div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
             <button id="fos-gf-btn" type="button" style="flex:1;padding:8px 12px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;font-size:13px;">
                 ⚡ Sync ALL Torn Scripts → FactionOS
+            </button>
+            <button id="fos-gf-stop" type="button" style="display:none;padding:8px 10px;border-radius:8px;border:1px solid #f59e0b;background:rgba(245,158,11,0.14);color:#fbbf24;font-weight:700;cursor:pointer;font-size:12px;">
+                Stop Early
             </button>
             <button id="fos-gf-resync" type="button" style="display:none;padding:8px 10px;border-radius:8px;border:1px solid #334155;background:transparent;color:#cbd5e1;font-weight:600;cursor:pointer;font-size:12px;">
                 Re-Sync
@@ -88,6 +91,7 @@
     document.body.appendChild(wrap);
 
     const btn = document.getElementById('fos-gf-btn');
+    const stopBtn = document.getElementById('fos-gf-stop');
     const resyncBtn = document.getElementById('fos-gf-resync');
     const statusEl = document.getElementById('fos-gf-status');
     const statsEl = document.getElementById('fos-gf-stats');
@@ -155,73 +159,94 @@
 
     let running = false;
     let completed = false;
+    let stopRequested = false;
 
     async function runSync() {
         if (running) return;
         running = true;
         completed = false;
+        stopRequested = false;
         btn.disabled = true;
         btn.style.background = '#2563eb';
         btn.textContent = 'Syncing...';
+        stopBtn.style.display = 'inline-block';
+        stopBtn.disabled = false;
+        stopBtn.textContent = 'Stop Early';
         resyncBtn.style.display = 'none';
         badgeEl.textContent = 'Running';
         badgeEl.style.color = '#38bdf8';
         barEl.style.background = '#38bdf8';
         barEl.style.width = '2%';
 
+        const sorts = ['total_installs', 'updated', 'created', 'daily_installs', 'ratings', 'name'];
+        const keywords = ['war', 'crime', 'cracking', 'shoplifting', 'travel', 'bazaar', 'market', 'faction', 'gym', 'company', 'racing', 'casino', 'hospital', 'chain', 'pda', 'yata', 'stats', 'stock', 'oc', 'mug', 'revive', 'auction'];
+        const passes = [
+            ...sorts.map((s) => ({ label: `sort: ${s}`, maxPages: 20, makeUrl: (p) => `https://greasyfork.org/en/scripts/by-site/torn.com?language=all&sort=${s}&page=${p}` })),
+            ...keywords.map((kw) => ({ label: `q: ${kw}`, maxPages: 5, makeUrl: (p) => `https://greasyfork.org/en/scripts/by-site/torn.com?language=all&q=${encodeURIComponent(kw)}&page=${p}` }))
+        ];
+
         const seenIds = new Set();
-        let currentPage = 0;
-        let totalUnique = 0;
         let totalAdded = 0;
         let totalUpdated = 0;
         let initialGfTotal = null;
         let finalGfTotal = 0;
         const allSkipReasons = {};
 
-        const renderStats = () => {
-            statsEl.textContent = `Page ${currentPage} · Unique Fetched: ${totalUnique} · Added: +${totalAdded} · Updated: ${totalUpdated} · FactionOS GF Total: ${finalGfTotal || '—'}`;
+        const renderStats = (passIdx, passLabel, page, maxPages) => {
+            statsEl.textContent = `Pass ${passIdx}/${passes.length} (${passLabel}) · Page ${page}/${maxPages} · Unique Found: ${seenIds.size.toLocaleString()} · Added: +${totalAdded.toLocaleString()} · FactionOS GF Total: ${finalGfTotal ? finalGfTotal.toLocaleString() : '—'}`;
         };
 
         try {
-            for (let page = 1; page <= 100; page++) {
-                currentPage = page;
-                statusEl.textContent = `Fetching Greasy Fork HTML page ${page}...`;
-                barEl.style.width = `${Math.min(95, page * 3)}%`;
+            for (let pi = 0; pi < passes.length; pi++) {
+                if (stopRequested) break;
+                const pass = passes[pi];
+                const passNum = pi + 1;
 
-                const url = `https://greasyfork.org/en/scripts/by-site/torn.com?language=all&sort=total_installs&page=${page}`;
-                const html = await fetchHtmlWithRetry(url, page);
-                const pageScripts = extractPageScripts(html);
-                if (pageScripts.length === 0) break;
+                for (let page = 1; page <= pass.maxPages; page++) {
+                    if (stopRequested) break;
+                    renderStats(passNum, pass.label, page, pass.maxPages);
+                    statusEl.textContent = `Fetching Pass ${passNum}/${passes.length} (${pass.label}) · Page ${page}/${pass.maxPages}...`;
+                    const pct = Math.min(98, Math.round((((pi + (page / pass.maxPages)) / passes.length)) * 100));
+                    barEl.style.width = `${Math.max(2, pct)}%`;
 
-                const newScripts = [];
-                for (const s of pageScripts) {
-                    if (!seenIds.has(s.id)) {
-                        seenIds.add(s.id);
-                        newScripts.push(s);
+                    const html = await fetchHtmlWithRetry(pass.makeUrl(page), page);
+                    const pageScripts = extractPageScripts(html);
+                    if (pageScripts.length === 0) break;
+
+                    const newScripts = [];
+                    for (const s of pageScripts) {
+                        if (!seenIds.has(s.id)) {
+                            seenIds.add(s.id);
+                            newScripts.push(s);
+                        }
                     }
-                }
-                if (newScripts.length === 0) break;
 
-                totalUnique += newScripts.length;
-                for (let i = 0; i < newScripts.length; i += CHUNK_SIZE) {
-                    const chunk = newScripts.slice(i, i + CHUNK_SIZE);
-                    const out = await postBatch(chunk);
-                    totalAdded += Number(out.added || 0);
-                    totalUpdated += Number(out.updated || 0);
-                    for (const [k, v] of Object.entries(out.skip_reasons || {})) {
-                        allSkipReasons[k] = (allSkipReasons[k] || 0) + Number(v || 0);
+                    if (newScripts.length > 0) {
+                        for (let i = 0; i < newScripts.length; i += CHUNK_SIZE) {
+                            const chunk = newScripts.slice(i, i + CHUNK_SIZE);
+                            const out = await postBatch(chunk);
+                            totalAdded += Number(out.added || 0);
+                            totalUpdated += Number(out.updated || 0);
+                            for (const [k, v] of Object.entries(out.skip_reasons || {})) {
+                                allSkipReasons[k] = (allSkipReasons[k] || 0) + Number(v || 0);
+                            }
+                            const gfNow = Number(out.counts_by_source?.greasyfork || 0);
+                            if (initialGfTotal === null) initialGfTotal = Math.max(0, gfNow - Number(out.added || 0));
+                            finalGfTotal = gfNow;
+                            renderStats(passNum, pass.label, page, pass.maxPages);
+                        }
+                        statusEl.textContent = `Pass ${passNum}/${passes.length} (${pass.label}) · Page ${page}: +${newScripts.length} unique scripts synced.`;
+                    } else {
+                        renderStats(passNum, pass.label, page, pass.maxPages);
+                        statusEl.textContent = `Pass ${passNum}/${passes.length} (${pass.label}) · Page ${page}: all ${pageScripts.length} already seen, continuing...`;
                     }
-                    const gfNow = Number(out.counts_by_source?.greasyfork || 0);
-                    if (initialGfTotal === null) initialGfTotal = Math.max(0, gfNow - Number(out.added || 0));
-                    finalGfTotal = gfNow;
-                    renderStats();
-                }
 
-                statusEl.textContent = `Page ${page} synced (${newScripts.length} unique scripts).`;
-                await sleep(DELAY_MS);
+                    await sleep(DELAY_MS);
+                }
             }
 
-            if (totalUnique === 0 || (totalAdded + totalUpdated === 0 && finalGfTotal <= (initialGfTotal || 0))) {
+            stopBtn.style.display = 'none';
+            if (seenIds.size === 0 || (!stopRequested && totalAdded + totalUpdated === 0 && finalGfTotal <= (initialGfTotal || 0))) {
                 const reasonsStr = Object.keys(allSkipReasons).length
                     ? JSON.stringify(allSkipReasons)
                     : 'No scripts ingested';
@@ -238,13 +263,14 @@
             completed = true;
             barEl.style.width = '100%';
             barEl.style.background = '#22c55e';
-            badgeEl.textContent = 'Complete';
+            badgeEl.textContent = stopRequested ? 'Paused' : 'Complete';
             badgeEl.style.color = '#22c55e';
-            statusEl.textContent = `Synced ${totalUnique} unique scripts (+${totalAdded} new, ${totalUpdated} updated).`;
+            statusEl.textContent = `${stopRequested ? 'Stopped early' : 'Sweep complete'}: ${seenIds.size.toLocaleString()} unique found (+${totalAdded.toLocaleString()} new, ${totalUpdated.toLocaleString()} updated).`;
             btn.style.background = '#16a34a';
             btn.textContent = '✓ Open FactionOS Scripts Hub ↗';
             resyncBtn.style.display = 'inline-block';
         } catch (err) {
+            stopBtn.style.display = 'none';
             badgeEl.textContent = 'Error';
             badgeEl.style.color = '#ef4444';
             barEl.style.background = '#ef4444';
@@ -263,6 +289,13 @@
             return;
         }
         runSync();
+    });
+
+    stopBtn.addEventListener('click', () => {
+        stopRequested = true;
+        stopBtn.disabled = true;
+        stopBtn.textContent = 'Stopping...';
+        statusEl.textContent = 'Stopping gracefully after current request...';
     });
 
     resyncBtn.addEventListener('click', () => {
