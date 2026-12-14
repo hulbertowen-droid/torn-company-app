@@ -258,13 +258,21 @@ function normalizeGreasyForkScript(raw) {
 
 function getGitHubHeaders() {
     const h = {
-        'User-Agent': 'FactionOS-ScriptsHub/1.0',
+        'User-Agent': 'FactionOS-ScriptsHub',
         'Accept': 'application/vnd.github+json'
     };
     if (process.env.GITHUB_TOKEN) {
         h['Authorization'] = `Bearer ${process.env.GITHUB_TOKEN}`;
     }
     return h;
+}
+
+let _lastRateLimitRemaining = null;
+async function githubApiFetch(url, timeoutMs = 8000) {
+    const res = await fetch(url, { headers: getGitHubHeaders(), signal: AbortSignal.timeout(timeoutMs) });
+    const rem = res.headers.get('x-ratelimit-remaining');
+    if (rem !== null) _lastRateLimitRemaining = rem;
+    return res;
 }
 
 function targetsTornCom(code) {
@@ -491,39 +499,45 @@ async function fetchWithRetry429(url, headers = {}, retries = 4) {
 async function discoverGitHubRepos() {
     const repoMap = new Map();
     for (const [repo, author] of STATIC_TORN_REPOS) {
-        repoMap.set(repo, { author, updatedAt: null });
+        repoMap.set(repo, { author, updatedAt: null, defaultBranch: 'HEAD' });
     }
-    const ghHeaders = getGitHubHeaders();
     // Discover repos from Torn author orgs/accounts
     for (const org of TORN_GITHUB_ORGS) {
         try {
-            const r = await fetch(`https://api.github.com/users/${org}/repos?per_page=100`, { headers: ghHeaders, signal: AbortSignal.timeout(7000) });
+            const r = await githubApiFetch(`https://api.github.com/users/${org}/repos?per_page=100`, 7000);
             if (!r.ok) continue;
             const repos = await r.json();
             for (const repo of (Array.isArray(repos) ? repos : [])) {
                 const txt = `${repo.name || ''} ${repo.description || ''}`;
                 if (/torn|userscript|tampermonkey|pda|crime|war|bazaar|oc/i.test(txt)) {
-                    repoMap.set(repo.full_name, { author: org, updatedAt: repo.pushed_at || repo.updated_at || null });
+                    repoMap.set(repo.full_name, {
+                        author: org,
+                        updatedAt: repo.pushed_at || repo.updated_at || null,
+                        defaultBranch: repo.default_branch || 'HEAD'
+                    });
                 }
             }
         } catch (_) {}
     }
     // Official GitHub Repository Search API for newly published Torn script repos
-    try {
-        const r = await fetch('https://api.github.com/search/repositories?q=torn+userscript+in:name,description,topics&sort=updated&per_page=100', {
-            headers: ghHeaders,
-            signal: AbortSignal.timeout(9000)
-        });
-        if (r.ok) {
+    const searchUrls = [
+        'https://api.github.com/search/repositories?q=torn+userscript+in:name,description,topics&sort=updated&per_page=100',
+        'https://api.github.com/search/repositories?q=torn.com+userscript&sort=updated&per_page=100'
+    ];
+    for (const sUrl of searchUrls) {
+        try {
+            const r = await githubApiFetch(sUrl, 9000);
+            if (!r.ok) continue;
             const data = await r.json();
             for (const item of (data.items || [])) {
                 repoMap.set(item.full_name, {
                     author: item.owner?.login || 'Community',
-                    updatedAt: item.pushed_at || item.updated_at || null
+                    updatedAt: item.pushed_at || item.updated_at || null,
+                    defaultBranch: item.default_branch || 'HEAD'
                 });
             }
-        }
-    } catch (_) {}
+        } catch (_) {}
+    }
     return repoMap;
 }
 
@@ -538,14 +552,12 @@ async function refreshGitHubCatalog() {
 
     _syncPromise = (async () => {
         const newlyCollected = [];
-        const ghHeaders = getGitHubHeaders();
+        let reposScanned = 0;
         try {
             try {
-                const pdaRes = await fetch('https://api.github.com/repos/Manuito83/torn-pda/contents/userscripts', {
-                    headers: ghHeaders,
-                    signal: AbortSignal.timeout(8000)
-                });
+                const pdaRes = await githubApiFetch('https://api.github.com/repos/Manuito83/torn-pda/contents/userscripts', 8000);
                 if (pdaRes.ok) {
+                    reposScanned++;
                     const files = await pdaRes.json();
                     const jsFiles = (Array.isArray(files) ? files : []).filter(f => f.name && f.name.endsWith('.js') && !f.name.startsWith('TornPDA_') && !f.name.startsWith('GMforPDA'));
                     const pdaBatch = [];
@@ -569,19 +581,18 @@ async function refreshGitHubCatalog() {
             for (const [repo, meta] of repoMap.entries()) {
                 repoIdx++;
                 _syncStatus.current_page = repoIdx;
+                const branch = meta.defaultBranch || 'HEAD';
                 try {
-                    const tr = await fetch(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`, {
-                        headers: ghHeaders,
-                        signal: AbortSignal.timeout(8000)
-                    });
+                    const tr = await githubApiFetch(`https://api.github.com/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`, 8000);
                     if (!tr.ok) continue;
+                    reposScanned++;
                     const treeData = await tr.json();
                     const userJs = (treeData.tree || []).filter(f => f.type === 'blob' && f.path && f.path.endsWith('.user.js')).slice(0, 25);
                     const repoBatch = [];
                     await Promise.all(userJs.map(async (f) => {
                         try {
-                            const rawUrl = `https://raw.githubusercontent.com/${repo}/HEAD/${f.path}`;
-                            const htmlUrl = `https://github.com/${repo}/blob/HEAD/${f.path}`;
+                            const rawUrl = `https://raw.githubusercontent.com/${repo}/${branch}/${f.path}`;
+                            const htmlUrl = `https://github.com/${repo}/blob/${branch}/${f.path}`;
                             const cr = await fetch(rawUrl, { signal: AbortSignal.timeout(6000) });
                             if (!cr.ok) return;
                             const code = await cr.text();
@@ -604,8 +615,11 @@ async function refreshGitHubCatalog() {
             _syncStatus.state = 'ready';
             _syncStatus.current_source = 'Complete';
             _syncStatus.last_completed_at = new Date().toISOString();
+            _syncStatus.repos_scanned = reposScanned;
+            _syncStatus.github_authenticated = Boolean(process.env.GITHUB_TOKEN);
+            _syncStatus.rate_limit_remaining = _lastRateLimitRemaining;
             const c = _syncStatus.counts_by_source;
-            console.log(`[ScriptsService] GitHub Sync Complete — Greasy Fork: ${c.greasyfork} | GitHub: ${c.github} | FactionOS: ${c.factionos} | Community: ${c.community} | Total Unique: ${_syncStatus.total_indexed}`);
+            console.log(`[ScriptsService] GitHub Sync Complete (auth=${Boolean(process.env.GITHUB_TOKEN)}, X-RateLimit-Remaining=${_lastRateLimitRemaining}) — Repos: ${reposScanned} | Greasy Fork: ${c.greasyfork} | GitHub: ${c.github} | FactionOS: ${c.factionos} | Community: ${c.community} | Total Unique: ${_syncStatus.total_indexed}`);
         } catch (err) {
             _syncStatus.state = 'error';
             _syncStatus.warnings.push(err.message);

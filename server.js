@@ -1038,6 +1038,21 @@ app.post('/api/scripts/resync', async (req, res) => {
     res.json({ success: Boolean(out.ok), ...out });
 });
 
+app.post('/api/scripts/resync-github', async (req, res) => {
+    const st = await scriptsService.refreshGitHubCatalog();
+    const c = st.counts_by_source || {};
+    res.json({
+        success: st.state !== 'error',
+        repos_scanned: st.repos_scanned || 0,
+        github_scripts: c.github || 0,
+        total_indexed: st.total_indexed || 0,
+        counts_by_source: c,
+        github_authenticated: Boolean(st.github_authenticated),
+        rate_limit_remaining: st.rate_limit_remaining ?? null,
+        state: st.state
+    });
+});
+
 app.get('/api/scripts/sync-status', (req, res) => {
     res.json(scriptsService.getSyncStatus());
 });

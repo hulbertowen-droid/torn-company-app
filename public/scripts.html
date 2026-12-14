@@ -754,10 +754,10 @@
             <div style="padding:12px 14px;border-radius:8px;border:1px solid var(--border-subtle);background:var(--bg-subtle);margin-bottom:14px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
                     <div>
-                        <div style="font-weight:700;font-size:0.9em;color:var(--text-primary);">Server-Side Sync</div>
-                        <div style="font-size:0.78em;color:var(--text-secondary);">Refreshes GitHub repos and attempts Greasy Fork directly from the FactionOS server.</div>
+                        <div style="font-weight:700;font-size:0.9em;color:var(--text-primary);">GitHub Torn Script Sync</div>
+                        <div style="font-size:0.78em;color:var(--text-secondary);">Crawls TornPDA, known Torn script authors, and GitHub repo search via official API (12h auto-sync).</div>
                     </div>
-                    <button type="button" class="btn btn-secondary btn-sm" id="btn-try-server-sync" onclick="tryServerSync()">Try Server Sync</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-try-server-sync" onclick="syncGitHubReposNow()">Sync GitHub Repos Now</button>
                 </div>
                 <div id="server-sync-result" style="display:none;margin-top:10px;padding:8px 10px;border-radius:6px;font-size:0.8em;"></div>
             </div>
@@ -1331,48 +1331,42 @@ function closeSyncModal() {
     if (modal) modal.style.display = 'none';
 }
 
-async function tryServerSync() {
+async function syncGitHubReposNow() {
     const btn = document.getElementById('btn-try-server-sync');
     const resEl = document.getElementById('server-sync-result');
-    if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+    if (btn) { btn.disabled = true; btn.textContent = 'Syncing GitHub...'; }
     if (resEl) {
         resEl.style.display = 'block';
         resEl.style.background = 'rgba(56,189,248,0.1)';
         resEl.style.border = '1px solid rgba(56,189,248,0.35)';
         resEl.style.color = 'var(--text-secondary)';
-        resEl.textContent = 'Testing server connection to Greasy Fork...';
+        resEl.textContent = 'Scanning TornPDA and GitHub Torn userscript repositories...';
     }
     try {
-        const res = await fetch('/api/scripts/resync', { method: 'POST' });
+        const res = await fetch('/api/scripts/resync-github', { method: 'POST' });
         const data = await res.json();
-        if (data.blocked_by_cloudflare) {
-            if (resEl) {
-                resEl.style.background = 'rgba(245,158,11,0.12)';
-                resEl.style.border = '1px solid rgba(245,158,11,0.4)';
-                resEl.style.color = '#fbbf24';
-                resEl.textContent = `Server IP blocked by Cloudflare (HTTP ${data.status || 403}). Use Option A or Option B below from greasyfork.org!`;
-            }
-        } else if (data.started || data.ok) {
+        if (data.success) {
             if (resEl) {
                 resEl.style.background = 'rgba(34,197,94,0.12)';
                 resEl.style.border = '1px solid rgba(34,197,94,0.4)';
                 resEl.style.color = '#4ade80';
-                resEl.textContent = 'Server sync started! Refreshing catalog progress...';
+                const authTxt = data.github_authenticated ? 'GitHub API authenticated' : 'GitHub API unauthenticated';
+                resEl.textContent = `Synced ${data.repos_scanned || 0} GitHub repos · ${data.github_scripts || 0} GitHub scripts indexed · ${authTxt}`;
             }
-            pollSyncStatus();
+            await loadSyncModalCounts();
+            await runSearch();
         } else {
             if (resEl) {
                 resEl.style.background = 'rgba(239,68,68,0.12)';
                 resEl.style.border = '1px solid rgba(239,68,68,0.4)';
                 resEl.style.color = '#f87171';
-                resEl.textContent = `Server sync failed: ${data.error || 'Unknown error'}`;
+                resEl.textContent = `GitHub sync failed: ${data.error || 'Unknown error'}`;
             }
         }
-        await loadSyncModalCounts();
     } catch (err) {
         if (resEl) resEl.textContent = `Error: ${err.message}`;
     } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Try Server Sync'; }
+        if (btn) { btn.disabled = false; btn.textContent = 'Sync GitHub Repos Now'; }
     }
 }
 
