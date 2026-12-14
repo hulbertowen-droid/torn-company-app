@@ -334,6 +334,16 @@ function enrichCrimeRewards(rewards, itemsCatalog) {
  */
 router.get('/command-center', async (req, res) => {
     try {
+        if (req.userSession && (!req.userSession.hasFactionApiAccess || String(req.userSession.factionId || '0') === '0')) {
+            return res.status(403).json({
+                success: false,
+                factionApiDenied: true,
+                hasFactionApiAccess: false,
+                factionId: req.userSession.factionId || '0',
+                factionName: req.userSession.factionName || 'Factionless',
+                error: 'Faction API (AA) access required for OC Manager.'
+            });
+        }
         const { userKey, fid: initialFid } = await resolveCallerKeyAndFaction(req);
         if (!userKey && !req.userSession) {
             return res.status(401).json({ error: 'Authentication required. Connect your Torn API key in Settings.' });

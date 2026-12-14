@@ -364,12 +364,22 @@
         let stateSummary = '';
         let phaseLabel = 'PRE-WAR PREP';
 
+        const hasUpcomingWar = Boolean(wi.upcomingWar && Number(wi.upcomingWar.start || 0) > nowSec);
         if (!isLive) {
-            const up = wi.upcomingWar;
-            if (up && up.start > nowSec) {
+            if (hasUpcomingWar) {
+                const up = wi.upcomingWar;
                 stateSummary = `War #${up.id || ''} starts in ${fmtRelSec(up.start - nowSec)} against ${up.enemyFaction?.name || 'Opponent'}. Verify energy stacks & revives OFF.`;
+            } else if (isSim) {
+                stateKey = 'SIMULATION';
+                stateLabel = 'MANUAL SCOUT / SIM';
+                phaseLabel = 'SIMULATION MODE';
+                stateSummary = 'Manual Scout / Sim Mode is active. Numbers below are simulated estimates only.';
             } else {
-                stateSummary = 'No active ranked war. Audit roster readiness, revives, and scouting intel ahead of matchup.';
+                stateKey = 'PEACETIME';
+                stateLabel = 'PEACETIME';
+                badgeClass = 'neutral';
+                phaseLabel = 'PEACETIME — NO ACTIVE WAR';
+                stateSummary = 'No active or scheduled Ranked War. War Decay Simulator, Enemy Carries, and Matchup Matrix will activate when matched.';
             }
         } else if (delta <= 0 && enemyEtaHrs !== null && enemyEtaHrs < 6) {
             stateKey = 'CRITICAL_DEFICIT';
@@ -413,7 +423,7 @@
         const factionAvgRespect = facHits >= 5 ? Number((facRespect / facHits).toFixed(2)) : 4.5;
 
         return {
-            isLive, isSim, nowSec, startTs, elapsedHrs,
+            isLive, isSim, hasUpcomingWar, nowSec, startTs, elapsedHrs,
             ourScore, theirScore, delta,
             originalTarget, decayedTarget, hourlyDecayPts, decayActive, nextDecayUntilTs,
             w30, w60, netPace, ourRate, enemyRate,
@@ -425,6 +435,24 @@
 
     // ─── Module 1: Ranked War Decay & Pace Simulator ──────────────────────────
     function renderSimulatorCard(model, friendlies, wi) {
+        if (!model.isLive && !model.hasUpcomingWar && !model.isSim) {
+            return `
+            <div class="wb-strat-card wb-col-7">
+                <div class="wb-strat-card-head">
+                    <div>
+                        <div class="wb-strat-card-title">Ranked War Decay &amp; Pace Simulator</div>
+                        <div class="wb-strat-card-sub">Peacetime — No active or upcoming Ranked War</div>
+                    </div>
+                    <span class="wb-pill neutral">PEACETIME</span>
+                </div>
+                <div class="wb-empty-state" style="padding:26px 18px;">
+                    <div style="font-weight:700;font-size:0.98rem;margin-bottom:6px;color:var(--text-primary,#f8fafc);">No Active Ranked War</div>
+                    <div style="font-size:0.86rem;color:var(--text-secondary,#94a3b8);max-width:480px;margin:0 auto;">
+                        Live target decay, required respect/hr, and energy projections automatically activate once Torn matches your faction into a Ranked War.
+                    </div>
+                </div>
+            </div>`;
+        }
         const horizon = Math.max(1, Number(simHorizonHrs || 8));
         const avgRes = Math.max(1.5, Number(simAvgRespectPerHit || model.factionAvgRespect || 4.5));
 

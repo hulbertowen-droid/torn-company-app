@@ -43,8 +43,43 @@
         } catch(e) {}
     }
 
+    function purgeFactionCaches(newFactionId) {
+        try {
+            localStorage.removeItem('warboard_enemyId');
+            localStorage.removeItem('factionos_enemy_faction_id');
+            localStorage.removeItem('wb_manual_scout_mode');
+            localStorage.removeItem('sv_cache_gym_dash_v2');
+            const facPrefixes = ['sv_cache_', 'wb_cache_', 'warboard_cache_', 'oc_cache_', 'chain_cache_', 'armory_cache_', 'payout_cache_', 'wb_strategy_'];
+            Object.keys(localStorage).forEach(k => {
+                if (facPrefixes.some(p => k.startsWith(p))) localStorage.removeItem(k);
+            });
+            Object.keys(sessionStorage).forEach(k => {
+                if (k.startsWith('sv_cache_') || k.startsWith('wb_') || k.startsWith('warboard_')) sessionStorage.removeItem(k);
+            });
+            if (window.indexedDB && typeof window.indexedDB.databases === 'function') {
+                window.indexedDB.databases().then(dbs => {
+                    for (const db of (dbs || [])) {
+                        const n = String(db?.name || '').toLowerCase();
+                        if (/warboard|faction|roster|chain|armory|payout|^oc/.test(n)) {
+                            try { window.indexedDB.deleteDatabase(db.name); } catch (_) {}
+                        }
+                    }
+                }).catch(() => {});
+            }
+            localStorage.setItem('warboard_lastFactionId', String(newFactionId || '0'));
+        } catch(e) {}
+    }
+    window.purgeFactionCaches = purgeFactionCaches;
+
     function persistCanonicalProfile(user) {
         if (!user || !user.playerId) return;
+        const newFacId = String(user.factionId || '0');
+        const prevFacId = localStorage.getItem('warboard_lastFactionId');
+        if (prevFacId !== null && prevFacId !== newFacId) {
+            purgeFactionCaches(newFacId);
+        } else if (prevFacId === null) {
+            localStorage.setItem('warboard_lastFactionId', newFacId);
+        }
         window.currentUser = user;
         try {
             const serialized = JSON.stringify(user);
@@ -53,9 +88,12 @@
             localStorage.setItem('warboard_myname', String(user.playerName || 'Operative'));
             localStorage.setItem('warboard_myPlayerId', String(user.playerId));
             localStorage.setItem('warboard_my_id', String(user.playerId));
-            if (user.factionId && String(user.factionId) !== '0') {
-                localStorage.setItem('warboard_myFactionId', String(user.factionId));
+            if (newFacId && newFacId !== '0') {
+                localStorage.setItem('warboard_myFactionId', newFacId);
                 localStorage.setItem('warboard_myFactionName', String(user.factionName || ''));
+            } else {
+                localStorage.removeItem('warboard_myFactionId');
+                localStorage.setItem('warboard_myFactionName', 'Factionless');
             }
         } catch(e) {}
     }
@@ -90,6 +128,43 @@
     };
     window.hasTornAccess = function() {
         return Boolean(window.getSessionToken() || inMemoryFallbackKey);
+    };
+    window.hasFactionApiAccess = function() {
+        const u = window.currentUser || window.getUserProfile?.();
+        return Boolean(u && String(u.factionId || '0') !== '0' && u.hasFactionApiAccess === true);
+    };
+    window.renderFactionApiRequiredCard = function(containerOrSelector, user) {
+        const u = user || window.currentUser || window.getUserProfile?.() || {};
+        const fid = String(u.factionId || '0');
+        const facLabel = (fid && fid !== '0')
+            ? `${u.factionName || 'Faction'} [${fid}]`
+            : 'Factionless';
+        const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        const html = `
+            <div class="sv-aa-required-card" style="max-width:680px;margin:32px auto;padding:28px 30px;border-radius:14px;background:var(--bg-card, #111827);border:1px solid rgba(245,158,11,0.38);box-shadow:0 12px 32px rgba(0,0,0,0.28);text-align:left;">
+                <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
+                    <span style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.35);color:#f59e0b;">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                    </span>
+                    <div>
+                        <div style="font-size:1.12rem;font-weight:700;color:var(--text-primary, #f8fafc);">Faction API Access Required</div>
+                        <div style="font-size:0.84rem;color:var(--text-muted, #94a3b8);margin-top:2px;">Detected Faction: <strong style="color:var(--text-primary, #f8fafc);">${esc(facLabel)}</strong></div>
+                    </div>
+                </div>
+                <p style="margin:0 0 18px 0;font-size:0.93rem;line-height:1.55;color:var(--text-secondary, #cbd5e1);">
+                    Your Torn API key does not have <strong>Faction API (AA)</strong> permissions for this faction. Warboard, Chain, Armory, Payouts, and OC data are hidden until Faction API access is granted.
+                </p>
+                <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                    <button type="button" onclick="if(typeof openGlobalSettingsModal==='function')openGlobalSettingsModal();" style="padding:9px 16px;border-radius:8px;border:1px solid rgba(56,189,248,0.45);background:rgba(56,189,248,0.14);color:#38bdf8;font-weight:600;font-size:0.86rem;cursor:pointer;">API &amp; Session Settings</button>
+                    <a href="/auctions.html" style="padding:9px 16px;border-radius:8px;border:1px solid rgba(148,163,184,0.28);background:rgba(148,163,184,0.08);color:var(--text-secondary, #cbd5e1);font-weight:600;font-size:0.86rem;text-decoration:none;">Auction Tracker</a>
+                    <a href="/travel.html" style="padding:9px 16px;border-radius:8px;border:1px solid rgba(148,163,184,0.28);background:rgba(148,163,184,0.08);color:var(--text-secondary, #cbd5e1);font-weight:600;font-size:0.86rem;text-decoration:none;">Travel Desk</a>
+                </div>
+            </div>
+        `;
+        if (!containerOrSelector) return html;
+        const el = typeof containerOrSelector === 'string' ? document.querySelector(containerOrSelector) : containerOrSelector;
+        if (el) el.innerHTML = html;
+        return html;
     };
     window.getFFScouterKey = function() {
         syncCanonicalStorage();
@@ -498,18 +573,32 @@
             try {
                 currentUser = JSON.parse(cachedUserStr);
                 if (currentUser && currentUser.playerId) {
+                    const prevFacId = String(currentUser.factionId || '0');
+                    const prevAa = Boolean(currentUser.hasFactionApiAccess);
                     persistCanonicalProfile(currentUser);
                     handleAuthenticated(currentUser);
 
-                    // Silent non-blocking background verification
+                    // Silent non-blocking background verification — detects faction moves & AA changes
                     fetch('/api/auth/me', {
                         headers: { 'x-session-token': token }
                     }).then(r => r.json()).then(data => {
                         if (data && data.authenticated && data.user) {
+                            const newFacId = String(data.user.factionId || '0');
+                            const newAa = Boolean(data.user.hasFactionApiAccess);
+                            const changed = (newFacId !== prevFacId) || (newAa !== prevAa);
                             currentUser = data.user;
                             persistCanonicalProfile(currentUser);
                             injectUserBadge(currentUser);
+                            window.dispatchEvent(new CustomEvent('factionos:session-updated', { detail: currentUser }));
+                            if (changed) {
+                                const p = getCurrentPath();
+                                const factionPages = ['/index.html', '/chain.html', '/armory.html', '/payout.html', '/oc.html', '/dashboard.html', '/gym-stats.html'];
+                                if (factionPages.some(fp => p === fp || p.endsWith(fp.replace('/', '')))) {
+                                    window.location.reload();
+                                }
+                            }
                         } else if (data && !data.authenticated) {
+                            purgeFactionCaches('0');
                             sessionStorage.removeItem('sv_user');
                             localStorage.removeItem('sv_user');
                             localStorage.removeItem('sv_session_token');
@@ -553,6 +642,22 @@
     function handleAuthenticated(user) {
         persistCanonicalProfile(user);
         injectUserBadge(user);
+
+        const p = getCurrentPath();
+        const strictFactionAaPages = ['/index.html', '/chain.html', '/armory.html', '/payout.html', '/oc.html'];
+        const isStrictAaPage = strictFactionAaPages.some(fp => p === fp || p.endsWith(fp.replace('/', '')));
+        if (isStrictAaPage && !window.hasFactionApiAccess()) {
+            // Zero/hide stale warboard tab badges & timers if present
+            document.querySelectorAll('#nav-targets-badge, #war-countdown-timer, #wb-war-timer, #wb-phase-pill').forEach(el => {
+                if (el.id === 'nav-targets-badge') { el.textContent = '0'; el.style.display = 'none'; }
+                else { el.textContent = ''; }
+            });
+            const container = document.querySelector('#warboard-main-content, .wb-main-stage, #main-content, .main-content, main, .container');
+            if (container) {
+                window.renderFactionApiRequiredCard(container, user);
+            }
+            return;
+        }
 
         const isRestricted = isSpiderVerseRestrictedPage();
         const hasFaction = user && user.factionId && String(user.factionId) !== '0';
@@ -818,14 +923,13 @@
         localStorage.removeItem('sv_session_token');
         localStorage.removeItem('sv_session');
         localStorage.removeItem('sv_user');
+        purgeFactionCaches('0');
+        localStorage.removeItem('warboard_lastFactionId');
         localStorage.removeItem('warboard_myname');
         localStorage.removeItem('warboard_myPlayerId');
         localStorage.removeItem('warboard_myFactionId');
         localStorage.removeItem('warboard_myFactionName');
         scrubLegacyTornKeys();
-        Object.keys(localStorage).forEach(k => {
-            if (k.startsWith('sv_cache_')) localStorage.removeItem(k);
-        });
         sessionStorage.clear();
         window.currentUser = null;
         window.location.reload();

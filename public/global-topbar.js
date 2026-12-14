@@ -62,7 +62,8 @@
 
             nameEls.forEach(el => { el.textContent = user.playerName || 'Operative'; });
             subEls.forEach(el => {
-                const fac = user.factionName ? `${user.factionName} [${user.factionId}]` : 'Torn Citizen';
+                const fid = String(user.factionId || '0');
+                const fac = (fid !== '0' && user.factionName) ? `${user.factionName} [${fid}]` : 'Factionless';
                 el.textContent = fac;
             });
             avatarEls.forEach(el => {
@@ -80,6 +81,9 @@
         }
     }
 
+    window.addEventListener('factionos:session-updated', () => {
+        syncUserIdentity();
+    });
     // 3. Sidebar Toggle, iOS Slide-Over Drawer & State Persistence
     function getPageShortTitle() {
         const p = window.location.pathname.toLowerCase();

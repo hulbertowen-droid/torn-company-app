@@ -5435,7 +5435,19 @@ app.get('/api/faction-config/sync', (req, res) => {
 // ── FACTION PLAYER STAT GAINS & PROGRESSION TRACKER API ──
 app.get('/api/faction/stat-gains', async (req, res) => {
     try {
-        const factionId = resolveFactionId(req);
+        const accessCheck = await checkFactionApiAccessForRequest(req);
+        if (!accessCheck.allowed) {
+            return res.status(403).json({
+                success: false,
+                factionApiDenied: true,
+                hasFactionApiAccess: false,
+                isFactionless: Boolean(accessCheck.isFactionless),
+                factionId: accessCheck.factionId || '0',
+                factionName: accessCheck.factionName || 'None',
+                error: 'Faction API (AA) access required to view faction stat gains.'
+            });
+        }
+        const factionId = accessCheck.factionId || resolveFactionId(req);
         const windowStr = String(req.query.window || '7d').toLowerCase();
         const now = Date.now();
         let windowMs = 7 * 86400000;
@@ -10149,12 +10161,30 @@ function getFactionArmoryCandidateKeys(targetFacId, primaryKey = null) {
 app.get('/api/dashboard-data', async (req, res) => {
     let userKey = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey;
     if (!userKey || userKey === 'null' || userKey === 'undefined' || userKey.trim() === '') {
-        if (req.userSession) {
-            const initCandidates = getFactionArmoryCandidateKeys(req.userSession.factionId, discordConfig.apiKey);
-            userKey = initCandidates[0] || discordConfig.apiKey;
-        } else {
+        if (!req.userSession) {
             return res.status(401).json({ error: "Authentication required" });
         }
+    }
+    const accessCheck = await checkFactionApiAccessForRequest(req);
+    if (!accessCheck.allowed) {
+        return res.json({
+            success: true,
+            factionApiDenied: true,
+            hasFactionApiAccess: false,
+            isFactionless: Boolean(accessCheck.isFactionless),
+            members: {},
+            loans: [],
+            armoryError: false,
+            chain: null,
+            activeWar: null,
+            faction: {
+                ID: Number(accessCheck.factionId || 0),
+                name: accessCheck.factionName || 'Factionless',
+                tag: '',
+                respect: 0,
+                members: 0
+            }
+        });
     }
     const rawFf = req.headers['x-ff-key'] || req.query.ffKey;
     const ffKey = (rawFf && rawFf !== 'null' && rawFf !== 'undefined' && String(rawFf).trim().length > 10)
@@ -10694,7 +10724,19 @@ async function fetchArmoryNewsRange({ initialKey, fallbackKey = null, candidateK
 
 // Dedicated Armory History & Audit Endpoint with custom day ranges and deep pagination
 app.get('/api/armory-history', async (req, res) => {
-    let sessionFacId = req.userSession?.factionId || req.headers['x-faction-id'] || req.query.factionId || null;
+    const accessCheck = await checkFactionApiAccessForRequest(req);
+    if (!accessCheck.allowed) {
+        return res.status(403).json({
+            success: false,
+            factionApiDenied: true,
+            hasFactionApiAccess: false,
+            isFactionless: Boolean(accessCheck.isFactionless),
+            factionId: accessCheck.factionId || '0',
+            factionName: accessCheck.factionName || 'None',
+            error: 'Faction API (AA) access required to view armory history.'
+        });
+    }
+    let sessionFacId = accessCheck.factionId;
     const hostFacIdStr = String(discordConfig.factionId || dynamicFactionId || '52355');
     let userKey = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey || req.query.key;
 
@@ -12920,12 +12962,79 @@ function sendWarboardResponse(req, res, payload) {
     }
 }
 
+const _directKeyFactionAccessCache = new Map(); // apiKey -> { allowed, isFactionless, factionId, factionName, ts }
+
+async function checkFactionApiAccessForRequest(req) {
+    if (req.userSession) {
+        const fid = String(req.userSession.factionId || '0');
+        const fname = fid === '0' ? 'Factionless' : (req.userSession.factionName || 'None');
+        if (fid === '0') {
+            return { allowed: false, isFactionless: true, factionId: '0', factionName: 'Factionless' };
+        }
+        if (req.userSession.hasFactionApiAccess === true) {
+            return { allowed: true, isFactionless: false, factionId: fid, factionName: fname };
+        }
+        return { allowed: false, isFactionless: false, factionId: fid, factionName: fname };
+    }
+
+    const rawKey = String(req.userTornKey || req.headers['x-api-key'] || req.query.apiKey || '').trim();
+    if (!rawKey || rawKey === 'null' || rawKey === 'undefined') {
+        return { allowed: false, isFactionless: false, factionId: '0', factionName: 'None', unauthenticated: true };
+    }
+
+    const cached = _directKeyFactionAccessCache.get(rawKey);
+    if (cached && (Date.now() - cached.ts) < 60_000) {
+        return cached;
+    }
+
+    try {
+        const uRes = await fetch(`https://api.torn.com/user/?selections=basic&key=${encodeURIComponent(rawKey)}`, { signal: AbortSignal.timeout(6000) });
+        const uData = await uRes.json();
+        if (uData?.error) {
+            return { allowed: false, isFactionless: false, factionId: '0', factionName: 'None', error: uData.error.error };
+        }
+        const fid = String(uData.faction?.faction_id || '0');
+        const fname = fid === '0' ? 'Factionless' : (uData.faction?.faction_name || 'None');
+        if (fid === '0') {
+            const r = { allowed: false, isFactionless: true, factionId: '0', factionName: 'Factionless', ts: Date.now() };
+            _directKeyFactionAccessCache.set(rawKey, r);
+            return r;
+        }
+        const pRes = await fetch(`https://api.torn.com/faction/${encodeURIComponent(fid)}?selections=currency&key=${encodeURIComponent(rawKey)}`, { signal: AbortSignal.timeout(6000) });
+        const pData = await pRes.json();
+        const allowed = Boolean(pData && !pData.error && (pData.points !== undefined || pData.money !== undefined || pData.faction_id !== undefined));
+        const r = { allowed, isFactionless: false, factionId: fid, factionName: fname, ts: Date.now() };
+        _directKeyFactionAccessCache.set(rawKey, r);
+        return r;
+    } catch (_) {
+        return { allowed: false, isFactionless: false, factionId: '0', factionName: 'None' };
+    }
+}
+
 app.get('/api/warboard', async (req, res) => {
     if (global.isTurboMining) return res.json({ error: "Turbo Mining Mode is active. Live Warboard is paused." });
 
     const userKeyProvided = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey;
     if (!userKeyProvided || userKeyProvided === "null" || userKeyProvided.trim() === "") {
         return res.status(401).json({ error: "Authentication required. Connect your Torn API key." });
+    }
+
+    const accessCheck = await checkFactionApiAccessForRequest(req);
+    if (!accessCheck.allowed) {
+        return res.status(403).json({
+            success: false,
+            factionApiDenied: true,
+            hasFactionApiAccess: false,
+            isFactionless: Boolean(accessCheck.isFactionless),
+            factionId: accessCheck.factionId || '0',
+            factionName: accessCheck.factionName || 'None',
+            error: accessCheck.isFactionless
+                ? 'You are not currently in a faction. Live Warboard requires faction membership and Faction API (AA) access.'
+                : 'Your Torn API key does not have Faction API (AA) permissions for this faction.',
+            friendly: [],
+            enemy: [],
+            warInfo: null
+        });
     }
 
     // ── Fast path: Serve background-built cache instantly (eliminates multi-API-call latency) ──
@@ -12977,22 +13086,40 @@ app.get('/api/warboard', async (req, res) => {
         const userInfo = await getUserFactionInfo(userKey);
         let myData = null;
 
-        // Step 1: If user explicitly requested a faction ID (via header or query), fetch that
-        if (requestedFacId) {
+        // Step 1: If user explicitly requested a faction ID (via header or query) matching their own faction, fetch that
+        if (requestedFacId && String(requestedFacId) === String(accessCheck.factionId)) {
             targetMyFacId = requestedFacId.toString();
             myData = await cachedTornFetch(`https://api.torn.com/faction/${targetMyFacId}?selections=basic,rankedwars,chain,attacks&key=${userKey}`, `my_faction_${targetMyFacId}_${userKey}`, 2500);
-            if (myData && myData.error && (myData.error.code === 6 || myData.error.code === 7 || myData.error.code === 16)) {
-                myData = await cachedTornFetch(`https://api.torn.com/faction/${targetMyFacId}?selections=basic,rankedwars,chain&key=${userKey}`, `my_faction_basic_${targetMyFacId}_${userKey}`, 2500);
+            if (myData && myData.error && (myData.error.code === 7 || myData.error.code === 16)) {
+                return res.status(403).json({
+                    success: false,
+                    factionApiDenied: true,
+                    hasFactionApiAccess: false,
+                    factionId: accessCheck.factionId,
+                    factionName: accessCheck.factionName,
+                    error: 'Your Torn API key does not have Faction API (AA) permissions for this faction.',
+                    friendly: [],
+                    enemy: [],
+                    warInfo: null
+                });
             }
         }
 
-        // Step 2: If no explicit faction requested or fetch failed:
-        // Only fall back to personal /faction/ if user supplied their own key, OR if the request is for the host faction!
-        const canFallbackToPersonal = Boolean(userKeyProvided) || (!requestedFacId || String(requestedFacId) === hostFacId);
-        if ((!myData || myData.error) && canFallbackToPersonal) {
+        // Step 2: Personal /faction/ lookup with caller's own key
+        if (!myData || myData.error) {
             myData = await cachedTornFetch(`https://api.torn.com/faction/?selections=basic,rankedwars,chain,attacks&key=${userKey}`, `my_faction_personal_${userKey}`, 2500);
-            if (myData && myData.error && (myData.error.code === 6 || myData.error.code === 7 || myData.error.code === 16)) {
-                myData = await cachedTornFetch(`https://api.torn.com/faction/?selections=basic,rankedwars,chain&key=${userKey}`, `my_faction_personal_basic_${userKey}`, 2500);
+            if (myData && myData.error && (myData.error.code === 7 || myData.error.code === 16)) {
+                return res.status(403).json({
+                    success: false,
+                    factionApiDenied: true,
+                    hasFactionApiAccess: false,
+                    factionId: accessCheck.factionId,
+                    factionName: accessCheck.factionName,
+                    error: 'Your Torn API key does not have Faction API (AA) permissions for this faction.',
+                    friendly: [],
+                    enemy: [],
+                    warInfo: null
+                });
             }
             if (myData && myData.ID) {
                 targetMyFacId = myData.ID.toString();
@@ -13053,17 +13180,9 @@ app.get('/api/warboard', async (req, res) => {
 
 
         const autoEnemy = autoDetectEnemyFaction(myData);
+        const isManualScout = req.headers['x-manual-scout'] === '1' || req.query.manualScout === '1';
         const requestedEnemy = req.headers['x-enemy-id'] || req.query.enemyFaction || null;
-        let enemyId = autoEnemy || (requestedEnemy && requestedEnemy !== 'null' ? String(requestedEnemy).trim() : null) || null;
-        if (!enemyId && myData?.rankedwars) {
-            const latestRw = Object.values(myData.rankedwars)
-                .filter(w => w?.factions)
-                .sort((a, b) => (b.war?.start || 0) - (a.war?.start || 0))[0];
-            if (latestRw?.factions) {
-                const opp = Object.keys(latestRw.factions).find(f => String(f) !== String(myFacId));
-                if (opp) enemyId = opp;
-            }
-        }
+        let enemyId = autoEnemy || (isManualScout && requestedEnemy && requestedEnemy !== 'null' ? String(requestedEnemy).trim() : null) || null;
         let enemyDataResult = { members: {} };
         if (enemyId) { 
             enemyDataResult = await cachedTornFetch(`https://api.torn.com/faction/${enemyId}?selections=basic,chain&key=${getNextApiKey() || userKey || TORN_API_KEY}`, `enemy_faction_${enemyId}`, 2500); 
@@ -13455,21 +13574,16 @@ const sessionRoutes = require('./routes/session');
 sessionRoutes.setTargetFactionGetter(() => String(discordConfig.factionId || adminFactionId || dynamicFactionId || ''));
 if (typeof sessionRoutes.setActiveEnemyGetter === 'function') {
     sessionRoutes.setActiveEnemyGetter((facId) => {
-        const fid = String(facId || discordConfig.factionId || dynamicFactionId || '');
-        const wb = (fid && lastGoodWarboardByFaction[fid]) || lastGoodWarboardPayload || null;
+        const fid = String(facId || '');
+        if (!fid || fid === '0') return '';
+        const wb = lastGoodWarboardByFaction[fid] || null;
         if (wb?.warInfo?.active && wb.warInfo?.enemyFaction?.id) {
             return String(wb.warInfo.enemyFaction.id);
         }
         if (wb?.warInfo?.upcomingWar?.enemyFaction?.id) {
             return String(wb.warInfo.upcomingWar.enemyFaction.id);
         }
-        if (wb?.detectedEnemyId) {
-            return String(wb.detectedEnemyId);
-        }
-        if (wb?.warInfo?.recentWar?.enemyId) {
-            return String(wb.warInfo.recentWar.enemyId);
-        }
-        return String(discordConfig.enemyFacId || '');
+        return '';
     });
 }
 app.use('/api/session', sessionRoutes);
@@ -13817,6 +13931,18 @@ app.get('/api/ocs', async (req, res) => {
         const userKey = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey;
         if (!userKey || userKey === "null" || userKey === "undefined" || userKey.trim() === "") {
             return res.status(401).json({ error: "No API key provided. Please add your API key in Settings." });
+        }
+        const accessCheck = await checkFactionApiAccessForRequest(req);
+        if (!accessCheck.allowed) {
+            return res.status(403).json({
+                success: false,
+                factionApiDenied: true,
+                hasFactionApiAccess: false,
+                isFactionless: Boolean(accessCheck.isFactionless),
+                factionId: accessCheck.factionId || '0',
+                factionName: accessCheck.factionName || 'None',
+                error: 'Faction API (AA) access required to view Organized Crimes.'
+            });
         }
 
         // Resolve faction ID from session, cache, or profile
@@ -16466,6 +16592,18 @@ app.post('/api/payout/post-discord', async (req, res) => {
 const payoutFactionBalancesCache = new Map();
 app.get('/api/payout/faction-balances', async (req, res) => {
     try {
+        const accessCheck = await checkFactionApiAccessForRequest(req);
+        if (!accessCheck.allowed) {
+            return res.status(403).json({
+                success: false,
+                factionApiDenied: true,
+                hasFactionApiAccess: false,
+                isFactionless: Boolean(accessCheck.isFactionless),
+                factionId: accessCheck.factionId || '0',
+                factionName: accessCheck.factionName || 'None',
+                error: 'Faction API (AA) access required to read faction balances.'
+            });
+        }
         const { targetFacIdHint, apiKey, fallbackKeys } = resolvePayoutApiContext(req);
         const facId = String(resolveFactionId(req) || targetFacIdHint || '').trim();
         if (!req.userSession && !apiKey) {
@@ -37138,6 +37276,19 @@ app.get('/api/chain/data', async (req, res) => {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key, x-faction-id, Authorization');
     if (req.method === 'OPTIONS') return res.sendStatus(200);
 
+    const accessCheck = await checkFactionApiAccessForRequest(req);
+    if (!accessCheck.allowed) {
+        return res.status(403).json({
+            success: false,
+            factionApiDenied: true,
+            hasFactionApiAccess: false,
+            isFactionless: Boolean(accessCheck.isFactionless),
+            factionId: accessCheck.factionId || '0',
+            factionName: accessCheck.factionName || 'None',
+            error: 'Faction API (AA) access required for Chain Sentinel.'
+        });
+    }
+
     const serverKey = (discordConfig && discordConfig.apiKey) || ADMIN_API_KEY || TORN_API_KEY || (typeof getNextApiKey === 'function' ? getNextApiKey() : null);
     const userKey = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey;
     const cleanKey = (userKey && userKey !== 'null' && userKey !== 'undefined' && String(userKey).trim()) ? String(userKey).trim() : serverKey;
@@ -37238,6 +37389,16 @@ app.get('/api/chain/members', async (req, res) => {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key, x-session-token, x-faction-id, Authorization');
     if (req.method === 'OPTIONS') return res.sendStatus(200);
 
+    const accessCheck = await checkFactionApiAccessForRequest(req);
+    if (!accessCheck.allowed) {
+        return res.status(403).json({
+            success: false,
+            factionApiDenied: true,
+            hasFactionApiAccess: false,
+            error: 'Faction API (AA) access required.'
+        });
+    }
+
     const serverKey = (discordConfig && discordConfig.apiKey) || ADMIN_API_KEY || TORN_API_KEY || (typeof getNextApiKey === 'function' ? getNextApiKey() : null);
     const rawUserKey = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey;
     const userKey = (rawUserKey && rawUserKey !== 'null' && rawUserKey !== 'undefined' && String(rawUserKey).trim()) ? String(rawUserKey).trim() : serverKey;
@@ -37290,6 +37451,16 @@ app.get('/api/chain/attacks', async (req, res) => {
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key, x-session-token, x-faction-id, Authorization');
     if (req.method === 'OPTIONS') return res.sendStatus(200);
+
+    const accessCheck = await checkFactionApiAccessForRequest(req);
+    if (!accessCheck.allowed) {
+        return res.status(403).json({
+            success: false,
+            factionApiDenied: true,
+            hasFactionApiAccess: false,
+            error: 'Faction API (AA) access required.'
+        });
+    }
 
     const serverKey = (discordConfig && discordConfig.apiKey) || ADMIN_API_KEY || TORN_API_KEY || (typeof getNextApiKey === 'function' ? getNextApiKey() : null);
     const reqFac = String(req.userSession?.factionId || req.headers['x-faction-id'] || '');
@@ -37516,7 +37687,11 @@ app.options('/api/chain/lineup', (req, res) => {
 });
 
 // ── Real-Time Streaming & Admin Telemetry Endpoints ──
-app.get('/api/warboard/stream', (req, res) => {
+app.get('/api/warboard/stream', async (req, res) => {
+    const accessCheck = await checkFactionApiAccessForRequest(req);
+    if (!accessCheck.allowed) {
+        return res.status(403).json({ success: false, factionApiDenied: true, hasFactionApiAccess: false, error: 'Faction API (AA) access required.' });
+    }
     warboardBroadcaster.handleSse(req, res);
 });
 
@@ -37898,10 +38073,19 @@ warboardDeepIntel.configure({
 });
 app.get('/api/warboard/deep-matchup', async (req, res) => {
     try {
-        const fid = String(resolveFactionId(req) || discordConfig.factionId || '52355');
-        const payload = lastGoodWarboardByFaction[fid] || lastGoodWarboardPayload;
+        const accessCheck = await checkFactionApiAccessForRequest(req);
+        if (!accessCheck.allowed) {
+            return res.status(403).json({
+                success: false,
+                factionApiDenied: true,
+                hasFactionApiAccess: false,
+                error: 'Faction API (AA) access required.'
+            });
+        }
+        const fid = String(accessCheck.factionId);
+        const payload = lastGoodWarboardByFaction[fid] || null;
         if (!payload || !Array.isArray(payload.friendly)) {
-            return res.json({ success: false, error: 'Warboard roster is still warming up. Retry in ~30s.' });
+            return res.json({ success: false, error: 'Warboard roster is still warming up for your faction.' });
         }
         const apiKey = getNextApiKey() || discordConfig.apiKey || TORN_API_KEY;
         const out = await warboardDeepIntel.getDeepMatchupPayload({
@@ -38196,9 +38380,17 @@ async function getOrBuildPastWarSummary(fid, warId, apiKey, knownWarMeta = null)
 
 app.get('/api/warboard/wars', async (req, res) => {
     try {
-        const fid = String(resolveFactionId(req) || discordConfig.factionId || dynamicFactionId || '52355');
-        const hostFacId = String(discordConfig.factionId || dynamicFactionId || '52355');
-        const apiKey = req.userTornKey || req.headers['x-api-key'] || getFactionDiscordConfig(fid)?.apiKey || (fid === hostFacId ? (discordConfig.apiKey || TORN_API_KEY || getNextApiKey()) : null) || getNextApiKey();
+        const accessCheck = await checkFactionApiAccessForRequest(req);
+        if (!accessCheck.allowed) {
+            return res.status(403).json({
+                success: false,
+                factionApiDenied: true,
+                hasFactionApiAccess: false,
+                error: 'Faction API (AA) access required.'
+            });
+        }
+        const fid = String(accessCheck.factionId);
+        const apiKey = req.userTornKey || req.headers['x-api-key'];
         if (!apiKey) return res.status(401).json({ success: false, error: 'Missing Torn API Key' });
 
         let facData = await cachedTornFetch(`https://api.torn.com/faction/${encodeURIComponent(fid)}?selections=basic,rankedwars&key=${apiKey}`, `wb_wars_${fid}`, 30000);
@@ -38264,12 +38456,20 @@ app.get('/api/warboard/wars', async (req, res) => {
 
 app.get('/api/warboard/war-summaries', async (req, res) => {
     try {
-        const fid = String(resolveFactionId(req) || discordConfig.factionId || dynamicFactionId || '52355');
-        const hostFacId = String(discordConfig.factionId || dynamicFactionId || '52355');
-        const apiKey = req.userTornKey || req.headers['x-api-key'] || getFactionDiscordConfig(fid)?.apiKey || (fid === hostFacId ? (discordConfig.apiKey || TORN_API_KEY || getNextApiKey()) : null) || getNextApiKey();
+        const accessCheck = await checkFactionApiAccessForRequest(req);
+        if (!accessCheck.allowed) {
+            return res.status(403).json({
+                success: false,
+                factionApiDenied: true,
+                hasFactionApiAccess: false,
+                error: 'Faction API (AA) access required.'
+            });
+        }
+        const fid = String(accessCheck.factionId);
+        const apiKey = req.userTornKey || req.headers['x-api-key'];
         const warIds = String(req.query.warIds || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 25);
 
-        const livePayload = lastGoodWarboardByFaction[fid] || (fid === hostFacId ? lastGoodWarboardPayload : null);
+        const livePayload = lastGoodWarboardByFaction[fid] || null;
         const liveWarId = (livePayload?.warInfo?.active && livePayload?.warInfo?.warId) ? String(livePayload.warInfo.warId) : null;
 
         const summaries = {};

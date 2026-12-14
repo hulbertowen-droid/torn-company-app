@@ -2987,7 +2987,7 @@ function buildWarboardReqHeaders() {
     if (k) h['x-api-key'] = k;
     if (f) h['x-ff-key'] = f;
     const fac = typeof getMyCurrentFactionId === 'function' ? getMyCurrentFactionId() : '';
-    if (fac && fac !== '52355') {
+    if (fac && fac !== '0') {
         h['x-faction-id'] = fac;
     } else if (localStorage.getItem("warboard_myFactionId")) {
         h['x-faction-id'] = localStorage.getItem("warboard_myFactionId");
@@ -4032,14 +4032,18 @@ async function fetchWarboard(force = false) {
         myKey = typeof getApiKey === 'function' ? getApiKey() : (localStorage.getItem("warboard_apikey") || "");
         ffKey = typeof getFFScouterKey === 'function' ? getFFScouterKey() : (localStorage.getItem("warboard_ffkey") || "");
         tsKey = typeof getTornStatsKey === 'function' ? getTornStatsKey() : (localStorage.getItem("warboard_tskey") || "");
-        const explicitEnemy = (localStorage.getItem("warboard_enemyId") || localStorage.getItem("factionos_enemy_faction_id") || "").trim();
+        const isManualScout = localStorage.getItem("wb_manual_scout_mode") === "1";
+        const explicitEnemy = isManualScout ? (localStorage.getItem("warboard_enemyId") || localStorage.getItem("factionos_enemy_faction_id") || "").trim() : "";
 
         const reqHeaders = {};
         if (myKey) reqHeaders['x-api-key'] = myKey;
-        if (explicitEnemy) reqHeaders['x-enemy-id'] = explicitEnemy;
+        if (isManualScout && explicitEnemy) {
+            reqHeaders['x-enemy-id'] = explicitEnemy;
+            reqHeaders['x-manual-scout'] = '1';
+        }
         if (ffKey) reqHeaders['x-ff-key'] = ffKey;
         const activeFacId = getMyCurrentFactionId();
-        if (activeFacId && activeFacId !== '52355') {
+        if (activeFacId && activeFacId !== '0') {
             reqHeaders['x-faction-id'] = activeFacId;
         } else if (localStorage.getItem("warboard_myFactionId")) {
             reqHeaders['x-faction-id'] = localStorage.getItem("warboard_myFactionId");
@@ -4057,10 +4061,23 @@ async function fetchWarboard(force = false) {
             if (updatedEl) updatedEl.innerText = "Sign in or ⚔️ Sim";
             return;
         }
+        if (res.status === 403) {
+            const errData = await res.json().catch(() => ({}));
+            if (errData?.factionApiDenied && typeof window.renderFactionApiRequiredCard === 'function') {
+                const container = document.querySelector('#warboard-main-content, .wb-main-stage, #main-content, main');
+                if (container) window.renderFactionApiRequiredCard(container, window.currentUser);
+                return;
+            }
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const etagHeader = res.headers.get('ETag');
         if (etagHeader) lastWarboardEtag = etagHeader;
         const data = await res.json();
+        if (data && data.factionApiDenied && typeof window.renderFactionApiRequiredCard === 'function') {
+            const container = document.querySelector('#warboard-main-content, .wb-main-stage, #main-content, main');
+            if (container) window.renderFactionApiRequiredCard(container, window.currentUser);
+            return;
+        }
         if (data && !data.error) {
             renderWarboardPayload(data);
         }

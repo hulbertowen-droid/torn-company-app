@@ -35,6 +35,8 @@ async function initSessionStore() {
                         factionName: doc.factionName || 'None',
                         factionRole: doc.factionRole || '',
                         isSpiderVerse: doc.isSpiderVerse !== undefined ? Boolean(doc.isSpiderVerse) : Boolean(_configuredFactionId && String(doc.factionId || '') === _configuredFactionId),
+                        hasFactionApiAccess: Boolean(doc.hasFactionApiAccess),
+                        factionCheckedAt: doc.factionCheckedAt ? Number(doc.factionCheckedAt) : 0,
                         bars: doc.bars || null,
                         createdAt: doc.createdAt ? doc.createdAt.getTime() : Date.now(),
                         expiresAt: doc.expiresAt ? doc.expiresAt.getTime() : (Date.now() + SESSION_TTL_MS)
@@ -68,6 +70,8 @@ async function createSession(userData) {
         factionName: userData.factionName || 'None',
         factionRole: userData.factionRole || '',
         isSpiderVerse: userData.isSpiderVerse !== undefined ? Boolean(userData.isSpiderVerse) : Boolean(_configuredFactionId && String(userData.factionId || '') === _configuredFactionId),
+        hasFactionApiAccess: Boolean(userData.hasFactionApiAccess),
+        factionCheckedAt: Number(userData.factionCheckedAt || Date.now()),
         bars: userData.bars || null,
         createdAt: now,
         expiresAt
@@ -90,6 +94,8 @@ async function createSession(userData) {
                         factionName: session.factionName,
                         factionRole: session.factionRole,
                         isSpiderVerse: session.isSpiderVerse,
+                        hasFactionApiAccess: session.hasFactionApiAccess,
+                        factionCheckedAt: session.factionCheckedAt,
                         bars: session.bars,
                         createdAt: new Date(now),
                         expiresAt: new Date(expiresAt)
@@ -148,6 +154,8 @@ async function getSessionAsync(token) {
                     factionName: doc.factionName || 'None',
                     factionRole: doc.factionRole || '',
                     isSpiderVerse: doc.isSpiderVerse !== undefined ? Boolean(doc.isSpiderVerse) : Boolean(_configuredFactionId && String(doc.factionId || '') === _configuredFactionId),
+                    hasFactionApiAccess: Boolean(doc.hasFactionApiAccess),
+                    factionCheckedAt: doc.factionCheckedAt ? Number(doc.factionCheckedAt) : 0,
                     bars: doc.bars || null,
                     createdAt: doc.createdAt ? new Date(doc.createdAt).getTime() : Date.now(),
                     expiresAt: doc.expiresAt ? new Date(doc.expiresAt).getTime() : (Date.now() + SESSION_TTL_MS)
@@ -158,6 +166,33 @@ async function getSessionAsync(token) {
         }
     } catch (e) {}
     return null;
+}
+
+async function updateSession(token, patch) {
+    if (!token || !patch || typeof patch !== 'object') return null;
+    const clean = String(token).trim();
+    const sess = await getSessionAsync(clean);
+    if (!sess) return null;
+
+    const allowedFields = ['playerName', 'level', 'factionId', 'factionName', 'factionRole', 'isSpiderVerse', 'hasFactionApiAccess', 'factionCheckedAt', 'bars'];
+    const dbPatch = {};
+    for (const k of allowedFields) {
+        if (patch[k] !== undefined) {
+            sess[k] = patch[k];
+            dbPatch[k] = patch[k];
+        }
+    }
+    sessionsMemory.set(clean, sess);
+
+    try {
+        if (Object.keys(dbPatch).length > 0 && mongoose.connection && mongoose.connection.readyState === 1) {
+            const col = mongoose.connection.db.collection(SESSIONS_COL);
+            await col.updateOne({ token: clean }, { $set: dbPatch });
+        }
+    } catch (e) {
+        console.warn('[SessionManager] Error updating session in DB:', e.message);
+    }
+    return sess;
 }
 
 /**
@@ -249,6 +284,8 @@ module.exports = {
     setConfiguredFactionId,
     createSession,
     getSession,
+    getSessionAsync,
+    updateSession,
     deleteSession,
     revokeSession: deleteSession,
     extractTokenFromRequest,

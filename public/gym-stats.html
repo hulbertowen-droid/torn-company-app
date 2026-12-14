@@ -1363,6 +1363,13 @@
         try {
             const res = await fetch('/api/gym-tracker/dashboard');
             const data = await res.json();
+            if (res.status === 403 || data?.factionApiDenied) {
+                const targetEl = document.getElementById('tab-dashboard') || document.getElementById('dash-kpis');
+                if (targetEl && typeof window.renderFactionApiRequiredCard === 'function') {
+                    window.renderFactionApiRequiredCard(targetEl, window.currentUser);
+                }
+                return;
+            }
             if (data?.success) {
                 localStorage.setItem(CACHE_DASH, JSON.stringify(data));
                 renderDashboard(data);
@@ -1374,6 +1381,13 @@
         try {
             const res = await fetch(`/api/gym-tracker/roster?timeframe=${encodeURIComponent(rosterTimeframe)}${force ? '&refresh=1' : ''}`);
             const data = await res.json();
+            if (res.status === 403 || data?.factionApiDenied) {
+                const targetEl = document.getElementById('tab-roster') || document.getElementById('roster-tbody')?.closest('.card');
+                if (targetEl && typeof window.renderFactionApiRequiredCard === 'function') {
+                    window.renderFactionApiRequiredCard(targetEl, window.currentUser);
+                }
+                return;
+            }
             if (data?.success && Array.isArray(data.members)) {
                 currentRoster = data.members;
                 localStorage.setItem(CACHE_ROSTER, JSON.stringify(data));
@@ -1387,6 +1401,13 @@
             const target = document.getElementById('war-target-e')?.value || 750;
             const res = await fetch(`/api/war-readiness?target=${encodeURIComponent(target)}${refresh ? '&refresh=1' : ''}`);
             const data = await res.json();
+            if (res.status === 403 || data?.factionApiDenied) {
+                const targetEl = document.getElementById('tab-war') || document.getElementById('war-summary-grid');
+                if (targetEl && typeof window.renderFactionApiRequiredCard === 'function') {
+                    window.renderFactionApiRequiredCard(targetEl, window.currentUser);
+                }
+                return;
+            }
             if (data?.success) {
                 localStorage.setItem(CACHE_WAR, JSON.stringify(data));
                 renderWarSummary(data);

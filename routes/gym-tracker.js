@@ -1774,6 +1774,16 @@ router.post('/target-build', async (req, res) => {
  */
 router.get('/dashboard', async (req, res) => {
     try {
+        if (req.userSession && (!req.userSession.hasFactionApiAccess || String(req.userSession.factionId || '0') === '0')) {
+            return res.status(403).json({
+                success: false,
+                factionApiDenied: true,
+                hasFactionApiAccess: false,
+                factionId: req.userSession.factionId || '0',
+                factionName: req.userSession.factionName || 'Factionless',
+                error: 'Faction API (AA) access required for Faction Gym Dashboard.'
+            });
+        }
         const targetFacId = resolveFaction(req);
         const opsKey = resolveOpsApiKey(req);
         const rosterBundle = await getUnifiedFactionRoster(targetFacId, opsKey);
@@ -1928,6 +1938,16 @@ router.get('/dashboard', async (req, res) => {
  */
 router.get('/roster', async (req, res) => {
     try {
+        if (req.userSession && (!req.userSession.hasFactionApiAccess || String(req.userSession.factionId || '0') === '0')) {
+            return res.status(403).json({
+                success: false,
+                factionApiDenied: true,
+                hasFactionApiAccess: false,
+                factionId: req.userSession.factionId || '0',
+                factionName: req.userSession.factionName || 'Factionless',
+                error: 'Faction API (AA) access required for Faction Roster.'
+            });
+        }
         const targetFacId = resolveFaction(req);
         const opsKey = resolveOpsApiKey(req);
         const rosterBundle = await getUnifiedFactionRoster(targetFacId, opsKey);
@@ -2300,6 +2320,16 @@ router.post('/competitions/:id/cancel', async (req, res) => {
  */
 router.get('/war-readiness', async (req, res) => {
     try {
+        if (req.userSession && (!req.userSession.hasFactionApiAccess || String(req.userSession.factionId || '0') === '0')) {
+            return res.status(403).json({
+                success: false,
+                factionApiDenied: true,
+                hasFactionApiAccess: false,
+                factionId: req.userSession.factionId || '0',
+                factionName: req.userSession.factionName || 'Factionless',
+                error: 'Faction API (AA) access required for War Readiness.'
+            });
+        }
         const targetFacId = resolveFaction(req);
         const opsKey = resolveOpsApiKey(req);
         const rosterBundle = await getUnifiedFactionRoster(targetFacId, opsKey);

@@ -3100,6 +3100,24 @@ function renderUnauthenticatedHero() {
 
 function renderAll(d, wars) {
     renderFactionHero(d);
+    if (d && (d.factionApiDenied || d.hasFactionApiAccess === false)) {
+        const heroEl = document.getElementById('faction-hero');
+        const mainEl = heroEl ? heroEl.parentElement : document.querySelector('.main-content, main');
+        if (mainEl && typeof window.renderFactionApiRequiredCard === 'function') {
+            let gateBox = document.getElementById('dash-aa-gate-box');
+            if (!gateBox) {
+                gateBox = document.createElement('div');
+                gateBox.id = 'dash-aa-gate-box';
+                if (heroEl && heroEl.nextSibling) mainEl.insertBefore(gateBox, heroEl.nextSibling);
+                else mainEl.appendChild(gateBox);
+            }
+            window.renderFactionApiRequiredCard(gateBox, window.currentUser);
+            Array.from(mainEl.children).forEach(ch => {
+                if (ch !== heroEl && ch !== gateBox) ch.style.display = 'none';
+            });
+        }
+        return;
+    }
     renderKPIs(d);
     renderWarScore(d);
     renderChain(d);

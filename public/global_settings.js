@@ -319,13 +319,19 @@ body.light-mode .gs-copy-btn {
 
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 12px;">
             <div class="global-form-row">
-                <label for="gs-enemy-id">Enemy Faction ID</label>
-                <input type="text" id="gs-enemy-id" aria-label="Enemy Faction ID" placeholder="Auto-detected in war">
+                <label for="gs-enemy-id">Enemy Faction ID <span style="font-weight:400;opacity:0.7;">(Sim / Manual)</span></label>
+                <input type="text" id="gs-enemy-id" aria-label="Enemy Faction ID" placeholder="Auto-detected in live war">
             </div>
             <div class="global-form-row">
                 <label for="gs-my-name">Your Callsign</label>
                 <input type="text" id="gs-my-name" aria-label="Your Name" placeholder="e.g. Sentinel">
             </div>
+        </div>
+        <div class="global-form-row" style="margin-top:-4px;margin-bottom:10px;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.82rem;color:var(--text-secondary, #94a3b8);">
+                <input type="checkbox" id="gs-manual-scout" style="width:auto;margin:0;">
+                <span><strong>Manual Scout / Sim Mode</strong> — Use Enemy Faction ID above as a peacetime simulation (OFF by default; never live war data)</span>
+            </label>
         </div>
 
         <div class="global-form-row">
@@ -482,6 +488,8 @@ window.openGlobalSettings = async function() {
     document.getElementById('gs-ff-key').value = ffKey;
     document.getElementById('gs-ts-key').value = tsKey;
     document.getElementById('gs-enemy-id').value = enemyFacId;
+    const manualScoutCb = document.getElementById('gs-manual-scout');
+    if (manualScoutCb) manualScoutCb.checked = localStorage.getItem('wb_manual_scout_mode') === '1';
     document.getElementById('gs-my-name').value = myName;
     document.getElementById('gs-discord-webhook').value = discord;
     document.getElementById('gs-api-cpm').value = cpm;
@@ -530,15 +538,13 @@ window.openGlobalSettings = async function() {
         if (gsRes && gsRes.ok) {
             gsData = await gsRes.json().catch(() => null);
         }
-        const detectedEnemy = String((gsData && (gsData.detectedEnemyFacId || gsData.enemyFacId)) || '').trim();
         const enemyInput = document.getElementById('gs-enemy-id');
 
         if (verifyRes) {
             const data = await verifyRes.json().catch(() => ({}));
             if (verifyRes.ok && data && data.connected) {
-                const liveEnemy = String(data.detectedEnemyFacId || detectedEnemy || '').trim();
-                // Auto-populate active war opponent whenever warboard detects one (overriding stale hardcoded 49708 or empty field)
-                if (liveEnemy && (!enemyFacId || enemyFacId === '49708' || (data.detectedEnemyFacId && enemyFacId !== data.detectedEnemyFacId))) {
+                const liveEnemy = String(data.detectedEnemyFacId || '').trim();
+                if (liveEnemy) {
                     enemyFacId = liveEnemy;
                     if (enemyInput) {
                         enemyInput.value = liveEnemy;
@@ -546,14 +552,13 @@ window.openGlobalSettings = async function() {
                     }
                     try { localStorage.setItem('warboard_enemyId', liveEnemy); } catch(e) {}
                 }
-                const resolvedFid = (data.faction_id && String(data.faction_id) !== '0')
-                    ? String(data.faction_id)
-                    : (cachedFid && String(cachedFid) !== '0' ? String(cachedFid) : '0');
-                const resolvedFname = (data.faction_name && data.faction_name !== 'None')
+                const resolvedFid = String(data.faction_id !== undefined ? (data.faction_id || '0') : (cachedFid || '0'));
+                const resolvedFname = (resolvedFid !== '0' && data.faction_name && data.faction_name !== 'None')
                     ? data.faction_name
-                    : (cachedFname && cachedFname !== 'Faction' ? cachedFname : 'Faction');
+                    : (resolvedFid === '0' ? 'Factionless' : (cachedFname || 'Faction'));
+                const aaTag = resolvedFid !== '0' ? (data.hasFactionApiAccess ? ' · AA' : ' · No AA') : '';
                 const facDisplay = resolvedFid !== '0'
-                    ? `${resolvedFname} [${resolvedFid}]`
+                    ? `${resolvedFname} [${resolvedFid}]${aaTag}`
                     : 'Factionless';
                 if (keyInput) keyInput.placeholder = `Connected: ${data.name} — paste new key to switch`;
                 if (statusText) {
@@ -677,6 +682,8 @@ window.saveGlobalSettings = async function() {
     if (ffKey) localStorage.setItem('warboard_ffkey', ffKey); else localStorage.removeItem('warboard_ffkey');
     if (tsKey) localStorage.setItem('warboard_tskey', tsKey); else localStorage.removeItem('warboard_tskey');
     if (enemyFacId) localStorage.setItem('warboard_enemyId', enemyFacId); else localStorage.removeItem('warboard_enemyId');
+    const manualScoutCbSave = document.getElementById('gs-manual-scout');
+    if (manualScoutCbSave) localStorage.setItem('wb_manual_scout_mode', manualScoutCbSave.checked ? '1' : '0');
     if (myName) localStorage.setItem('warboard_myname', myName); else localStorage.removeItem('warboard_myname');
     if (discord) localStorage.setItem('warboard_discord', discord); else localStorage.removeItem('warboard_discord');
     if (cpm) localStorage.setItem('warboard_cpm', cpm);
