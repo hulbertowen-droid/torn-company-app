@@ -14,8 +14,8 @@
 // @connect      api.torn.com
 // @connect      faction-os.duckdns.org
 // @run-at       document-end
-// @updateURL    https://faction-os.duckdns.org/torn-chain-lineup.user.js
-// @downloadURL  https://faction-os.duckdns.org/torn-chain-lineup.user.js
+// @updateURL    https://faction-os.duckdns.org/userscripts/torn-chain-lineup.user.js
+// @downloadURL  https://faction-os.duckdns.org/userscripts/torn-chain-lineup.user.js
 // ==/UserScript==
 
 (function () {

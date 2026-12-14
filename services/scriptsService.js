@@ -7,9 +7,24 @@ const DATA_DIR = path.join(__dirname, '..', 'data');
 const CACHE_FILE = path.join(DATA_DIR, 'greasyfork_torn_scripts.json');
 const CUSTOM_MANIFEST = path.join(__dirname, '..', 'public', 'userscripts', 'custom-scripts.json');
 const REFRESH_INTERVAL_MS = 8 * 60 * 60 * 1000; // 8 hours
-const PAGE_DELAY_MS = 350;
+const PAGE_DELAY_MS = 450;
 
-let _cachedGfScripts = [];
+// Well-known Torn Greasy Fork script IDs hydrated live via /en/scripts/<id>.json
+const CURATED_GF_IDS = [
+    535292 // FF Scouter V2
+];
+
+const STOP_WORDS = new Set([
+    'a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'been', 'am',
+    'can', 'could', 'do', 'does', 'did', 'will', 'would', 'should',
+    'if', 'i', 'me', 'my', 'we', 'our', 'you', 'your', 'they', 'it',
+    'to', 'for', 'of', 'in', 'on', 'at', 'by', 'with', 'from', 'as',
+    'get', 'getting', 'make', 'making', 'see', 'look', 'find', 'want',
+    'how', 'much', 'many', 'what', 'which', 'who', 'when', 'where', 'why',
+    'script', 'scripts', 'userscript', 'torn', 'city', 'use', 'using', 'help', 'helper', 'that', 'this'
+]);
+
+let _cachedCommunityScripts = [];
 let _lastUpdated = 0;
 let _syncing = false;
 let _syncPromise = null;
@@ -19,8 +34,8 @@ let _idfMap = new Map();
 const INTENT_CLUSTERS = [
     {
         label: 'Stats & Scouting',
-        triggers: ['beat', 'stronger', 'win', 'who to attack', 'enemy stats', 'battle stats', 'bs', 'fair fight', 'ff', 'spy', 'scouter', 'estimate', 'stat', 'target'],
-        expansions: ['battle stats', 'bs', 'ff scouter', 'fair fight', 'spy', 'stat estimator', 'target', 'attack', 'war', 'tornstats', 'yata']
+        triggers: ['beat', 'stronger', 'win', 'who to attack', 'enemy stats', 'battle stats', 'bs', 'fair fight', 'ff', 'ff scouter', 'scouter', 'spy', 'estimate', 'stat', 'target'],
+        expansions: ['battle stats', 'bs', 'ff scouter', 'fair fight', 'spy', 'stat estimator', 'target', 'attack', 'tornstats', 'yata']
     },
     {
         label: 'Faction Worth & Valuation',
@@ -29,7 +44,7 @@ const INTENT_CLUSTERS = [
     },
     {
         label: 'Travel & Flying',
-        triggers: ['flying', 'fly', 'abroad', 'plushie', 'plushies', 'flower', 'flowers', 'foreign', 'make money flying', 'cheap', 'travel'],
+        triggers: ['flying', 'fly', 'abroad', 'plushie', 'plushies', 'flower', 'flowers', 'foreign', 'travel'],
         expansions: ['travel', 'abroad', 'yata', 'plushie', 'flower', 'flight', 'foreign', 'stock', 'run', 'profit', 'cayman', 'mexico', 'uk', 'japan', 'china']
     },
     {
@@ -39,13 +54,13 @@ const INTENT_CLUSTERS = [
     },
     {
         label: 'Crimes & OC',
-        triggers: ['crime', 'crimes', 'cracking', 'shoplift', 'shoplifting', 'burglary', 'graffiti', 'pickpocket', 'scamming', 'nerve', 'oc', 'organized crime', 'cpr'],
+        triggers: ['crime', 'crimes', 'cracking', 'crack', 'shoplift', 'shoplifting', 'burglary', 'graffiti', 'pickpocket', 'scamming', 'nerve', 'oc', 'organized crime', 'cpr'],
         expansions: ['crimes 2.0', 'cracking', 'shoplifting', 'burglary', 'graffiti', 'pickpocketing', 'scamming', 'nerve', 'oc', 'organized crime', 'cpr']
     },
     {
         label: 'War & Chains',
         triggers: ['war', 'ranked war', 'chain', 'hospital', 'hosp', 'retal', 'retaliate', 'revive', 'wall', 'assist', 'dibs', 'claim', 'med out'],
-        expansions: ['ranked war', 'rw', 'chain', 'hospital', 'hosp', 'timer', 'retal', 'retaliation', 'revive', 'faction', 'wall', 'assist', 'dibs', 'claim']
+        expansions: ['ranked war', 'rw', 'chain', 'hospital', 'hosp', 'timer', 'retal', 'retaliation', 'revive', 'faction', 'wall', 'assist', 'claim']
     },
     {
         label: 'Gym & Training',
@@ -59,8 +74,8 @@ const INTENT_CLUSTERS = [
     },
     {
         label: 'Casino & Racing',
-        triggers: ['gamble', 'casino', 'poker', 'blackjack', 'roulette', 'rr', 'slots', 'bookie', 'racing', 'car', 'track', 'lap'],
-        expansions: ['casino', 'poker', 'blackjack', 'rr', 'russian roulette', 'slots', 'bookie', 'racing', 'car', 'track', 'lap']
+        triggers: ['gamble', 'casino', 'poker', 'blackjack', 'roulette', 'rr', 'slots', 'bookie', 'racing', 'race', 'car', 'track', 'lap'],
+        expansions: ['casino', 'poker', 'blackjack', 'rr', 'russian roulette', 'slots', 'bookie', 'racing', 'race', 'car', 'track', 'lap']
     },
     {
         label: 'Mobile & TornPDA',
@@ -70,25 +85,26 @@ const INTENT_CLUSTERS = [
 ];
 
 const CATEGORY_RULES = [
-    { tag: 'War & Chains', re: /\b(war|ranked war|rw|chain|retal|retaliation|revive|hosp|hospital|wall|dibs|med.?out|elimination|halloween)\b/i },
-    { tag: 'Stats & Scouting', re: /\b(battle stat|stat|scouter|ff|fair fight|spy|tornstats|estimate|target)\b/i },
-    { tag: 'Market & Trading', re: /\b(bazaar|market|mug|snipe|auction|trade|trader|price|receipt|bunker|worth|valuation)\b/i },
-    { tag: 'Travel & Flying', re: /\b(travel|abroad|fly|flight|plushie|flower|foreign|yata|airstrip)\b/i },
-    { tag: 'Crimes & OC', re: /\b(crime|crimes|cracking|shoplift|burglary|graffiti|pickpocket|scamming|nerve|organized crime|\boc\b|cpr)\b/i },
-    { tag: 'Gym & Training', re: /\b(gym|train|happy jump|edvd|xanax|energy|cooldown|booster|drug|refill)\b/i },
-    { tag: 'Company & Jobs', re: /\b(company|director|employee|payroll|addiction|rehab|job)\b/i },
-    { tag: 'Casino & Racing', re: /\b(casino|poker|blackjack|roulette|slots|bookie|racing|race|track|lap)\b/i }
+    { tag: 'Casino & Racing', re: /\b(casino|poker|blackjack|roulette|slots|bookie|racing|race|races|pitwall|telemetry|lap)\b/i },
+    { tag: 'War & Chains', re: /\b(war|ranked war|rw|chain|retal|retaliation|revive|hosp|hospital|wall|dibs|med.?out)\b/i },
+    { tag: 'Stats & Scouting', re: /\b(battle stat|scouter|ff scouter|\bff\b|fair fight|spy|tornstats|estimate|stat estimator)\b/i },
+    { tag: 'Market & Trading', re: /\b(bazaar|item market|mug|snipe|auction|trader|pricer|receipt|bunker|worth|valuation)\b/i },
+    { tag: 'Travel & Flying', re: /\b(travel|abroad|fly|flight|plushie|flower|foreign|airstrip)\b/i },
+    { tag: 'Crimes & OC', re: /\b(crime|crimes|cracking|shoplift|shoplifting|burglary|graffiti|pickpocket|scamming|nerve|organized crime|\boc\b|cpr)\b/i },
+    { tag: 'Gym & Training', re: /\b(gym|happy jump|edvd|xanax|energy|cooldown|booster|drug|refill)\b/i },
+    { tag: 'Company & Jobs', re: /\b(company|director|employee|payroll|addiction|rehab)\b/i }
 ];
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
-function tokenize(str) {
-    return String(str || '')
+function tokenize(str, stripStopWords = false) {
+    const toks = String(str || '')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, ' ')
         .trim()
         .split(/\s+/)
         .filter(t => t.length >= 2);
+    return stripStopWords ? toks.filter(t => !STOP_WORDS.has(t)) : toks;
 }
 
 function trigrams(s) {
@@ -106,18 +122,30 @@ function trigramSim(a, b) {
     return (2 * inter) / (ta.size + tb.size || 1);
 }
 
+function resolveSource(pageUrl, installUrl, isCustom) {
+    if (isCustom) return 'factionos';
+    const combined = `${pageUrl || ''} ${installUrl || ''}`.toLowerCase();
+    if (combined.includes('greasyfork.org')) return 'greasyfork';
+    if (combined.includes('github.com') || combined.includes('githubusercontent.com')) return 'github';
+    return 'greasyfork';
+}
+
 function autoTagScript(s) {
     const text = `${s.name || ''} ${s.description || ''} ${s.semantic_notes || ''}`;
+    const isRacing = /\b(racing|race|races|pitwall|telemetry|lap)\b/i.test(text);
     const tags = new Set(Array.isArray(s.tags) ? s.tags : []);
     if (s.is_custom) tags.add('FactionOS Originals');
     for (const rule of CATEGORY_RULES) {
+        if (isRacing && (rule.tag === 'Crimes & OC' || rule.tag === 'Travel & Flying')) continue;
         if (rule.re.test(text)) tags.add(rule.tag);
     }
     if (tags.size === 0 || (tags.size === 1 && tags.has('FactionOS Originals'))) {
         tags.add('UI & QoL');
     }
     const pdaCompat = Boolean(s.pda_compatible) || /\b(tornpda|torn\s*pda|pda)\b/i.test(text);
-    return { tags: [...tags], pda_compatible: pdaCompat };
+    const tmCompat = s.tampermonkey_compatible !== false;
+    const source = resolveSource(s.page_url, s.install_url, s.is_custom);
+    return { tags: [...tags], pda_compatible: pdaCompat, tampermonkey_compatible: tmCompat, source };
 }
 
 function normalizeGreasyForkScript(raw) {
@@ -141,61 +169,10 @@ function normalizeGreasyForkScript(raw) {
         install_url: raw.code_url || `https://greasyfork.org/en/scripts/${raw.id}/code/script.user.js`,
         source: 'greasyfork',
         is_custom: false,
+        tampermonkey_compatible: true,
         semantic_notes: ''
     };
-    const tagged = autoTagScript(base);
-    return { ...base, ...tagged };
-}
-
-function loadCustomScripts() {
-    try {
-        if (!fs.existsSync(CUSTOM_MANIFEST)) return [];
-        const raw = JSON.parse(fs.readFileSync(CUSTOM_MANIFEST, 'utf8'));
-        return (Array.isArray(raw) ? raw : []).map(item => {
-            const tagged = autoTagScript(item);
-            return {
-                ...item,
-                source: 'factionos',
-                is_custom: true,
-                tags: tagged.tags,
-                pda_compatible: tagged.pda_compatible
-            };
-        });
-    } catch (e) {
-        console.warn('[ScriptsService] Failed reading custom-scripts.json:', e.message);
-        return [];
-    }
-}
-
-function rebuildIdf(scripts) {
-    const df = new Map();
-    const n = Math.max(1, scripts.length);
-    for (const s of scripts) {
-        const toks = new Set(tokenize(`${s.name} ${s.description} ${(s.tags || []).join(' ')} ${s.semantic_notes || ''}`));
-        for (const t of toks) df.set(t, (df.get(t) || 0) + 1);
-    }
-    const idf = new Map();
-    for (const [t, c] of df.entries()) {
-        idf.set(t, Math.log((n + 1) / (c + 1)) + 1);
-    }
-    _idfMap = idf;
-}
-
-function loadDiskCache() {
-    try {
-        if (fs.existsSync(CACHE_FILE)) {
-            const parsed = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
-            if (Array.isArray(parsed.scripts)) {
-                _cachedGfScripts = parsed.scripts.map(s => ({ ...s, ...autoTagScript(s) }));
-                _lastUpdated = Number(parsed.lastUpdated || 0);
-                rebuildIdf(getAllScripts());
-                return true;
-            }
-        }
-    } catch (e) {
-        console.warn('[ScriptsService] Disk cache read warning:', e.message);
-    }
-    return false;
+    return { ...base, ...autoTagScript(base) };
 }
 
 function parseUserScriptHeader(code, fallbackName, downloadUrl, pageUrl, authorFallback, pdaCompat = false) {
@@ -207,6 +184,7 @@ function parseUserScriptHeader(code, fallbackName, downloadUrl, pageUrl, authorF
     const description = getMeta('description') || 'Community Torn City userscript.';
     const version = getMeta('version') || '1.0';
     const author = getMeta('author') || authorFallback || 'Community';
+    const hasPdaToken = /###PDA-APIKEY###/i.test(code || '');
     const base = {
         id: 'gh-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
         name,
@@ -223,20 +201,94 @@ function parseUserScriptHeader(code, fallbackName, downloadUrl, pageUrl, authorF
         code_updated_at: new Date().toISOString(),
         page_url: pageUrl,
         install_url: downloadUrl,
-        source: 'greasyfork',
+        source: resolveSource(pageUrl, downloadUrl, false),
         is_custom: false,
-        pda_compatible: pdaCompat,
+        tampermonkey_compatible: true,
+        pda_compatible: pdaCompat || hasPdaToken,
         semantic_notes: ''
     };
-    const tagged = autoTagScript(base);
-    return { ...base, ...tagged };
+    return { ...base, ...autoTagScript(base) };
+}
+
+function loadCustomScripts() {
+    try {
+        if (!fs.existsSync(CUSTOM_MANIFEST)) return [];
+        const raw = JSON.parse(fs.readFileSync(CUSTOM_MANIFEST, 'utf8'));
+        return (Array.isArray(raw) ? raw : []).map(item => ({
+            ...item,
+            is_custom: true,
+            ...autoTagScript({ ...item, is_custom: true })
+        }));
+    } catch (e) {
+        console.warn('[ScriptsService] Failed reading custom-scripts.json:', e.message);
+        return [];
+    }
+}
+
+function rebuildIdf(scripts) {
+    const df = new Map();
+    const n = Math.max(1, scripts.length);
+    for (const s of scripts) {
+        const toks = new Set(tokenize(`${s.name} ${s.description} ${(s.tags || []).join(' ')} ${s.semantic_notes || ''}`, true));
+        for (const t of toks) df.set(t, (df.get(t) || 0) + 1);
+    }
+    const idf = new Map();
+    for (const [t, c] of df.entries()) {
+        idf.set(t, Math.log((n + 1) / (c + 1)) + 1);
+    }
+    _idfMap = idf;
+}
+
+function loadDiskCache() {
+    try {
+        if (fs.existsSync(CACHE_FILE)) {
+            const parsed = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
+            if (Array.isArray(parsed.scripts)) {
+                _cachedCommunityScripts = parsed.scripts.map(s => ({ ...s, ...autoTagScript(s) }));
+                _lastUpdated = Number(parsed.lastUpdated || 0);
+                rebuildIdf(getAllScripts());
+                return true;
+            }
+        }
+    } catch (e) {
+        console.warn('[ScriptsService] Disk cache read warning:', e.message);
+    }
+    return false;
+}
+
+async function fetchWithRetry429(url, headers = {}, retries = 2) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+        const res = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
+        if (res.status === 429 && attempt < retries) {
+            const waitMs = 1500 * Math.pow(2, attempt);
+            console.warn(`[ScriptsService] Rate limited (429) on ${url}, backing off ${waitMs}ms...`);
+            await sleep(waitMs);
+            continue;
+        }
+        return res;
+    }
 }
 
 async function fetchCommunityFallbackCatalog() {
     const collected = [];
-    const seenIds = new Set();
+    const seenKeys = new Set();
+    const pushUnique = (s) => {
+        if (!s) return;
+        const k = s.gf_id ? `gf:${s.gf_id}` : `url:${s.install_url || s.id}`;
+        if (seenKeys.has(k)) return;
+        seenKeys.add(k);
+        collected.push(s);
+    };
 
-    // Source A: TornPDA TornTools Greasy Fork catalog + live Greasy Fork JSON hydration
+    // Hydrate curated Greasy Fork Torn scripts (e.g. FF Scouter V2)
+    for (const gfId of CURATED_GF_IDS) {
+        try {
+            const r = await fetchWithRetry429(`https://greasyfork.org/en/scripts/${gfId}.json`);
+            if (r && r.ok) pushUnique(normalizeGreasyForkScript(await r.json()));
+        } catch (_) {}
+    }
+
+    // Source A: TornTools Greasy Fork catalog + live Greasy Fork JSON hydration
     try {
         const ttRes = await fetch('https://raw.githubusercontent.com/Manuito83/torn-pda/master/userscripts/catalog/torntools.json', {
             signal: AbortSignal.timeout(10000)
@@ -251,10 +303,9 @@ async function fetchCommunityFallbackCatalog() {
                     const gfId = item.greasyforkId;
                     if (gfId) {
                         try {
-                            const r = await fetch(`https://greasyfork.org/en/scripts/${gfId}.json`, { signal: AbortSignal.timeout(6000) });
-                            if (r.ok) {
-                                const raw = await r.json();
-                                const norm = normalizeGreasyForkScript(raw);
+                            const r = await fetchWithRetry429(`https://greasyfork.org/en/scripts/${gfId}.json`);
+                            if (r && r.ok) {
+                                const norm = normalizeGreasyForkScript(await r.json());
                                 if (!norm.description && item.description) norm.description = item.description;
                                 return norm;
                             }
@@ -277,16 +328,14 @@ async function fetchCommunityFallbackCatalog() {
                         code_updated_at: ttData.updated || new Date().toISOString(),
                         page_url: item.pageUrl || '',
                         install_url: item.downloadUrl || '',
-                        source: 'greasyfork',
                         is_custom: false,
+                        tampermonkey_compatible: true,
                         pda_compatible: true,
                         semantic_notes: item.category || ''
                     };
                     return { ...base, ...autoTagScript(base) };
                 }));
-                for (const s of results) {
-                    if (s && !seenIds.has(s.id)) { seenIds.add(s.id); collected.push(s); }
-                }
+                results.forEach(pushUnique);
                 await sleep(150);
             }
         }
@@ -311,7 +360,7 @@ async function fetchCommunityFallbackCatalog() {
                     const s = parseUserScriptHeader(code, f.name.replace(/\.user\.js$|\.js$/i, ''), f.download_url, f.html_url, 'TornPDA Community', true);
                     s.total_installs = Math.max(s.total_installs, 1200);
                     s.good_ratings = Math.max(s.good_ratings, 15);
-                    if (!seenIds.has(s.id)) { seenIds.add(s.id); collected.push(s); }
+                    pushUnique(s);
                 } catch (_) {}
             }));
         }
@@ -322,7 +371,15 @@ async function fetchCommunityFallbackCatalog() {
         { repo: 'f2404/torn-userscripts', author: 'f2404' },
         { repo: 'tdup-torn/userscripts', author: 'tdup-torn' },
         { repo: 'sid-the-sloth1/torn-qol-scripts', author: 'sid-the-sloth1' },
-        { repo: 'cryosis7/torn_userscripts', author: 'cryosis7' }
+        { repo: 'cryosis7/torn_userscripts', author: 'cryosis7' },
+        { repo: 'mikihisa123/Torn-Cracking-Helper', author: 'mikihisa123' },
+        { repo: 'kzon94/torn-cracking-tool', author: 'kzon94' },
+        { repo: 'thedanielgoodwin/torn-item-market-pricer', author: 'thedanielgoodwin' },
+        { repo: 'cryosis7/torn-bazaar-listings-scanner', author: 'cryosis7' },
+        { repo: 'JustWeaver/W3T-Bazaars', author: 'JustWeaver' },
+        { repo: 'BettyButcher/TornCentral-TravelRun', author: 'BettyButcher' },
+        { repo: 'kotek14/tornprice', author: 'kotek14' },
+        { repo: 'Quantarallax/Torn-City-Racing-Commentary', author: 'Quantarallax' }
     ];
     for (const { repo, author } of ghRepos) {
         try {
@@ -340,7 +397,7 @@ async function fetchCommunityFallbackCatalog() {
                     const code = await cr.text();
                     const s = parseUserScriptHeader(code, f.name.replace(/\.user\.js$/i, ''), f.download_url, f.html_url, author, false);
                     s.total_installs = Math.max(s.total_installs, 350);
-                    if (!seenIds.has(s.id)) { seenIds.add(s.id); collected.push(s); }
+                    pushUnique(s);
                 } catch (_) {}
             }));
         } catch (_) {}
@@ -354,39 +411,58 @@ async function refreshGreasyForkCatalog() {
     _syncing = true;
     _syncPromise = (async () => {
         let collected = [];
+        const seenGf = new Set();
         const MAX_PAGES = 45;
+        let gfPagesFetched = 0;
+
         try {
-            for (let page = 1; page <= MAX_PAGES; page++) {
-                const url = `https://greasyfork.org/en/scripts/by-site/torn.com.json?page=${page}`;
-                const res = await fetch(url, {
-                    headers: { 'User-Agent': 'FactionOS-ScriptsHub/1.0 (+https://faction-os.duckdns.org)' },
-                    signal: AbortSignal.timeout(12000)
-                });
-                if (!res.ok) {
-                    console.warn(`[ScriptsService] Greasy Fork page ${page} returned HTTP ${res.status}`);
-                    break;
+            const endpoints = [
+                (p) => `https://greasyfork.org/en/scripts/by-site/torn.com.json?page=${p}`,
+                (p) => `https://greasyfork.org/en/scripts.json?q=torn&page=${p}`
+            ];
+            for (const makeUrl of endpoints) {
+                for (let page = 1; page <= MAX_PAGES; page++) {
+                    const res = await fetchWithRetry429(makeUrl(page), {
+                        'User-Agent': 'FactionOS-ScriptsHub/1.0 (+https://faction-os.duckdns.org)',
+                        'Accept': 'application/json'
+                    });
+                    if (!res || !res.ok) {
+                        console.warn(`[ScriptsService] Greasy Fork list page ${page} returned HTTP ${res?.status || 'ERR'}`);
+                        break;
+                    }
+                    const arr = await res.json();
+                    if (!Array.isArray(arr) || arr.length === 0) break;
+                    gfPagesFetched++;
+                    for (const item of arr) {
+                        if (seenGf.has(item.id)) continue;
+                        const text = `${item.name || ''} ${item.description || ''}`;
+                        const applies = Array.isArray(item.script_applies_to) ? item.script_applies_to.map(a => a.name).join(' ') : '';
+                        if (makeUrl.toString().includes('scripts.json') && !/torn/i.test(text + ' ' + applies)) continue;
+                        seenGf.add(item.id);
+                        collected.push(normalizeGreasyForkScript(item));
+                    }
+                    if (arr.length < 20) break;
+                    await sleep(PAGE_DELAY_MS);
                 }
-                const arr = await res.json();
-                if (!Array.isArray(arr) || arr.length === 0) break;
-                for (const item of arr) {
-                    collected.push(normalizeGreasyForkScript(item));
-                }
-                if (arr.length < 20) break;
-                await sleep(PAGE_DELAY_MS);
             }
 
-            if (collected.length === 0) {
-                console.log('[ScriptsService] Falling back to TornTools/GreasyFork-ID + TornPDA + GitHub Torn script catalog...');
-                collected = await fetchCommunityFallbackCatalog();
+            if (collected.length < 50) {
+                console.log(`[ScriptsService] Greasy Fork list fetched ${collected.length} scripts (${gfPagesFetched} pages); merging TornTools/GreasyFork-ID + TornPDA + GitHub catalog...`);
+                const extra = await fetchCommunityFallbackCatalog();
+                for (const s of extra) {
+                    if (s.gf_id && seenGf.has(s.gf_id)) continue;
+                    if (s.gf_id) seenGf.add(s.gf_id);
+                    collected.push(s);
+                }
             }
 
             if (collected.length > 0) {
-                _cachedGfScripts = collected;
+                _cachedCommunityScripts = collected;
                 _lastUpdated = Date.now();
                 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-                fs.writeFileSync(CACHE_FILE, JSON.stringify({ lastUpdated: _lastUpdated, scripts: _cachedGfScripts }));
+                fs.writeFileSync(CACHE_FILE, JSON.stringify({ lastUpdated: _lastUpdated, scripts: _cachedCommunityScripts }));
                 rebuildIdf(getAllScripts());
-                console.log(`[ScriptsService] Indexed ${_cachedGfScripts.length} community Torn scripts.`);
+                console.log(`[ScriptsService] Indexed ${_cachedCommunityScripts.length} community Torn scripts.`);
             }
         } catch (err) {
             console.warn('[ScriptsService] Catalog crawl error:', err.message);
@@ -394,25 +470,26 @@ async function refreshGreasyForkCatalog() {
             _syncing = false;
             _syncPromise = null;
         }
-        return { count: _cachedGfScripts.length, lastUpdated: _lastUpdated };
+        return { count: _cachedCommunityScripts.length, lastUpdated: _lastUpdated };
     })();
     return _syncPromise;
 }
 
 function getAllScripts() {
     const custom = loadCustomScripts();
-    return [...custom, ..._cachedGfScripts];
+    return [...custom, ..._cachedCommunityScripts];
 }
 
 function expandIntentQuery(rawQuery) {
     const qLower = String(rawQuery || '').toLowerCase().trim();
+    const rawTokens = tokenize(qLower, true);
     const matchedClusters = [];
-    const expandedTokens = new Set(tokenize(qLower));
+    const expandedTokens = new Set(rawTokens);
 
     for (const cluster of INTENT_CLUSTERS) {
         let hit = false;
         for (const trig of cluster.triggers) {
-            if (qLower.includes(trig) || trigramSim(qLower, trig) >= 0.45) {
+            if (qLower.includes(trig) || (rawTokens.length > 0 && trigramSim(rawTokens.join(' '), trig) >= 0.46)) {
                 hit = true;
                 break;
             }
@@ -420,22 +497,23 @@ function expandIntentQuery(rawQuery) {
         if (hit) {
             matchedClusters.push(cluster.label);
             for (const exp of cluster.expansions) {
-                for (const tok of tokenize(exp)) expandedTokens.add(tok);
+                for (const tok of tokenize(exp, true)) expandedTokens.add(tok);
             }
         }
     }
-    return { qLower, rawTokens: tokenize(qLower), expandedTokens: [...expandedTokens], matchedClusters };
+    return { qLower, rawTokens, expandedTokens: [...expandedTokens], matchedClusters };
 }
 
-function searchScripts(query, opts = {}) {
+function searchScriptsWithMeta(query, opts = {}) {
     const all = getAllScripts();
-    const { category, pdaOnly, updatedWithinYear, sort = 'semantic' } = opts;
+    const { category, platform = 'all', updatedWithinYear, sort = 'semantic' } = opts;
     const nowMs = Date.now();
     const oneYearMs = 365 * 86400 * 1000;
 
     let filtered = all.filter(s => {
         if (category && category !== 'All' && !(s.tags || []).includes(category)) return false;
-        if (pdaOnly && !s.pda_compatible) return false;
+        if (platform === 'tornpda' && !s.pda_compatible) return false;
+        if (platform === 'tampermonkey' && s.tampermonkey_compatible === false) return false;
         if (updatedWithinYear) {
             const upd = s.code_updated_at ? new Date(s.code_updated_at).getTime() : 0;
             if (!upd || (nowMs - upd) > oneYearMs) return false;
@@ -444,8 +522,12 @@ function searchScripts(query, opts = {}) {
     });
 
     const q = String(query || '').trim();
+    let hasExactTitleMatch = false;
+    let primaryIntentLabel = null;
+
     if (q) {
         const { qLower, rawTokens, expandedTokens, matchedClusters } = expandIntentQuery(q);
+        primaryIntentLabel = matchedClusters[0] || null;
         const scored = [];
 
         for (const s of filtered) {
@@ -453,11 +535,14 @@ function searchScripts(query, opts = {}) {
             const descLower = String(s.description || '').toLowerCase();
             const semLower = String(s.semantic_notes || '').toLowerCase();
             const fullText = `${titleLower} ${descLower} ${(s.tags || []).join(' ').toLowerCase()} ${semLower}`;
-            const docTokens = tokenize(fullText);
+            const docTokens = tokenize(fullText, true);
             const docTokenSet = new Set(docTokens);
 
             let exactScore = 0;
-            if (titleLower.includes(qLower)) exactScore += 28;
+            if (titleLower.includes(qLower)) {
+                exactScore += 36;
+                hasExactTitleMatch = true;
+            }
             if (descLower.includes(qLower)) exactScore += 14;
 
             let tfidfScore = 0;
@@ -465,46 +550,45 @@ function searchScripts(query, opts = {}) {
             for (const rt of rawTokens) {
                 if (docTokenSet.has(rt)) {
                     matchedRawCount++;
-                    tfidfScore += (_idfMap.get(rt) || 1.5) * (titleLower.includes(rt) ? 3.2 : 1.6);
+                    tfidfScore += (_idfMap.get(rt) || 1.5) * (titleLower.includes(rt) ? 3.5 : 1.6);
                 } else {
-                    // Fuzzy typo tolerance against doc tokens
                     let bestFuzz = 0;
                     for (const dt of docTokenSet) {
                         if (Math.abs(dt.length - rt.length) > 3) continue;
                         const sim = trigramSim(rt, dt);
                         if (sim > bestFuzz) bestFuzz = sim;
                     }
-                    if (bestFuzz >= 0.42) tfidfScore += bestFuzz * 3.0;
+                    if (bestFuzz >= 0.45) tfidfScore += bestFuzz * 3.0;
                 }
             }
 
             let intentScore = 0;
             for (const et of expandedTokens) {
                 if (docTokenSet.has(et)) {
-                    intentScore += (_idfMap.get(et) || 1.2) * (titleLower.includes(et) ? 1.8 : 0.9);
+                    intentScore += (_idfMap.get(et) || 1.2) * (titleLower.includes(et) ? 2.0 : 1.0);
                 }
             }
 
             const titleFuzz = trigramSim(qLower, titleLower) * 12;
             const totalRel = exactScore + tfidfScore + intentScore + titleFuzz;
-            if (totalRel < 2.2) continue;
+            if (totalRel < 2.5) continue;
 
-            const customBoost = s.is_custom ? 8 : 0;
-            const popTieBreaker = Math.log10((s.total_installs || 0) + 1) * 1.4;
+            // Only boost FactionOS Originals when they genuinely match the topic
+            const customBoost = (s.is_custom && totalRel >= 5) ? 4 : 0;
+            const popTieBreaker = Math.log10((s.total_installs || 0) + 1) * 1.2;
             const finalScore = totalRel + customBoost + popTieBreaker;
 
             const isIntentSurface = matchedRawCount === 0 && matchedClusters.length > 0;
             scored.push({
                 ...s,
                 _score: Number(finalScore.toFixed(2)),
-                intent_match: isIntentSurface ? `Intent match: ${matchedClusters[0]}` : (matchedClusters.length > 0 && exactScore === 0 ? `Intent match: ${matchedClusters[0]}` : null)
+                intent_match: (isIntentSurface || (matchedClusters.length > 0 && exactScore === 0)) ? `Intent match: ${matchedClusters[0]}` : null
             });
         }
 
         filtered = scored;
     }
 
-    // Sorting
     filtered.sort((a, b) => {
         if (sort === 'installs') return (b.total_installs || 0) - (a.total_installs || 0);
         if (sort === 'daily') return (b.daily_installs || 0) - (a.daily_installs || 0);
@@ -515,14 +599,18 @@ function searchScripts(query, opts = {}) {
         return (b.total_installs || 0) - (a.total_installs || 0);
     });
 
-    return filtered;
+    return { scripts: filtered, hasExactTitleMatch, primaryIntentLabel };
+}
+
+function searchScripts(query, opts = {}) {
+    return searchScriptsWithMeta(query, opts).scripts;
 }
 
 function initScriptsService() {
     loadDiskCache();
     rebuildIdf(getAllScripts());
     const age = Date.now() - _lastUpdated;
-    if (_cachedGfScripts.length === 0 || age > REFRESH_INTERVAL_MS) {
+    if (_cachedCommunityScripts.length === 0 || age > REFRESH_INTERVAL_MS) {
         refreshGreasyForkCatalog().catch(() => {});
     }
     const timer = setInterval(() => {
@@ -536,7 +624,7 @@ function getStatus() {
         lastUpdated: _lastUpdated,
         syncing: _syncing,
         totalCount: getAllScripts().length,
-        gfCount: _cachedGfScripts.length
+        gfCount: _cachedCommunityScripts.length
     };
 }
 
@@ -545,5 +633,6 @@ module.exports = {
     refreshGreasyForkCatalog,
     getAllScripts,
     searchScripts,
+    searchScriptsWithMeta,
     getStatus
 };

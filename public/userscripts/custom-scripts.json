@@ -1,9 +1,9 @@
 [
   {
     "id": "factionos-faction-worth",
-    "name": "FactionOS Faction Worth Calculator (TornPDA Ready)",
-    "description": "Estimates how much a Torn faction is worth to buy or sell based on respect tier, member capacity, and shell value. Built for both Desktop Tampermonkey and TornPDA mobile.",
-    "version": "1.2.0",
+    "name": "FactionOS Faction Worth Calculator",
+    "description": "Estimates how much a Torn faction is worth to buy or sell based on respect tier, member capacity, and shell value. Built for both Desktop Tampermonkey and Mobile TornPDA.",
+    "version": "1.2.1",
     "author": "FactionOS",
     "total_installs": 1420,
     "daily_installs": 18,
@@ -17,6 +17,7 @@
     "install_url": "/userscripts/faction-worth-calculator.user.js",
     "source": "factionos",
     "is_custom": true,
+    "tampermonkey_compatible": true,
     "pda_compatible": true,
     "tags": ["Market & Trading", "War & Chains", "UI & QoL"],
     "semantic_notes": "calculate how much a faction is worth to buy or sell faction shell valuation respect price networth market value tornpda mobile"
@@ -39,6 +40,7 @@
     "install_url": "/userscripts/torn-chain-lineup.user.js",
     "source": "factionos",
     "is_custom": true,
+    "tampermonkey_compatible": true,
     "pda_compatible": true,
     "tags": ["War & Chains", "Stats & Scouting"],
     "semantic_notes": "chain timer helper sequential target lineup med out hospital watcher war helper next target attack"

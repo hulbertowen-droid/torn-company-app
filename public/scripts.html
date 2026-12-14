@@ -72,7 +72,8 @@
     }
     .scripts-search-input {
         width: 100%;
-        padding: 12px 90px 12px 42px;
+        box-sizing: border-box;
+        padding: 12px 90px 12px 44px !important;
         border-radius: var(--radius-md);
         border: 1px solid var(--border-default);
         background: var(--bg-surface);
@@ -80,6 +81,10 @@
         font-size: 0.95em;
         font-family: inherit;
         transition: border-color 0.15s;
+    }
+    body:not(.light-mode) input[type="checkbox"] {
+        color-scheme: dark;
+        accent-color: #38bdf8;
     }
     .scripts-search-input:focus { outline: none; border-color: var(--accent-cobalt); }
     .scripts-clear-btn {
@@ -189,7 +194,7 @@
 
     .scripts-grid {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
         gap: 14px;
     }
     .script-card {
@@ -212,7 +217,7 @@
     }
     .script-card-head { display: flex; flex-direction: column; gap: 6px; }
     .script-title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-    .script-name { font-size: 0.96em; font-weight: 800; color: var(--text-primary); line-height: 1.3; word-break: break-word; }
+    .script-name { min-width: 0; flex: 1; font-size: 0.96em; font-weight: 800; color: var(--text-primary); line-height: 1.3; word-break: break-word; }
     .script-badges { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
     .s-badge {
         display: inline-flex;
@@ -225,9 +230,11 @@
         font-family: var(--font-mono);
         white-space: nowrap;
     }
-    .s-badge.ver { background: var(--bg-elevated); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
+    .s-badge.ver { background: var(--bg-elevated); color: var(--text-secondary); border: 1px solid var(--border-subtle); max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
     .s-badge.fos { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); }
     .s-badge.gf { background: rgba(148, 163, 184, 0.12); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
+    .s-badge.gh { background: rgba(168, 85, 247, 0.13); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); }
+    .s-badge.tm { background: rgba(59, 130, 246, 0.13); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.32); }
     .s-badge.pda { background: rgba(16, 185, 129, 0.14); color: var(--accent-emerald); border: 1px solid rgba(16, 185, 129, 0.35); }
     .s-badge.stale { background: rgba(245, 158, 11, 0.14); color: var(--accent-amber); border: 1px solid rgba(245, 158, 11, 0.35); }
     .s-badge.intent { background: rgba(168, 85, 247, 0.16); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.38); }
@@ -263,23 +270,23 @@
     }
 
     .script-actions {
-        display: flex;
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
         align-items: center;
         gap: 6px;
         padding-top: 8px;
         border-top: 1px solid var(--border-subtle);
     }
     .btn-install {
-        flex: 1;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 6px;
-        padding: 7px 10px;
+        gap: 5px;
+        padding: 7px 8px;
         border-radius: var(--radius-sm);
         background: var(--accent-cobalt);
         color: #ffffff;
-        font-size: 0.78em;
+        font-size: 0.76em;
         font-weight: 800;
         text-decoration: none;
         white-space: nowrap;
@@ -290,13 +297,13 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 5px;
-        padding: 7px 10px;
+        gap: 4px;
+        padding: 7px 8px;
         border-radius: var(--radius-sm);
         border: 1px solid var(--border-default);
         background: var(--bg-elevated);
         color: var(--text-primary);
-        font-size: 0.76em;
+        font-size: 0.75em;
         font-weight: 700;
         cursor: pointer;
         white-space: nowrap;
@@ -475,7 +482,14 @@
 
                 <div class="filter-toolbar">
                     <div class="filter-toggles">
-                        <label><input type="checkbox" id="chk-pda-only" onchange="runSearch()"> TornPDA Compatible</label>
+                        <label style="gap:6px;">
+                            <span>Platform:</span>
+                            <select id="scripts-platform" class="scripts-select" onchange="runSearch()">
+                                <option value="all">All Platforms</option>
+                                <option value="tampermonkey">Tampermonkey (Desktop)</option>
+                                <option value="tornpda">TornPDA (Mobile)</option>
+                            </select>
+                        </label>
                         <label><input type="checkbox" id="chk-recent-only" onchange="runSearch()"> Updated &lt; 1 Year</label>
                     </div>
                     <div style="display:flex;align-items:center;gap:8px;">
@@ -491,10 +505,12 @@
                 </div>
 
                 <div id="install-help-drawer" class="install-help-drawer" style="display:none;">
-                    <div><strong>Desktop (Tampermonkey / Violentmonkey):</strong> Click <strong>Install Script</strong> — your extension automatically prompts to install the <code>.user.js</code> file.</div>
-                    <div style="margin-top:4px;"><strong>Mobile (TornPDA):</strong> Click <strong>Copy Link (PDA)</strong>, then open <strong>TornPDA → Settings → Userscripts → + → Import from URL</strong> and paste.</div>
+                    <div><strong>Desktop (Tampermonkey / Violentmonkey):</strong> Click <strong>Install</strong> — your extension automatically prompts to install the <code>.user.js</code> file.</div>
+                    <div style="margin-top:4px;"><strong>Mobile (TornPDA):</strong> Click <strong>Copy Link</strong>, then open <strong>TornPDA → Settings → Userscripts → + → Import from URL</strong> and paste.</div>
                 </div>
             </div>
+
+            <div id="search-fallback-banner" style="display:none;margin-bottom:12px;padding:10px 14px;border-radius:var(--radius-sm);background:rgba(168,85,247,0.1);border:1px solid rgba(168,85,247,0.35);color:var(--text-secondary);font-size:0.82em;display:none;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"></div>
 
             <!-- Featured FactionOS Originals -->
             <div id="featured-section" style="display:none;">
@@ -621,7 +637,7 @@ function resetAllFilters() {
     activeCategory = 'All';
     document.getElementById('scripts-search-input').value = '';
     document.getElementById('scripts-clear-btn').style.display = 'none';
-    document.getElementById('chk-pda-only').checked = false;
+    document.getElementById('scripts-platform').value = 'all';
     document.getElementById('chk-recent-only').checked = false;
     document.getElementById('scripts-sort').value = 'semantic';
     visibleLimit = 30;
@@ -677,6 +693,12 @@ function copyRawCode() {
     }).catch(() => {});
 }
 
+function extractShortVersion(rawVer) {
+    const raw = String(rawVer || '1.0').trim();
+    const m = raw.match(/v?\d+(?:\.\d+){0,3}/i);
+    return m ? (m[0].toLowerCase().startsWith('v') ? m[0] : 'v' + m[0]) : ('v' + raw.slice(0, 8));
+}
+
 function buildCardHtml(s) {
     const good = Number(s.good_ratings || 0), ok = Number(s.ok_ratings || 0), bad = Number(s.bad_ratings || 0);
     const totalRat = good + ok + bad;
@@ -684,27 +706,33 @@ function buildCardHtml(s) {
     const updMs = s.code_updated_at ? new Date(s.code_updated_at).getTime() : 0;
     const isStale = updMs > 0 && (Date.now() - updMs) > (2 * 365 * 86400 * 1000);
 
-    const sourceBadge = s.is_custom
+    const src = s.source || (s.is_custom ? 'factionos' : 'greasyfork');
+    const sourceBadge = src === 'factionos'
         ? `<span class="s-badge fos">★ FactionOS Original</span>`
-        : `<span class="s-badge gf">Greasy Fork</span>`;
+        : (src === 'github'
+            ? `<span class="s-badge gh">GitHub</span>`
+            : `<span class="s-badge gf">Greasy Fork</span>`);
+    const tmBadge = s.tampermonkey_compatible !== false ? `<span class="s-badge tm">Tampermonkey</span>` : '';
     const pdaBadge = s.pda_compatible ? `<span class="s-badge pda">TornPDA</span>` : '';
     const staleBadge = isStale ? `<span class="s-badge stale">Stale (&gt;2y)</span>` : '';
     const intentBadge = s.intent_match ? `<span class="s-badge intent">${escHtml(s.intent_match)}</span>` : '';
     const tagsHtml = (s.tags || []).slice(0, 3).map(t => `<span class="script-tag">${escHtml(t)}</span>`).join('');
+    const shortVer = extractShortVersion(s.version);
 
     const rightBtn = s.is_custom
         ? `<button type="button" class="btn-code-ext" onclick="openCodeModal('${escHtml(s.id)}')" title="View Raw Userscript Code">&lt;/&gt; Code</button>`
-        : `<a href="${escHtml(s.page_url)}" target="_blank" rel="noopener" class="btn-code-ext" title="Open on Greasy Fork">Greasy Fork ↗</a>`;
+        : `<a href="${escHtml(s.page_url)}" target="_blank" rel="noopener" class="btn-code-ext" title="Open on ${src === 'github' ? 'GitHub' : 'Greasy Fork'}">${src === 'github' ? 'GitHub ↗' : 'Greasy Fork ↗'}</a>`;
 
     return `
         <article class="script-card ${s.is_custom ? 'custom-card' : ''}" id="${escHtml(s.id)}">
             <div class="script-card-head">
                 <div class="script-title-row">
                     <div class="script-name">${escHtml(s.name)}</div>
-                    <span class="s-badge ver">v${escHtml(s.version || '1.0')}</span>
+                    <span class="s-badge ver" title="Version: ${escHtml(s.version || '1.0')}">${escHtml(shortVer)}</span>
                 </div>
                 <div class="script-badges">
                     ${sourceBadge}
+                    ${tmBadge}
                     ${pdaBadge}
                     ${staleBadge}
                     ${intentBadge}
@@ -720,13 +748,13 @@ function buildCardHtml(s) {
             <div class="script-desc" onclick="this.classList.toggle('expanded')" title="Click to expand">${escHtml(s.description || 'No description provided.')}</div>
             <div class="script-tags">${tagsHtml}</div>
             <div class="script-actions">
-                <a href="${escHtml(s.install_url)}" target="_blank" rel="noopener" class="btn-install">
+                <a href="${escHtml(s.install_url)}" target="_blank" rel="noopener" class="btn-install" title="Install .user.js in Tampermonkey / Violentmonkey">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                    Install Script
+                    Install
                 </a>
-                <button type="button" class="btn-pda-copy" onclick="copyInstallUrl('${escHtml(s.install_url)}', this)">
+                <button type="button" class="btn-pda-copy" onclick="copyInstallUrl('${escHtml(s.install_url)}', this)" title="Copy .user.js URL for TornPDA or Tampermonkey">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                    Copy Link (PDA)
+                    Copy Link
                 </button>
                 ${rightBtn}
             </div>
@@ -739,6 +767,17 @@ function renderResults(data) {
     const metaEl = document.getElementById('scripts-sync-meta');
     if (metaEl) {
         metaEl.textContent = `${data.totalCount || data.count || 0} Torn Scripts Indexed · Synced ${data.lastUpdated ? fmtAgo(data.lastUpdated) : 'pending'}`;
+    }
+
+    const fbBanner = document.getElementById('search-fallback-banner');
+    if (fbBanner) {
+        if (q && !data.hasExactTitleMatch && (data.scripts || []).length > 0) {
+            const label = data.primaryIntentLabel || 'related';
+            fbBanner.style.display = 'flex';
+            fbBanner.innerHTML = `<span>No exact title match for "<strong>${escHtml(q)}</strong>" — showing related <strong>${escHtml(label)}</strong> scripts.</span><a href="https://greasyfork.org/en/scripts/by-site/torn.com?q=${encodeURIComponent(q)}" target="_blank" rel="noopener" style="color:#38bdf8;font-weight:700;text-decoration:none;">Search Greasy Fork directly ↗</a>`;
+        } else {
+            fbBanner.style.display = 'none';
+        }
     }
 
     const featuredSec = document.getElementById('featured-section');
@@ -798,10 +837,10 @@ function loadMore() {
 
 async function runSearch() {
     const q = (document.getElementById('scripts-search-input').value || '').trim();
-    const pdaOnly = document.getElementById('chk-pda-only').checked ? '1' : '0';
+    const platform = document.getElementById('scripts-platform').value || 'all';
     const recentOnly = document.getElementById('chk-recent-only').checked ? '1' : '0';
     const sort = document.getElementById('scripts-sort').value || 'semantic';
-    const params = new URLSearchParams({ q, category: activeCategory, pdaOnly, updatedWithinYear: recentOnly, sort });
+    const params = new URLSearchParams({ q, category: activeCategory, platform, updatedWithinYear: recentOnly, sort });
     try {
         const res = await fetch(`/api/scripts/search?${params.toString()}`);
         const data = await res.json();

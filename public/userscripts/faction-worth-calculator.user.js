@@ -1,12 +1,14 @@
 // ==UserScript==
-// @name         FactionOS Faction Worth Calculator (TornPDA Ready)
+// @name         FactionOS Faction Worth Calculator
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.2.0
-// @description  Estimates how much a Torn faction is worth to buy or sell based on respect, member capacity, upgrades, and ranked war cache/territory value. Works on Desktop & TornPDA.
+// @version      1.2.1
+// @description  Estimates how much a Torn faction is worth to buy or sell based on respect, member capacity, and shell value. Built for both Desktop Tampermonkey and Mobile TornPDA.
 // @author       FactionOS
 // @match        https://www.torn.com/factions.php*
 // @grant        GM_xmlhttpRequest
 // @connect      api.torn.com
+// @updateURL    https://faction-os.duckdns.org/userscripts/faction-worth-calculator.user.js
+// @downloadURL  https://faction-os.duckdns.org/userscripts/faction-worth-calculator.user.js
 // ==/UserScript==
 
 (function () {
@@ -80,8 +82,18 @@
             const fid = getFactionIdFromPage();
             const url = `https://api.torn.com/faction/${encodeURIComponent(fid)}?selections=basic&key=${encodeURIComponent(key)}`;
             try {
-                const res = await fetch(url);
-                const data = await res.json();
+                const data = await new Promise((resolve, reject) => {
+                    if (typeof GM_xmlhttpRequest === 'function') {
+                        GM_xmlhttpRequest({
+                            method: 'GET',
+                            url,
+                            onload: (r) => { try { resolve(JSON.parse(r.responseText)); } catch (e) { reject(e); } },
+                            onerror: () => reject(new Error('Network error'))
+                        });
+                    } else {
+                        fetch(url).then(r => r.json()).then(resolve).catch(reject);
+                    }
+                });
                 if (data.error) { out.textContent = 'Torn API Error: ' + data.error.error; return; }
                 const est = estimateWorth(data);
                 out.innerHTML = `<strong style="color:#10b981;font-size:14px;">Est. Worth: ${fmtMoney(est.low)} – ${fmtMoney(est.high)}</strong> (Mid: ${fmtMoney(est.mid)})<br>` +

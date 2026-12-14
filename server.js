@@ -1014,9 +1014,10 @@ scriptsService.initScriptsService();
 
 app.get('/api/scripts', (req, res) => {
     const status = scriptsService.getStatus();
+    const platform = req.query.platform || (req.query.pdaOnly === '1' || req.query.pdaOnly === 'true' ? 'tornpda' : 'all');
     const scripts = scriptsService.searchScripts('', {
         category: req.query.category || 'All',
-        pdaOnly: req.query.pdaOnly === '1' || req.query.pdaOnly === 'true',
+        platform,
         updatedWithinYear: req.query.updatedWithinYear === '1' || req.query.updatedWithinYear === 'true',
         sort: req.query.sort || 'semantic'
     });
@@ -1036,13 +1037,22 @@ app.post('/api/scripts/refresh', async (req, res) => {
 app.get('/api/scripts/search', (req, res) => {
     const status = scriptsService.getStatus();
     const q = String(req.query.q || '');
-    const scripts = scriptsService.searchScripts(q, {
+    const platform = req.query.platform || (req.query.pdaOnly === '1' || req.query.pdaOnly === 'true' ? 'tornpda' : 'all');
+    const result = scriptsService.searchScriptsWithMeta(q, {
         category: req.query.category || 'All',
-        pdaOnly: req.query.pdaOnly === '1' || req.query.pdaOnly === 'true',
+        platform,
         updatedWithinYear: req.query.updatedWithinYear === '1' || req.query.updatedWithinYear === 'true',
         sort: req.query.sort || 'semantic'
     });
-    res.json({ success: true, ...status, query: q, count: scripts.length, scripts });
+    res.json({
+        success: true,
+        ...status,
+        query: q,
+        count: result.scripts.length,
+        hasExactTitleMatch: result.hasExactTitleMatch,
+        primaryIntentLabel: result.primaryIntentLabel,
+        scripts: result.scripts
+    });
 });
 
 app.get('/api/scripts/code/:id', (req, res) => {
