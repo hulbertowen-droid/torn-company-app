@@ -3,7 +3,7 @@
  * Provides app shell caching, offline asset delivery, and native PWA capabilities.
  */
 
-const CACHE_NAME = 'factionos-pwa-v2.5.0';
+const CACHE_NAME = 'factionos-pwa-v2.6.0';
 const STATIC_ASSETS = [
     '/',
     '/manifest.json',
@@ -61,6 +61,7 @@ self.addEventListener('fetch', (event) => {
     // Skip non-GET requests and WebSocket / EventSource streams
     if (request.method !== 'GET') return;
     if (url.pathname.includes('/sse/') || url.pathname.includes('/events') || url.pathname.includes('/socket.io')) return;
+    if (url.pathname.endsWith('.user.js') || url.pathname.startsWith('/userscripts/')) return;
 
     // 1. API Requests: Network-First (Do NOT serve stale live combat / banking / OC data from cache)
     if (url.pathname.startsWith('/api/')) {
