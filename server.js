@@ -1028,14 +1028,13 @@ app.get('/api/scripts', (req, res) => {
     res.json({ success: true, ...status, count: scripts.length, scripts });
 });
 
-app.post('/api/scripts/refresh', async (req, res) => {
-    try {
-        await scriptsService.refreshGreasyForkCatalog();
-        const status = scriptsService.getStatus();
-        res.json({ success: true, ...status });
-    } catch (err) {
-        res.status(500).json({ success: false, error: err.message });
-    }
+app.post('/api/scripts/refresh', (req, res) => {
+    scriptsService.refreshGreasyForkCatalog().catch(() => {});
+    res.status(202).json({ success: true, started: true, ...scriptsService.getSyncStatus() });
+});
+
+app.get('/api/scripts/sync-status', (req, res) => {
+    res.json(scriptsService.getSyncStatus());
 });
 
 app.get('/api/scripts/search', (req, res) => {
