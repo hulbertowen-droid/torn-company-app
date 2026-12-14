@@ -1364,10 +1364,12 @@
             const res = await fetch('/api/gym-tracker/dashboard');
             const data = await res.json();
             if (res.status === 403 || data?.factionApiDenied) {
-                const targetEl = document.getElementById('tab-dashboard') || document.getElementById('dash-kpis');
-                if (targetEl && typeof window.renderFactionApiRequiredCard === 'function') {
-                    window.renderFactionApiRequiredCard(targetEl, window.currentUser);
-                }
+                const covCard = document.getElementById('kpi-coverage')?.closest('.kpi-mini-card');
+                const gainCard = document.getElementById('kpi-gains')?.closest('.kpi-mini-card');
+                if (covCard) covCard.style.display = 'none';
+                if (gainCard) gainCard.style.display = 'none';
+                const warSub = document.getElementById('kpi-war-status');
+                if (warSub) warSub.textContent = 'Faction AA Required';
                 return;
             }
             if (data?.success) {
@@ -1382,7 +1384,7 @@
             const res = await fetch(`/api/gym-tracker/roster?timeframe=${encodeURIComponent(rosterTimeframe)}${force ? '&refresh=1' : ''}`);
             const data = await res.json();
             if (res.status === 403 || data?.factionApiDenied) {
-                const targetEl = document.getElementById('tab-roster') || document.getElementById('roster-tbody')?.closest('.card');
+                const targetEl = document.getElementById('pane-roster');
                 if (targetEl && typeof window.renderFactionApiRequiredCard === 'function') {
                     window.renderFactionApiRequiredCard(targetEl, window.currentUser);
                 }
@@ -1402,7 +1404,7 @@
             const res = await fetch(`/api/war-readiness?target=${encodeURIComponent(target)}${refresh ? '&refresh=1' : ''}`);
             const data = await res.json();
             if (res.status === 403 || data?.factionApiDenied) {
-                const targetEl = document.getElementById('tab-war') || document.getElementById('war-summary-grid');
+                const targetEl = document.getElementById('pane-war');
                 if (targetEl && typeof window.renderFactionApiRequiredCard === 'function') {
                     window.renderFactionApiRequiredCard(targetEl, window.currentUser);
                 }
