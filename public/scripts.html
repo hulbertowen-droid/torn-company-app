@@ -724,7 +724,8 @@
                 <div style="font-weight:800;font-size:1.05em;color:var(--text-primary);margin-bottom:6px;">No matching Torn scripts found</div>
                 <div style="font-size:0.84em;color:var(--text-secondary);margin-bottom:14px;">Try broadening your search terms, clearing filters, or syncing the full Greasy Fork catalog.</div>
                 <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;">
-                    <button type="button" class="btn btn-primary btn-sm" onclick="openSyncModal()" style="background:var(--accent-cobalt);border-color:var(--accent-cobalt);color:#fff;">Sync Catalog</button>
+                    <a id="empty-gf-link" href="https://greasyfork.org/en/scripts/by-site/torn.com" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:var(--accent-cobalt);border-color:var(--accent-cobalt);color:#fff;text-decoration:none;display:none;">Search on Greasy Fork ↗</a>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="openSyncModal()">Sync Catalog</button>
                     <button type="button" class="btn btn-secondary btn-sm" onclick="resetAllFilters()">Reset Filters</button>
                 </div>
             </div>
@@ -1207,7 +1208,7 @@ function renderResults(data) {
                 ? `No exact title match for "<strong>${escHtml(q)}</strong>" — showing related <strong>${escHtml(label)}</strong> scripts.`
                 : `No indexed matches for "<strong>${escHtml(q)}</strong>".`;
             fbBanner.style.display = 'flex';
-            fbBanner.innerHTML = `<span>${intro}</span><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><button type="button" class="btn btn-primary btn-sm" onclick="openSyncModal()" style="background:var(--accent-cobalt);border-color:var(--accent-cobalt);color:#fff;">Sync Catalog</button><a href="https://greasyfork.org/en/scripts/by-site/torn.com?q=${encodeURIComponent(q)}" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;font-weight:700;text-decoration:none;">Search Greasy Fork directly ↗</a></div>`;
+            fbBanner.innerHTML = `<span>${intro}</span><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><a href="https://greasyfork.org/en/scripts/by-site/torn.com?q=${encodeURIComponent(q)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="background:var(--accent-cobalt);border-color:var(--accent-cobalt);color:#fff;text-decoration:none;">Search "${escHtml(q)}" on Greasy Fork ↗</a><button type="button" class="btn btn-secondary btn-sm" onclick="openSyncModal()">Sync Catalog</button></div>`;
         } else {
             fbBanner.style.display = 'none';
         }
@@ -1251,6 +1252,17 @@ function renderResults(data) {
 function renderGridSlice(list, grid, emptyEl, loadMoreWrap) {
     if (!list.length) {
         grid.innerHTML = '';
+        const q = (document.getElementById('scripts-search-input').value || '').trim();
+        const emptyGfLink = document.getElementById('empty-gf-link');
+        if (emptyGfLink) {
+            if (q) {
+                emptyGfLink.href = `https://greasyfork.org/en/scripts/by-site/torn.com?q=${encodeURIComponent(q)}`;
+                emptyGfLink.textContent = `Search "${q}" on Greasy Fork ↗`;
+                emptyGfLink.style.display = 'inline-flex';
+            } else {
+                emptyGfLink.style.display = 'none';
+            }
+        }
         emptyEl.style.display = 'block';
         loadMoreWrap.style.display = 'none';
         return;

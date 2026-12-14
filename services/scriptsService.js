@@ -256,7 +256,22 @@ function normalizeGreasyForkScript(raw) {
     return { ...base, ...autoTagScript(base) };
 }
 
-function parseUserScriptHeader(code, fallbackName, downloadUrl, pageUrl, authorFallback, pdaCompat = false) {
+function getGitHubHeaders() {
+    const h = {
+        'User-Agent': 'FactionOS-ScriptsHub/1.0',
+        'Accept': 'application/vnd.github+json'
+    };
+    if (process.env.GITHUB_TOKEN) {
+        h['Authorization'] = `Bearer ${process.env.GITHUB_TOKEN}`;
+    }
+    return h;
+}
+
+function targetsTornCom(code) {
+    return /\/\/\s*@(?:match|include)\s+[^\r\n]*torn\.com/i.test(String(code || ''));
+}
+
+function parseUserScriptHeader(code, fallbackName, downloadUrl, pageUrl, authorFallback, pdaCompat = false, updatedAt = null) {
     const getMeta = (tag) => {
         const m = String(code || '').match(new RegExp(`//\\s*@${tag}\\s+([^\\r\\n]+)`, 'i'));
         return m ? m[1].trim() : '';
@@ -279,7 +294,7 @@ function parseUserScriptHeader(code, fallbackName, downloadUrl, pageUrl, authorF
         bad_ratings: 0,
         fan_score: 0,
         created_at: null,
-        code_updated_at: new Date().toISOString(),
+        code_updated_at: updatedAt || new Date().toISOString(),
         page_url: pageUrl,
         install_url: downloadUrl,
         source: resolveSource(pageUrl, downloadUrl, false, false),
@@ -474,11 +489,11 @@ async function fetchWithRetry429(url, headers = {}, retries = 4) {
 }
 
 async function discoverGitHubRepos() {
-    const repoMap = new Map(STATIC_TORN_REPOS);
-    const ghHeaders = { 'User-Agent': 'FactionOS-ScriptsHub/1.0' };
-    if (process.env.GITHUB_TOKEN) {
-        ghHeaders['Authorization'] = `Bearer ${process.env.GITHUB_TOKEN}`;
+    const repoMap = new Map();
+    for (const [repo, author] of STATIC_TORN_REPOS) {
+        repoMap.set(repo, { author, updatedAt: null });
     }
+    const ghHeaders = getGitHubHeaders();
     // Discover repos from Torn author orgs/accounts
     for (const org of TORN_GITHUB_ORGS) {
         try {
@@ -488,23 +503,120 @@ async function discoverGitHubRepos() {
             for (const repo of (Array.isArray(repos) ? repos : [])) {
                 const txt = `${repo.name || ''} ${repo.description || ''}`;
                 if (/torn|userscript|tampermonkey|pda|crime|war|bazaar|oc/i.test(txt)) {
-                    repoMap.set(repo.full_name, org);
+                    repoMap.set(repo.full_name, { author: org, updatedAt: repo.pushed_at || repo.updated_at || null });
                 }
             }
         } catch (_) {}
     }
-    // Also query GitHub search API when rate limit allows
-    for (const q of ['%22torn.com%22+userscript', 'torn+userscript']) {
-        try {
-            const r = await fetch(`https://api.github.com/search/repositories?q=${q}&sort=updated&per_page=40`, { headers: ghHeaders, signal: AbortSignal.timeout(8000) });
-            if (!r.ok) continue;
+    // Official GitHub Repository Search API for newly published Torn script repos
+    try {
+        const r = await fetch('https://api.github.com/search/repositories?q=torn+userscript+in:name,description,topics&sort=updated&per_page=100', {
+            headers: ghHeaders,
+            signal: AbortSignal.timeout(9000)
+        });
+        if (r.ok) {
             const data = await r.json();
             for (const item of (data.items || [])) {
-                repoMap.set(item.full_name, item.owner?.login || 'Community');
+                repoMap.set(item.full_name, {
+                    author: item.owner?.login || 'Community',
+                    updatedAt: item.pushed_at || item.updated_at || null
+                });
             }
-        } catch (_) {}
-    }
+        }
+    } catch (_) {}
     return repoMap;
+}
+
+async function refreshGitHubCatalog() {
+    if (_syncing && _syncPromise) return _syncPromise;
+    _syncing = true;
+    _syncStatus.state = 'syncing';
+    _syncStatus.started_at = new Date().toISOString();
+    _syncStatus.warnings = [];
+    _syncStatus.current_source = 'GitHub (TornPDA & Torn Userscript Repos)';
+    _syncStatus.current_page = 1;
+
+    _syncPromise = (async () => {
+        const newlyCollected = [];
+        const ghHeaders = getGitHubHeaders();
+        try {
+            try {
+                const pdaRes = await fetch('https://api.github.com/repos/Manuito83/torn-pda/contents/userscripts', {
+                    headers: ghHeaders,
+                    signal: AbortSignal.timeout(8000)
+                });
+                if (pdaRes.ok) {
+                    const files = await pdaRes.json();
+                    const jsFiles = (Array.isArray(files) ? files : []).filter(f => f.name && f.name.endsWith('.js') && !f.name.startsWith('TornPDA_') && !f.name.startsWith('GMforPDA'));
+                    const pdaBatch = [];
+                    await Promise.all(jsFiles.map(async (f) => {
+                        try {
+                            const cr = await fetch(f.download_url, { signal: AbortSignal.timeout(6000) });
+                            if (!cr.ok) return;
+                            const code = await cr.text();
+                            const s = parseUserScriptHeader(code, f.name.replace(/\.user\.js$|\.js$/i, ''), f.download_url, f.html_url, 'TornPDA Community', true);
+                            s.total_installs = Math.max(s.total_installs, 1200);
+                            pdaBatch.push(s);
+                        } catch (_) {}
+                    }));
+                    newlyCollected.push(...pdaBatch);
+                    checkpointCacheToDisk(pdaBatch);
+                }
+            } catch (_) {}
+
+            const repoMap = await discoverGitHubRepos();
+            let repoIdx = 0;
+            for (const [repo, meta] of repoMap.entries()) {
+                repoIdx++;
+                _syncStatus.current_page = repoIdx;
+                try {
+                    const tr = await fetch(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`, {
+                        headers: ghHeaders,
+                        signal: AbortSignal.timeout(8000)
+                    });
+                    if (!tr.ok) continue;
+                    const treeData = await tr.json();
+                    const userJs = (treeData.tree || []).filter(f => f.type === 'blob' && f.path && f.path.endsWith('.user.js')).slice(0, 25);
+                    const repoBatch = [];
+                    await Promise.all(userJs.map(async (f) => {
+                        try {
+                            const rawUrl = `https://raw.githubusercontent.com/${repo}/HEAD/${f.path}`;
+                            const htmlUrl = `https://github.com/${repo}/blob/HEAD/${f.path}`;
+                            const cr = await fetch(rawUrl, { signal: AbortSignal.timeout(6000) });
+                            if (!cr.ok) return;
+                            const code = await cr.text();
+                            if (!targetsTornCom(code)) return;
+                            const s = parseUserScriptHeader(code, path.basename(f.path, '.user.js'), rawUrl, htmlUrl, meta.author, false, meta.updatedAt);
+                            s.total_installs = Math.max(s.total_installs, 350);
+                            repoBatch.push(s);
+                        } catch (_) {}
+                    }));
+                    if (repoBatch.length > 0) {
+                        newlyCollected.push(...repoBatch);
+                        checkpointCacheToDisk(repoBatch);
+                    }
+                } catch (_) {}
+            }
+
+            checkpointCacheToDisk(newlyCollected);
+            rebuildIdf(getAllScripts());
+            updateSyncCounts();
+            _syncStatus.state = 'ready';
+            _syncStatus.current_source = 'Complete';
+            _syncStatus.last_completed_at = new Date().toISOString();
+            const c = _syncStatus.counts_by_source;
+            console.log(`[ScriptsService] GitHub Sync Complete — Greasy Fork: ${c.greasyfork} | GitHub: ${c.github} | FactionOS: ${c.factionos} | Community: ${c.community} | Total Unique: ${_syncStatus.total_indexed}`);
+        } catch (err) {
+            _syncStatus.state = 'error';
+            _syncStatus.warnings.push(err.message);
+            console.warn('[ScriptsService] GitHub sync error:', err.message);
+        } finally {
+            _syncing = false;
+            _syncPromise = null;
+        }
+        return getSyncStatus();
+    })();
+    return _syncPromise;
 }
 
 async function refreshGreasyForkCatalog() {
@@ -821,10 +933,10 @@ function initScriptsService() {
     updateSyncCounts();
     const age = Date.now() - _lastUpdated;
     if (_cachedCommunityScripts.length === 0 || age > REFRESH_INTERVAL_MS) {
-        refreshGreasyForkCatalog().catch(() => {});
+        refreshGitHubCatalog().catch(() => {});
     }
     const timer = setInterval(() => {
-        refreshGreasyForkCatalog().catch(() => {});
+        refreshGitHubCatalog().catch(() => {});
     }, REFRESH_INTERVAL_MS);
     if (timer.unref) timer.unref();
 }
@@ -949,6 +1061,7 @@ function getStatus() {
 module.exports = {
     COMMUNITY_SCRIPTS_DIR,
     initScriptsService,
+    refreshGitHubCatalog,
     refreshGreasyForkCatalog,
     getAllScripts,
     loadCommunityScripts,

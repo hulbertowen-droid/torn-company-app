@@ -1029,7 +1029,7 @@ app.get('/api/scripts', (req, res) => {
 });
 
 app.post('/api/scripts/refresh', (req, res) => {
-    scriptsService.refreshGreasyForkCatalog().catch(() => {});
+    scriptsService.refreshGitHubCatalog().catch(() => {});
     res.status(202).json({ success: true, started: true, ...scriptsService.getSyncStatus() });
 });
 
