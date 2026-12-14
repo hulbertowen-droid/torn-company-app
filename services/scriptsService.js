@@ -558,45 +558,7 @@ async function refreshGreasyForkCatalog() {
                 }
             }
 
-            // Source 3A: Curated Greasy Fork IDs + TornTools Greasy Fork catalog hydration
-            _syncStatus.current_source = 'Greasy Fork (TornTools & Curated IDs)';
-            _syncStatus.current_page = 1;
-            for (const gfId of CURATED_GF_IDS) {
-                try {
-                    const r = await fetchWithRetry429(`https://greasyfork.org/en/scripts/${gfId}.json`);
-                    if (r && r.ok) newlyCollected.push(normalizeGreasyForkScript(await r.json()));
-                } catch (_) {}
-            }
-            try {
-                const ttRes = await fetch('https://raw.githubusercontent.com/Manuito83/torn-pda/master/userscripts/catalog/torntools.json', { signal: AbortSignal.timeout(10000) });
-                if (ttRes.ok) {
-                    const ttData = await ttRes.json();
-                    const list = Array.isArray(ttData.scripts) ? ttData.scripts : [];
-                    for (let i = 0; i < list.length; i += 5) {
-                        _syncStatus.current_page = Math.floor(i / 5) + 1;
-                        const batch = list.slice(i, i + 5);
-                        const resBatch = await Promise.all(batch.map(async (item) => {
-                            if (item.greasyforkId) {
-                                try {
-                                    const r = await fetchWithRetry429(`https://greasyfork.org/en/scripts/${item.greasyforkId}.json`);
-                                    if (r && r.ok) {
-                                        const norm = normalizeGreasyForkScript(await r.json());
-                                        if (!norm.description && item.description) norm.description = item.description;
-                                        return norm;
-                                    }
-                                } catch (_) {}
-                            }
-                            return null;
-                        }));
-                        const valid = resBatch.filter(Boolean);
-                        newlyCollected.push(...valid);
-                        checkpointCacheToDisk(valid);
-                        await sleep(150);
-                    }
-                }
-            } catch (_) {}
-
-            // Source 3B: TornPDA official scripts + GitHub Torn repositories
+            // Source 3: TornPDA official scripts + GitHub Torn repositories
             _syncStatus.current_source = 'GitHub (TornPDA & Torn Userscript Repos)';
             _syncStatus.current_page = 1;
             try {
@@ -870,12 +832,30 @@ function initScriptsService() {
 function ingestGreasyForkBatch(rawList) {
     if (!Array.isArray(rawList) || rawList.length === 0) {
         updateSyncCounts();
-        return { ingested: 0, total_indexed: _syncStatus.total_indexed, counts_by_source: _syncStatus.counts_by_source };
+        return { ok: true, added: 0, updated: 0, ingested: 0, total_indexed: _syncStatus.total_indexed, counts_by_source: _syncStatus.counts_by_source };
     }
+    const existingGfIds = new Set(_cachedCommunityScripts.filter(s => s.gf_id).map(s => String(s.gf_id)));
+    const existingKeys = new Set(_cachedCommunityScripts.map(s => {
+        const normName = String(s.name || '').toLowerCase().replace(/\bv?\d+(?:\.\d+)+\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        const normAuthor = String(s.author || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+        return s.gf_id ? `gf:${s.gf_id}` : `${normName}::${normAuthor}`;
+    }));
+
     const normalized = [];
+    let added = 0;
+    let updated = 0;
     for (const item of rawList) {
         if (!item || !item.id || !item.name) continue;
-        normalized.push(normalizeGreasyForkScript(item));
+        const norm = normalizeGreasyForkScript(item);
+        normalized.push(norm);
+        const key = norm.gf_id ? `gf:${norm.gf_id}` : '';
+        if (existingGfIds.has(String(item.id)) || (key && existingKeys.has(key))) {
+            updated++;
+        } else {
+            added++;
+            existingGfIds.add(String(item.id));
+            if (key) existingKeys.add(key);
+        }
     }
     if (normalized.length > 0) {
         checkpointCacheToDisk(normalized);
@@ -888,10 +868,65 @@ function ingestGreasyForkBatch(rawList) {
         _syncStatus.last_completed_at = new Date().toISOString();
     }
     return {
+        ok: true,
+        added,
+        updated,
         ingested: normalized.length,
         total_indexed: _syncStatus.total_indexed,
         counts_by_source: _syncStatus.counts_by_source
     };
+}
+
+async function tryServerGreasyForkResync() {
+    try {
+        const probe = await fetch('https://greasyfork.org/en/scripts/by-site/torn.com.json?filter_locale=0&page=1', {
+            headers: {
+                'User-Agent': 'FactionOS-ScriptsHub/1.0 (+https://faction-os.duckdns.org)',
+                'Accept': 'application/json'
+            },
+            signal: AbortSignal.timeout(10000)
+        });
+        if (probe.status === 403 || probe.status === 429) {
+            _syncStatus.needs_browser_sync = true;
+            _syncStatus.last_error = `Greasy Fork blocked server IP (${probe.status})`;
+            updateSyncCounts();
+            return {
+                ok: false,
+                blocked_by_cloudflare: true,
+                status: probe.status,
+                total_indexed: _syncStatus.total_indexed,
+                counts_by_source: _syncStatus.counts_by_source
+            };
+        }
+        if (!probe.ok) {
+            updateSyncCounts();
+            return {
+                ok: false,
+                blocked_by_cloudflare: false,
+                status: probe.status,
+                error: `HTTP ${probe.status}`,
+                total_indexed: _syncStatus.total_indexed,
+                counts_by_source: _syncStatus.counts_by_source
+            };
+        }
+        refreshGreasyForkCatalog().catch(() => {});
+        return {
+            ok: true,
+            blocked_by_cloudflare: false,
+            started: true,
+            ...getSyncStatus()
+        };
+    } catch (err) {
+        updateSyncCounts();
+        return {
+            ok: false,
+            blocked_by_cloudflare: false,
+            status: 0,
+            error: err.message,
+            total_indexed: _syncStatus.total_indexed,
+            counts_by_source: _syncStatus.counts_by_source
+        };
+    }
 }
 
 function getSyncStatus() {
@@ -923,6 +958,7 @@ module.exports = {
     searchScripts,
     searchScriptsWithMeta,
     ingestGreasyForkBatch,
+    tryServerGreasyForkResync,
     getSyncStatus,
     getStatus
 };
