@@ -1018,6 +1018,10 @@ app.get('/api/scripts', (req, res) => {
     const scripts = scriptsService.searchScripts('', {
         category: req.query.category || 'All',
         platform,
+        source: req.query.source || 'all',
+        author: req.query.author || '',
+        pack: req.query.pack || 'all',
+        hideTornTools: req.query.hideTornTools === '1' || req.query.hideTornTools === 'true',
         updatedWithinYear: req.query.updatedWithinYear === '1' || req.query.updatedWithinYear === 'true',
         sort: req.query.sort || 'semantic'
     });
@@ -1041,6 +1045,10 @@ app.get('/api/scripts/search', (req, res) => {
     const result = scriptsService.searchScriptsWithMeta(q, {
         category: req.query.category || 'All',
         platform,
+        source: req.query.source || 'all',
+        author: req.query.author || '',
+        pack: req.query.pack || 'all',
+        hideTornTools: req.query.hideTornTools === '1' || req.query.hideTornTools === 'true',
         updatedWithinYear: req.query.updatedWithinYear === '1' || req.query.updatedWithinYear === 'true',
         sort: req.query.sort || 'semantic'
     });

@@ -8,10 +8,9 @@ const CACHE_FILE = path.join(DATA_DIR, 'greasyfork_torn_scripts.json');
 const COMMUNITY_DB_FILE = path.join(DATA_DIR, 'community_scripts.json');
 const COMMUNITY_SCRIPTS_DIR = path.join(__dirname, '..', 'public', 'userscripts', 'community');
 const CUSTOM_MANIFEST = path.join(__dirname, '..', 'public', 'userscripts', 'custom-scripts.json');
-const REFRESH_INTERVAL_MS = 8 * 60 * 60 * 1000; // 8 hours
-const PAGE_DELAY_MS = 450;
+const REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const PAGE_DELAY_MS = 750;
 
-// Well-known Torn Greasy Fork script IDs hydrated live via /en/scripts/<id>.json
 const CURATED_GF_IDS = [
     535292 // FF Scouter V2
 ];
@@ -26,13 +25,15 @@ const STOP_WORDS = new Set([
     'script', 'scripts', 'userscript', 'torn', 'city', 'use', 'using', 'help', 'helper', 'that', 'this'
 ]);
 
+// Generic words ignored when an intent cluster already matched
+const GENERIC_INTENT_NOISE = new Set(['money', 'cash', 'item', 'items', 'fast', 'quick', 'best', 'good', 'easy', 'auto', 'tool', 'tools']);
+
 let _cachedCommunityScripts = [];
 let _lastUpdated = 0;
 let _syncing = false;
 let _syncPromise = null;
 let _idfMap = new Map();
 
-// ─── Layer 1: Torn Domain Concept & Synonym Expansion Map ────────────────────
 const INTENT_CLUSTERS = [
     {
         label: 'Stats & Scouting',
@@ -92,7 +93,7 @@ const CATEGORY_RULES = [
     { tag: 'Stats & Scouting', re: /\b(battle stat|scouter|ff scouter|\bff\b|fair fight|spy|tornstats|estimate|stat estimator)\b/i },
     { tag: 'Market & Trading', re: /\b(bazaar|item market|mug|snipe|auction|trader|pricer|receipt|bunker|worth|valuation)\b/i },
     { tag: 'Travel & Flying', re: /\b(travel|abroad|fly|flight|plushie|flower|foreign|airstrip)\b/i },
-    { tag: 'Crimes & OC', re: /\b(crime|crimes|cracking|shoplift|shoplifting|burglary|graffiti|pickpocket|scamming|nerve|organized crime|\boc\b|cpr)\b/i },
+    { tag: 'Crimes & OC', re: /\b(crime|crimes|cracking|crack\b|shoplift|shoplifting|burglary|graffiti|pickpocket|scamming|nerve|organized crime|\boc\b|cpr)\b/i },
     { tag: 'Gym & Training', re: /\b(gym|happy jump|edvd|xanax|energy|cooldown|booster|drug|refill)\b/i },
     { tag: 'Company & Jobs', re: /\b(company|director|employee|payroll|addiction|rehab)\b/i }
 ];
@@ -124,6 +125,17 @@ function trigramSim(a, b) {
     return (2 * inter) / (ta.size + tb.size || 1);
 }
 
+function compareSemver(a, b) {
+    const pa = String(a || '0').replace(/^v/i, '').split(/[^\d]+/).filter(Boolean).map(Number);
+    const pb = String(b || '0').replace(/^v/i, '').split(/[^\d]+/).filter(Boolean).map(Number);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+        const va = pa[i] || 0, vb = pb[i] || 0;
+        if (va !== vb) return va - vb;
+    }
+    return 0;
+}
+
 function resolveSource(pageUrl, installUrl, isCustom, isCommunity) {
     if (isCustom) return 'factionos';
     if (isCommunity) return 'community';
@@ -138,12 +150,13 @@ function autoTagScript(s) {
     const isRacing = /\b(racing|race|races|pitwall|telemetry|lap)\b/i.test(text);
     const tags = new Set(Array.isArray(s.tags) ? s.tags : []);
     if (s.is_custom) tags.add('FactionOS Originals');
-    if (s.is_community) tags.add('Community');
+    if (s.is_community) tags.add('User Submitted');
+    tags.delete('Community');
     for (const rule of CATEGORY_RULES) {
         if (isRacing && (rule.tag === 'Crimes & OC' || rule.tag === 'Travel & Flying')) continue;
         if (rule.re.test(text)) tags.add(rule.tag);
     }
-    if (tags.size === 0 || (tags.size === 1 && (tags.has('FactionOS Originals') || tags.has('Community')))) {
+    if (tags.size === 0 || (tags.size === 1 && (tags.has('FactionOS Originals') || tags.has('User Submitted')))) {
         tags.add('UI & QoL');
     }
     const pdaCompat = Boolean(s.pda_compatible) || /\b(tornpda|torn\s*pda|pda)\b/i.test(text);
@@ -205,13 +218,39 @@ function parseUserScriptHeader(code, fallbackName, downloadUrl, pageUrl, authorF
         code_updated_at: new Date().toISOString(),
         page_url: pageUrl,
         install_url: downloadUrl,
-        source: resolveSource(pageUrl, downloadUrl, false),
+        source: resolveSource(pageUrl, downloadUrl, false, false),
         is_custom: false,
         tampermonkey_compatible: true,
         pda_compatible: pdaCompat || hasPdaToken,
         semantic_notes: ''
     };
     return { ...base, ...autoTagScript(base) };
+}
+
+function deduplicateScripts(list) {
+    const byKey = new Map();
+    for (const s of list) {
+        if (!s || !s.name) continue;
+        const normName = String(s.name).toLowerCase().replace(/\bv?\d+(?:\.\d+)+\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        const normAuthor = String(s.author || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+        const key = s.gf_id ? `gf:${s.gf_id}` : `${normName}::${normAuthor}`;
+        const prev = byKey.get(key);
+        if (!prev) {
+            byKey.set(key, s);
+            continue;
+        }
+        const sv = compareSemver(s.version, prev.version);
+        if (sv > 0) {
+            byKey.set(key, s);
+        } else if (sv === 0) {
+            const tNew = new Date(s.code_updated_at || 0).getTime();
+            const tOld = new Date(prev.code_updated_at || 0).getTime();
+            if (tNew > tOld || (s.source === 'greasyfork' && prev.source !== 'greasyfork')) {
+                byKey.set(key, s);
+            }
+        }
+    }
+    return [...byKey.values()];
 }
 
 function loadCustomScripts() {
@@ -227,6 +266,40 @@ function loadCustomScripts() {
         console.warn('[ScriptsService] Failed reading custom-scripts.json:', e.message);
         return [];
     }
+}
+
+function loadCommunityScripts() {
+    try {
+        if (!fs.existsSync(COMMUNITY_DB_FILE)) return [];
+        const raw = JSON.parse(fs.readFileSync(COMMUNITY_DB_FILE, 'utf8'));
+        return (Array.isArray(raw) ? raw : []).map(item => ({
+            ...item,
+            is_community: true,
+            source: 'community',
+            author: item.author_torn_id ? `${item.author_name} [${item.author_torn_id}]` : (item.author_name || 'Community'),
+            code_updated_at: item.updated_at || item.created_at,
+            ...autoTagScript({ ...item, is_community: true })
+        }));
+    } catch (e) {
+        console.warn('[ScriptsService] Failed reading community_scripts.json:', e.message);
+        return [];
+    }
+}
+
+function saveCommunityScripts(list) {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(COMMUNITY_DB_FILE, JSON.stringify(list, null, 2));
+    rebuildIdf(getAllScripts());
+}
+
+function makeUniqueSlug(name, existingSlugs) {
+    let base = String(name || 'script').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'torn-script';
+    let slug = base;
+    let i = 2;
+    while (existingSlugs.has(slug)) {
+        slug = `${base}-${i++}`;
+    }
+    return slug;
 }
 
 function rebuildIdf(scripts) {
@@ -248,7 +321,7 @@ function loadDiskCache() {
         if (fs.existsSync(CACHE_FILE)) {
             const parsed = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
             if (Array.isArray(parsed.scripts)) {
-                _cachedCommunityScripts = parsed.scripts.map(s => ({ ...s, ...autoTagScript(s) }));
+                _cachedCommunityScripts = deduplicateScripts(parsed.scripts.map(s => ({ ...s, ...autoTagScript(s) })));
                 _lastUpdated = Number(parsed.lastUpdated || 0);
                 rebuildIdf(getAllScripts());
                 return true;
@@ -260,12 +333,13 @@ function loadDiskCache() {
     return false;
 }
 
-async function fetchWithRetry429(url, headers = {}, retries = 2) {
+async function fetchWithRetry429(url, headers = {}, retries = 3) {
     for (let attempt = 0; attempt <= retries; attempt++) {
         const res = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
         if (res.status === 429 && attempt < retries) {
-            const waitMs = 1500 * Math.pow(2, attempt);
-            console.warn(`[ScriptsService] Rate limited (429) on ${url}, backing off ${waitMs}ms...`);
+            const retryAfter = Number(res.headers.get('retry-after') || 0);
+            const waitMs = retryAfter > 0 ? retryAfter * 1000 : (1500 * Math.pow(2, attempt));
+            console.warn(`[ScriptsService] Rate limited (429) on ${url}, waiting ${waitMs}ms...`);
             await sleep(waitMs);
             continue;
         }
@@ -275,24 +349,16 @@ async function fetchWithRetry429(url, headers = {}, retries = 2) {
 
 async function fetchCommunityFallbackCatalog() {
     const collected = [];
-    const seenKeys = new Set();
-    const pushUnique = (s) => {
-        if (!s) return;
-        const k = s.gf_id ? `gf:${s.gf_id}` : `url:${s.install_url || s.id}`;
-        if (seenKeys.has(k)) return;
-        seenKeys.add(k);
-        collected.push(s);
-    };
 
-    // Hydrate curated Greasy Fork Torn scripts (e.g. FF Scouter V2)
+    // 1. Curated Greasy Fork Torn scripts (e.g. FF Scouter V2)
     for (const gfId of CURATED_GF_IDS) {
         try {
             const r = await fetchWithRetry429(`https://greasyfork.org/en/scripts/${gfId}.json`);
-            if (r && r.ok) pushUnique(normalizeGreasyForkScript(await r.json()));
+            if (r && r.ok) collected.push(normalizeGreasyForkScript(await r.json()));
         } catch (_) {}
     }
 
-    // Source A: TornTools Greasy Fork catalog + live Greasy Fork JSON hydration
+    // 2. TornTools Greasy Fork catalog + live Greasy Fork JSON hydration
     try {
         const ttRes = await fetch('https://raw.githubusercontent.com/Manuito83/torn-pda/master/userscripts/catalog/torntools.json', {
             signal: AbortSignal.timeout(10000)
@@ -339,7 +405,7 @@ async function fetchCommunityFallbackCatalog() {
                     };
                     return { ...base, ...autoTagScript(base) };
                 }));
-                results.forEach(pushUnique);
+                results.forEach(s => { if (s) collected.push(s); });
                 await sleep(150);
             }
         }
@@ -347,7 +413,7 @@ async function fetchCommunityFallbackCatalog() {
         console.warn('[ScriptsService] TornTools catalog warning:', e.message);
     }
 
-    // Source B: TornPDA official userscripts folder on GitHub
+    // 3. TornPDA official userscripts folder on GitHub
     try {
         const pdaRes = await fetch('https://api.github.com/repos/Manuito83/torn-pda/contents/userscripts', {
             headers: { 'User-Agent': 'FactionOS-ScriptsHub/1.0' },
@@ -364,50 +430,79 @@ async function fetchCommunityFallbackCatalog() {
                     const s = parseUserScriptHeader(code, f.name.replace(/\.user\.js$|\.js$/i, ''), f.download_url, f.html_url, 'TornPDA Community', true);
                     s.total_installs = Math.max(s.total_installs, 1200);
                     s.good_ratings = Math.max(s.good_ratings, 15);
-                    pushUnique(s);
+                    collected.push(s);
                 } catch (_) {}
             }));
         }
     } catch (_) {}
 
-    // Source C: Public Torn GitHub userscript repositories
-    const ghRepos = [
-        { repo: 'f2404/torn-userscripts', author: 'f2404' },
-        { repo: 'tdup-torn/userscripts', author: 'tdup-torn' },
-        { repo: 'sid-the-sloth1/torn-qol-scripts', author: 'sid-the-sloth1' },
-        { repo: 'cryosis7/torn_userscripts', author: 'cryosis7' },
-        { repo: 'mikihisa123/Torn-Cracking-Helper', author: 'mikihisa123' },
-        { repo: 'kzon94/torn-cracking-tool', author: 'kzon94' },
-        { repo: 'thedanielgoodwin/torn-item-market-pricer', author: 'thedanielgoodwin' },
-        { repo: 'cryosis7/torn-bazaar-listings-scanner', author: 'cryosis7' },
-        { repo: 'JustWeaver/W3T-Bazaars', author: 'JustWeaver' },
-        { repo: 'BettyButcher/TornCentral-TravelRun', author: 'BettyButcher' },
-        { repo: 'kotek14/tornprice', author: 'kotek14' },
-        { repo: 'Quantarallax/Torn-City-Racing-Commentary', author: 'Quantarallax' }
-    ];
-    for (const { repo, author } of ghRepos) {
+    // 4. Expanded Public Torn GitHub userscript repositories (recursive tree scan)
+    const ghRepos = new Map([
+        ['f2404/torn-userscripts', 'f2404'],
+        ['tdup-torn/userscripts', 'tdup-torn'],
+        ['sid-the-sloth1/torn-qol-scripts', 'sid-the-sloth1'],
+        ['cryosis7/torn_userscripts', 'cryosis7'],
+        ['mikihisa123/Torn-Cracking-Helper', 'mikihisa123'],
+        ['kzon94/torn-cracking-tool', 'kzon94'],
+        ['thedanielgoodwin/torn-item-market-pricer', 'thedanielgoodwin'],
+        ['cryosis7/torn-bazaar-listings-scanner', 'cryosis7'],
+        ['JustWeaver/W3T-Bazaars', 'JustWeaver'],
+        ['BettyButcher/TornCentral-TravelRun', 'BettyButcher'],
+        ['kotek14/tornprice', 'kotek14'],
+        ['Quantarallax/Torn-City-Racing-Commentary', 'Quantarallax'],
+        ['autumn-grey/tornScripts', 'autumn-grey'],
+        ['Annosz/torn-userscripts', 'Annosz'],
+        ['doitsburger/doits-scripts', 'doitsburger'],
+        ['hitful/torn-userscripts', 'hitful'],
+        ['michal-stefaniak/torn-scripts', 'michal-stefaniak'],
+        ['citizen-123/TornUserScripts', 'citizen-123'],
+        ['jgonyea/torncat-userscripts', 'jgonyea'],
+        ['Snxhit/torn-userscripts', 'Snxhit'],
+        ['spiffer10/wartorn-companion', 'spiffer10'],
+        ['indiana/torn-auto-pricer', 'indiana'],
+        ['XeiDaMoKa/Torn', 'XeiDaMoKa'],
+        ['LittleBigDev/TornCrimeHelper', 'LittleBigDev'],
+        ['swervelord/torn-cracker', 'swervelord'],
+        ['Eaglewing91/crimes-2-slow', 'Eaglewing91'],
+        ['AvengerRed/torn-crime-item-tagger', 'AvengerRed'],
+        ['mnuck/torn-scamless', 'mnuck'],
+        ['Eaglewing91/OC-Item-Audit', 'Eaglewing91'],
+        ['Grussniffer/Warbuddy', 'Grussniffer'],
+        ['campbell996/RWPH', 'campbell996'],
+        ['Voidsmith-Industries/Torn-Company-Training-Manager', 'Voidsmith-Industries'],
+        ['Morrakiu/torn-company-manager', 'Morrakiu']
+    ]);
+
+    for (const [repo, author] of ghRepos.entries()) {
         try {
-            const r = await fetch(`https://api.github.com/repos/${repo}/contents`, {
+            const tr = await fetch(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`, {
                 headers: { 'User-Agent': 'FactionOS-ScriptsHub/1.0' },
                 signal: AbortSignal.timeout(8000)
             });
-            if (!r.ok) continue;
-            const entries = await r.json();
-            const userJs = (Array.isArray(entries) ? entries : []).filter(f => f.name && f.name.endsWith('.user.js')).slice(0, 20);
+            if (!tr.ok) continue;
+            const treeData = await tr.json();
+            const userJs = (treeData.tree || [])
+                .filter(f => f.type === 'blob' && f.path && f.path.endsWith('.user.js'))
+                .slice(0, 25);
             await Promise.all(userJs.map(async (f) => {
                 try {
-                    const cr = await fetch(f.download_url, { signal: AbortSignal.timeout(6000) });
+                    const branch = 'HEAD';
+                    const rawUrl = `https://raw.githubusercontent.com/${repo}/${branch}/${f.path}`;
+                    const htmlUrl = `https://github.com/${repo}/blob/${branch}/${f.path}`;
+                    const cr = await fetch(rawUrl, { signal: AbortSignal.timeout(6000) });
                     if (!cr.ok) return;
                     const code = await cr.text();
-                    const s = parseUserScriptHeader(code, f.name.replace(/\.user\.js$/i, ''), f.download_url, f.html_url, author, false);
+                    if (!/torn\.com/i.test(code)) return;
+                    const baseName = path.basename(f.path, '.user.js');
+                    const s = parseUserScriptHeader(code, baseName, rawUrl, htmlUrl, author, false);
                     s.total_installs = Math.max(s.total_installs, 350);
-                    pushUnique(s);
+                    collected.push(s);
                 } catch (_) {}
             }));
         } catch (_) {}
     }
 
-    return collected;
+    return deduplicateScripts(collected);
 }
 
 async function refreshGreasyForkCatalog() {
@@ -415,8 +510,7 @@ async function refreshGreasyForkCatalog() {
     _syncing = true;
     _syncPromise = (async () => {
         let collected = [];
-        const seenGf = new Set();
-        const MAX_PAGES = 45;
+        const MAX_PAGES = 25;
         let gfPagesFetched = 0;
 
         try {
@@ -438,14 +532,11 @@ async function refreshGreasyForkCatalog() {
                     if (!Array.isArray(arr) || arr.length === 0) break;
                     gfPagesFetched++;
                     for (const item of arr) {
-                        if (seenGf.has(item.id)) continue;
                         const text = `${item.name || ''} ${item.description || ''}`;
                         const applies = Array.isArray(item.script_applies_to) ? item.script_applies_to.map(a => a.name).join(' ') : '';
                         if (makeUrl.toString().includes('scripts.json') && !/torn/i.test(text + ' ' + applies)) continue;
-                        seenGf.add(item.id);
                         collected.push(normalizeGreasyForkScript(item));
                     }
-                    if (arr.length < 20) break;
                     await sleep(PAGE_DELAY_MS);
                 }
             }
@@ -453,20 +544,17 @@ async function refreshGreasyForkCatalog() {
             if (collected.length < 50) {
                 console.log(`[ScriptsService] Greasy Fork list fetched ${collected.length} scripts (${gfPagesFetched} pages); merging TornTools/GreasyFork-ID + TornPDA + GitHub catalog...`);
                 const extra = await fetchCommunityFallbackCatalog();
-                for (const s of extra) {
-                    if (s.gf_id && seenGf.has(s.gf_id)) continue;
-                    if (s.gf_id) seenGf.add(s.gf_id);
-                    collected.push(s);
-                }
+                collected = collected.concat(extra);
             }
 
+            collected = deduplicateScripts(collected);
             if (collected.length > 0) {
                 _cachedCommunityScripts = collected;
                 _lastUpdated = Date.now();
                 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
                 fs.writeFileSync(CACHE_FILE, JSON.stringify({ lastUpdated: _lastUpdated, scripts: _cachedCommunityScripts }));
                 rebuildIdf(getAllScripts());
-                console.log(`[ScriptsService] Indexed ${_cachedCommunityScripts.length} community Torn scripts.`);
+                console.log(`[ScriptsService] Indexed ${_cachedCommunityScripts.length} deduplicated community Torn scripts.`);
             }
         } catch (err) {
             console.warn('[ScriptsService] Catalog crawl error:', err.message);
@@ -479,40 +567,6 @@ async function refreshGreasyForkCatalog() {
     return _syncPromise;
 }
 
-function loadCommunityScripts() {
-    try {
-        if (!fs.existsSync(COMMUNITY_DB_FILE)) return [];
-        const raw = JSON.parse(fs.readFileSync(COMMUNITY_DB_FILE, 'utf8'));
-        return (Array.isArray(raw) ? raw : []).map(item => ({
-            ...item,
-            is_community: true,
-            source: 'community',
-            author: item.author_torn_id ? `${item.author_name} [${item.author_torn_id}]` : (item.author_name || 'Community'),
-            code_updated_at: item.updated_at || item.created_at,
-            ...autoTagScript({ ...item, is_community: true })
-        }));
-    } catch (e) {
-        console.warn('[ScriptsService] Failed reading community_scripts.json:', e.message);
-        return [];
-    }
-}
-
-function saveCommunityScripts(list) {
-    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(COMMUNITY_DB_FILE, JSON.stringify(list, null, 2));
-    rebuildIdf(getAllScripts());
-}
-
-function makeUniqueSlug(name, existingSlugs) {
-    let base = String(name || 'script').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'torn-script';
-    let slug = base;
-    let i = 2;
-    while (existingSlugs.has(slug)) {
-        slug = `${base}-${i++}`;
-    }
-    return slug;
-}
-
 function getAllScripts() {
     const custom = loadCustomScripts();
     const community = loadCommunityScripts();
@@ -523,7 +577,7 @@ function expandIntentQuery(rawQuery) {
     const qLower = String(rawQuery || '').toLowerCase().trim();
     const rawTokens = tokenize(qLower, true);
     const matchedClusters = [];
-    const expandedTokens = new Set(rawTokens);
+    const expandedTokens = new Set();
 
     for (const cluster of INTENT_CLUSTERS) {
         let hit = false;
@@ -540,19 +594,54 @@ function expandIntentQuery(rawQuery) {
             }
         }
     }
+
+    for (const rt of rawTokens) {
+        if (matchedClusters.length > 0 && GENERIC_INTENT_NOISE.has(rt)) continue;
+        expandedTokens.add(rt);
+    }
+
     return { qLower, rawTokens, expandedTokens: [...expandedTokens], matchedClusters };
+}
+
+function matchesStarterPack(s, pack) {
+    if (!pack || pack === 'all') return true;
+    const text = `${s.name || ''} ${s.description || ''} ${(s.tags || []).join(' ')}`.toLowerCase();
+    if (pack === 'war') return (s.tags || []).includes('War & Chains') || (s.tags || []).includes('Stats & Scouting') || /\b(ff scouter|chain|retal|hospital|war)\b/.test(text);
+    if (pack === 'crimes') return (s.tags || []).includes('Crimes & OC') || /\b(crime|cracking|shoplift|burglary|pickpocket|nerve|oc)\b/.test(text);
+    if (pack === 'market') return (s.tags || []).includes('Market & Trading') || /\b(bazaar|market|mug|auction|price|trader)\b/.test(text);
+    if (pack === 'travel') return (s.tags || []).includes('Travel & Flying') || /\b(travel|abroad|fly|flight|plushie|flower)\b/.test(text);
+    return true;
 }
 
 function searchScriptsWithMeta(query, opts = {}) {
     const all = getAllScripts();
-    const { category, platform = 'all', updatedWithinYear, sort = 'semantic' } = opts;
+    const {
+        category = 'All',
+        platform = 'all',
+        source = 'all',
+        author = '',
+        pack = 'all',
+        hideTornTools = false,
+        updatedWithinYear = false,
+        sort = 'semantic'
+    } = opts;
     const nowMs = Date.now();
     const oneYearMs = 365 * 86400 * 1000;
 
     let filtered = all.filter(s => {
-        if (category && category !== 'All' && !(s.tags || []).includes(category)) return false;
+        if (category && category !== 'All') {
+            if (category === 'User Submitted' || category === 'Community') {
+                if (!s.is_community) return false;
+            } else if (!(s.tags || []).includes(category)) {
+                return false;
+            }
+        }
+        if (source && source !== 'all' && s.source !== source) return false;
         if (platform === 'tornpda' && !s.pda_compatible) return false;
         if (platform === 'tampermonkey' && s.tampermonkey_compatible === false) return false;
+        if (hideTornTools && (/^torn:\s*torntools/i.test(s.name || '') || String(s.id || '').startsWith('torntools.'))) return false;
+        if (author && String(s.author || '').toLowerCase() !== String(author).toLowerCase()) return false;
+        if (pack && pack !== 'all' && !matchesStarterPack(s, pack)) return false;
         if (updatedWithinYear) {
             const upd = s.code_updated_at ? new Date(s.code_updated_at).getTime() : 0;
             if (!upd || (nowMs - upd) > oneYearMs) return false;
@@ -566,6 +655,9 @@ function searchScriptsWithMeta(query, opts = {}) {
 
     if (q) {
         const { qLower, rawTokens, expandedTokens, matchedClusters } = expandIntentQuery(q);
+        const effRawTokens = matchedClusters.length > 0
+            ? rawTokens.filter(t => !GENERIC_INTENT_NOISE.has(t))
+            : rawTokens;
         primaryIntentLabel = matchedClusters[0] || null;
         const scored = [];
 
@@ -579,14 +671,14 @@ function searchScriptsWithMeta(query, opts = {}) {
 
             let exactScore = 0;
             if (titleLower.includes(qLower)) {
-                exactScore += 36;
+                exactScore += 40;
                 hasExactTitleMatch = true;
             }
             if (descLower.includes(qLower)) exactScore += 14;
 
             let tfidfScore = 0;
             let matchedRawCount = 0;
-            for (const rt of rawTokens) {
+            for (const rt of effRawTokens) {
                 if (docTokenSet.has(rt)) {
                     matchedRawCount++;
                     tfidfScore += (_idfMap.get(rt) || 1.5) * (titleLower.includes(rt) ? 3.5 : 1.6);
@@ -597,7 +689,7 @@ function searchScriptsWithMeta(query, opts = {}) {
                         const sim = trigramSim(rt, dt);
                         if (sim > bestFuzz) bestFuzz = sim;
                     }
-                    if (bestFuzz >= 0.45) tfidfScore += bestFuzz * 3.0;
+                    if (bestFuzz >= 0.48) tfidfScore += bestFuzz * 3.0;
                 }
             }
 
@@ -610,22 +702,28 @@ function searchScriptsWithMeta(query, opts = {}) {
 
             const titleFuzz = trigramSim(qLower, titleLower) * 12;
             const totalRel = exactScore + tfidfScore + intentScore + titleFuzz;
-            if (totalRel < 2.5) continue;
+            if (totalRel < 2.8) continue;
 
-            // Only boost FactionOS Originals when they genuinely match the topic
             const customBoost = (s.is_custom && totalRel >= 5) ? 4 : 0;
-            const popTieBreaker = Math.log10((s.total_installs || 0) + 1) * 1.2;
+            const popTieBreaker = Math.log10((s.total_installs || 0) + 1) * 1.1;
             const finalScore = totalRel + customBoost + popTieBreaker;
 
             const isIntentSurface = matchedRawCount === 0 && matchedClusters.length > 0;
             scored.push({
                 ...s,
                 _score: Number(finalScore.toFixed(2)),
+                _exact: exactScore > 0,
                 intent_match: (isIntentSurface || (matchedClusters.length > 0 && exactScore === 0)) ? `Intent match: ${matchedClusters[0]}` : null
             });
         }
 
-        filtered = scored;
+        // If strong exact title matches exist, drop noisy low-confidence fallback matches
+        if (hasExactTitleMatch && scored.length > 0) {
+            const topScore = Math.max(...scored.map(x => x._score));
+            filtered = scored.filter(x => x._exact || x._score >= topScore * 0.45);
+        } else {
+            filtered = scored;
+        }
     }
 
     filtered.sort((a, b) => {

@@ -236,6 +236,53 @@
     .s-badge.gh { background: rgba(168, 85, 247, 0.13); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); }
     .s-badge.comm { background: rgba(245, 158, 11, 0.14); color: var(--accent-amber); border: 1px solid rgba(245, 158, 11, 0.35); }
     .s-badge.scanned { background: rgba(16, 185, 129, 0.14); color: var(--accent-emerald); border: 1px solid rgba(16, 185, 129, 0.35); }
+    body.light-mode .s-badge.fos { color: #0369a1; border-color: rgba(3, 105, 161, 0.35); background: rgba(14, 165, 233, 0.12); }
+    body.light-mode .s-badge.pda { color: #047857; border-color: rgba(4, 120, 87, 0.35); background: rgba(16, 185, 129, 0.12); }
+    body.light-mode .s-badge.gh { color: #6d28d9; border-color: rgba(109, 40, 217, 0.35); background: rgba(139, 92, 246, 0.12); }
+    body.light-mode .s-badge.tm { color: #1d4ed8; border-color: rgba(29, 78, 216, 0.32); background: rgba(59, 130, 246, 0.11); }
+    body.light-mode .s-badge.comm { color: #b45309; border-color: rgba(180, 83, 9, 0.35); background: rgba(245, 158, 11, 0.13); }
+    body.light-mode .s-badge.scanned { color: #047857; border-color: rgba(4, 120, 87, 0.35); background: rgba(16, 185, 129, 0.12); }
+    .starter-packs-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+    }
+    .pack-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 99px;
+        border: 1px solid var(--border-default);
+        background: var(--bg-surface);
+        color: var(--text-secondary);
+        font-size: 0.78em;
+        font-weight: 700;
+        cursor: pointer;
+        font-family: inherit;
+        transition: all 0.15s;
+    }
+    .pack-pill:hover { border-color: var(--accent-cobalt); color: var(--text-primary); }
+    .pack-pill.active { background: rgba(56, 189, 248, 0.16); border-color: #38bdf8; color: #38bdf8; }
+    body.light-mode .pack-pill.active { color: #0369a1; border-color: #0284c7; background: rgba(14, 165, 233, 0.13); }
+    .author-link { color: var(--text-secondary); cursor: pointer; text-decoration: underline dotted; font-weight: 600; }
+    .author-link:hover { color: var(--accent-cobalt); }
+    .btn-save-toggle {
+        padding: 2px 7px;
+        border-radius: 5px;
+        border: 1px solid var(--border-subtle);
+        background: var(--bg-elevated);
+        color: var(--text-secondary);
+        font-size: 0.7em;
+        font-weight: 700;
+        cursor: pointer;
+        font-family: inherit;
+        white-space: nowrap;
+    }
+    .btn-save-toggle.saved { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.4); color: var(--accent-emerald); }
+    body.light-mode .btn-save-toggle.saved { color: #047857; }
     .s-badge.tm { background: rgba(59, 130, 246, 0.13); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.32); }
     .s-badge.pda { background: rgba(16, 185, 129, 0.14); color: var(--accent-emerald); border: 1px solid rgba(16, 185, 129, 0.35); }
     .s-badge.stale { background: rgba(245, 158, 11, 0.14); color: var(--accent-amber); border: 1px solid rgba(245, 158, 11, 0.35); }
@@ -556,6 +603,17 @@
                                 <option value="tornpda">TornPDA (Mobile)</option>
                             </select>
                         </label>
+                        <label style="gap:6px;">
+                            <span>Source:</span>
+                            <select id="scripts-source" class="scripts-select" onchange="runSearch()">
+                                <option value="all">All Sources</option>
+                                <option value="greasyfork">Greasy Fork</option>
+                                <option value="github">GitHub</option>
+                                <option value="factionos">FactionOS</option>
+                                <option value="community">User Submitted</option>
+                            </select>
+                        </label>
+                        <label><input type="checkbox" id="chk-hide-torntools" onchange="runSearch()"> Hide TornTools Modules</label>
                         <label><input type="checkbox" id="chk-recent-only" onchange="runSearch()"> Updated &lt; 1 Year</label>
                     </div>
                     <div style="display:flex;align-items:center;gap:8px;">
@@ -576,7 +634,34 @@
                 </div>
             </div>
 
-            <div id="search-fallback-banner" style="display:none;margin-bottom:12px;padding:10px 14px;border-radius:var(--radius-sm);background:rgba(168,85,247,0.1);border:1px solid rgba(168,85,247,0.35);color:var(--text-secondary);font-size:0.82em;display:none;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"></div>
+            <div class="starter-packs-bar" id="starter-packs-bar">
+                <span style="font-size:0.74em;font-weight:800;color:var(--text-tertiary);text-transform:uppercase;letter-spacing:0.5px;">Starter Packs:</span>
+                <button type="button" class="pack-pill" data-pack="war" onclick="togglePack('war')">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/></svg>
+                    Ranked War Pack
+                </button>
+                <button type="button" class="pack-pill" data-pack="crimes" onclick="togglePack('crimes')">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    Crimes 2.0 Pack
+                </button>
+                <button type="button" class="pack-pill" data-pack="market" onclick="togglePack('market')">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                    Trading &amp; Market Pack
+                </button>
+                <button type="button" class="pack-pill" data-pack="travel" onclick="togglePack('travel')">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                    Travel &amp; Flying Pack
+                </button>
+                <button type="button" class="pack-pill" id="btn-my-saved-pill" onclick="toggleSavedFilter()">
+                    My Saved (0)
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-all-saved" style="display:none;" onclick="copyAllSavedLinks()">
+                    Copy All Install Links
+                </button>
+                <span id="active-author-chip" style="display:none;"></span>
+            </div>
+
+            <div id="search-fallback-banner" style="display:none;margin-bottom:12px;padding:10px 14px;border-radius:var(--radius-sm);background:rgba(168,85,247,0.1);border:1px solid rgba(168,85,247,0.35);color:var(--text-secondary);font-size:0.82em;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"></div>
 
             <!-- Featured FactionOS Originals -->
             <div id="featured-section" style="display:none;">
@@ -665,8 +750,8 @@
                 </div>
 
                 <div class="sm-mode-tabs" id="sm-mode-tabs">
-                    <button type="button" class="sm-mode-btn active" id="sm-tab-code" onclick="setSubmitMode('code')">Mode B: Paste Script Code</button>
-                    <button type="button" class="sm-mode-btn" id="sm-tab-link" onclick="setSubmitMode('link')">Mode A: Paste Install Link (.user.js)</button>
+                    <button type="button" class="sm-mode-btn active" id="sm-tab-code" onclick="setSubmitMode('code')">Paste Script Code</button>
+                    <button type="button" class="sm-mode-btn" id="sm-tab-link" onclick="setSubmitMode('link')">Paste Install Link (.user.js)</button>
                 </div>
 
                 <div id="sm-link-wrap" style="display:none;">
@@ -711,7 +796,7 @@
 const CATEGORIES = [
     'All',
     'FactionOS Originals',
-    'Community',
+    'User Submitted',
     'War & Chains',
     'Stats & Scouting',
     'Market & Trading',
@@ -724,10 +809,75 @@ const CATEGORIES = [
 ];
 
 let activeCategory = 'All';
+let activePack = 'all';
+let activeAuthor = '';
+let showSavedOnly = false;
 let currentResults = [];
 let visibleLimit = 30;
 let searchDebounce = null;
 let rawCodeBuffer = '';
+
+function getSavedScriptIds() {
+    try { return new Set(JSON.parse(localStorage.getItem('fos_saved_scripts') || '[]') || []); } catch (_) { return new Set(); }
+}
+function saveScriptIds(set) {
+    try { localStorage.setItem('fos_saved_scripts', JSON.stringify([...set])); } catch (_) {}
+    updateSavedPillCount();
+}
+function updateSavedPillCount() {
+    const count = getSavedScriptIds().size;
+    const pill = document.getElementById('btn-my-saved-pill');
+    if (pill) {
+        pill.textContent = `My Saved (${count})`;
+        pill.classList.toggle('active', showSavedOnly);
+    }
+    const copyBtn = document.getElementById('btn-copy-all-saved');
+    if (copyBtn) copyBtn.style.display = (showSavedOnly && count > 0) ? 'inline-flex' : 'none';
+}
+function toggleSaveScript(id) {
+    const set = getSavedScriptIds();
+    if (set.has(id)) set.delete(id); else set.add(id);
+    saveScriptIds(set);
+    runSearch();
+}
+function toggleSavedFilter() {
+    showSavedOnly = !showSavedOnly;
+    updateSavedPillCount();
+    runSearch();
+}
+function copyAllSavedLinks() {
+    const saved = getSavedScriptIds();
+    const urls = currentResults
+        .filter(s => saved.has(s.id) && s.install_url)
+        .map(s => s.install_url.startsWith('http') ? s.install_url : (location.origin + s.install_url));
+    if (!urls.length) return;
+    navigator.clipboard?.writeText(urls.join('\n')).then(() => {
+        const btn = document.getElementById('btn-copy-all-saved');
+        btn.textContent = `Copied ${urls.length} Links!`;
+        setTimeout(() => { btn.textContent = 'Copy All Install Links'; }, 2000);
+    }).catch(() => {});
+}
+function togglePack(packId) {
+    activePack = (activePack === packId) ? 'all' : packId;
+    document.querySelectorAll('.pack-pill[data-pack]').forEach(b => b.classList.toggle('active', b.dataset.pack === activePack));
+    visibleLimit = 30;
+    runSearch();
+}
+function filterByAuthor(authorName) {
+    activeAuthor = authorName || '';
+    const chip = document.getElementById('active-author-chip');
+    if (chip) {
+        if (activeAuthor) {
+            chip.style.display = 'inline-flex';
+            chip.innerHTML = `<button type="button" class="pack-pill active" onclick="filterByAuthor('')">Author: ${escHtml(activeAuthor)} ×</button>`;
+        } else {
+            chip.style.display = 'none';
+            chip.innerHTML = '';
+        }
+    }
+    visibleLimit = 30;
+    runSearch();
+}
 
 function escHtml(s) {
     return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -782,12 +932,21 @@ function clearSearch() {
 
 function resetAllFilters() {
     activeCategory = 'All';
+    activePack = 'all';
+    activeAuthor = '';
+    showSavedOnly = false;
+    document.querySelectorAll('.pack-pill[data-pack]').forEach(b => b.classList.remove('active'));
+    const chip = document.getElementById('active-author-chip');
+    if (chip) { chip.style.display = 'none'; chip.innerHTML = ''; }
     document.getElementById('scripts-search-input').value = '';
     document.getElementById('scripts-clear-btn').style.display = 'none';
     document.getElementById('scripts-platform').value = 'all';
+    document.getElementById('scripts-source').value = 'all';
+    document.getElementById('chk-hide-torntools').checked = false;
     document.getElementById('chk-recent-only').checked = false;
     document.getElementById('scripts-sort').value = 'semantic';
     visibleLimit = 30;
+    updateSavedPillCount();
     renderCategoryPills();
     runSearch();
 }
@@ -857,7 +1016,7 @@ function buildCardHtml(s) {
     const sourceBadge = src === 'factionos'
         ? `<span class="s-badge fos">★ FactionOS Original</span>`
         : (src === 'community'
-            ? `<span class="s-badge comm">Community</span>`
+            ? `<span class="s-badge comm">User Submitted</span>`
             : (src === 'github'
                 ? `<span class="s-badge gh">GitHub</span>`
                 : `<span class="s-badge gf">Greasy Fork</span>`));
@@ -881,12 +1040,19 @@ function buildCardHtml(s) {
         ? `<button type="button" class="btn-code-ext" onclick="openCodeModal('${escHtml(s.id)}')" title="View Raw Userscript Code">&lt;/&gt; Code</button>`
         : `<a href="${escHtml(s.page_url)}" target="_blank" rel="noopener" class="btn-code-ext" title="Open on ${src === 'github' ? 'GitHub' : 'Greasy Fork'}">${src === 'github' ? 'GitHub ↗' : 'Greasy Fork ↗'}</a>`;
 
+    const savedSet = getSavedScriptIds();
+    const isSaved = savedSet.has(s.id);
+    const saveBtnHtml = `<button type="button" class="btn-save-toggle ${isSaved ? 'saved' : ''}" onclick="toggleSaveScript('${escHtml(s.id)}')" title="Track in My Saved Loadout">${isSaved ? 'Installed ✓' : 'Save'}</button>`;
+
     return `
         <article class="script-card ${s.is_custom ? 'custom-card' : ''}" id="${escHtml(s.id)}">
             <div class="script-card-head">
                 <div class="script-title-row">
                     <div class="script-name">${escHtml(s.name)}</div>
-                    <span class="s-badge ver" title="Version: ${escHtml(s.version || '1.0')}">${escHtml(shortVer)}</span>
+                    <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+                        ${saveBtnHtml}
+                        <span class="s-badge ver" title="Version: ${escHtml(s.version || '1.0')}">${escHtml(shortVer)}</span>
+                    </div>
                 </div>
                 <div class="script-badges">
                     ${sourceBadge}
@@ -897,7 +1063,7 @@ function buildCardHtml(s) {
                     ${intentBadge}
                 </div>
                 <div class="script-meta">
-                    <span>by ${escHtml(s.author || 'Unknown')}</span>
+                    <span>by <span class="author-link" onclick="filterByAuthor('${escHtml(s.author || 'Unknown').replace(/'/g, "\\'")}')">${escHtml(s.author || 'Unknown')}</span></span>
                     <span>·</span>
                     <span>${fmtInstalls(s.total_installs)} installs</span>
                     ${posPct !== null ? `<span>· ${posPct}% positive</span>` : ''}
@@ -947,10 +1113,15 @@ function renderResults(data) {
     const emptyEl = document.getElementById('scripts-empty');
     const loadMoreWrap = document.getElementById('load-more-wrap');
 
-    currentResults = Array.isArray(data.scripts) ? data.scripts : [];
+    let results = Array.isArray(data.scripts) ? data.scripts : [];
+    if (showSavedOnly) {
+        const saved = getSavedScriptIds();
+        results = results.filter(s => saved.has(s.id));
+    }
+    currentResults = results;
 
-    // Show spotlight strip only when browsing All with no active search query
-    if (!q && activeCategory === 'All') {
+    // Show spotlight strip only when browsing All with no active search query/pack/author/saved filter
+    if (!q && activeCategory === 'All' && activePack === 'all' && !activeAuthor && !showSavedOnly && document.getElementById('scripts-source').value === 'all') {
         const customs = currentResults.filter(s => s.is_custom);
         if (customs.length > 0) {
             featuredSec.style.display = 'block';
@@ -958,14 +1129,14 @@ function renderResults(data) {
         } else {
             featuredSec.style.display = 'none';
         }
-        const gfOnly = currentResults.filter(s => !s.is_custom);
-        catalogHeading.textContent = `Community Scripts (${gfOnly.length})`;
-        renderGridSlice(gfOnly, grid, emptyEl, loadMoreWrap);
+        const dirOnly = currentResults.filter(s => !s.is_custom);
+        catalogHeading.textContent = `Torn Script Directory (${dirOnly.length})`;
+        renderGridSlice(dirOnly, grid, emptyEl, loadMoreWrap);
     } else {
         featuredSec.style.display = 'none';
-        catalogHeading.textContent = q
-            ? `Search Results for "${q}" (${currentResults.length})`
-            : `${activeCategory} (${currentResults.length})`;
+        catalogHeading.textContent = showSavedOnly
+            ? `My Saved Loadout (${currentResults.length})`
+            : (q ? `Search Results for "${q}" (${currentResults.length})` : `Torn Script Directory (${currentResults.length})`);
         renderGridSlice(currentResults, grid, emptyEl, loadMoreWrap);
     }
 }
@@ -998,9 +1169,11 @@ function loadMore() {
 async function runSearch() {
     const q = (document.getElementById('scripts-search-input').value || '').trim();
     const platform = document.getElementById('scripts-platform').value || 'all';
+    const source = document.getElementById('scripts-source').value || 'all';
+    const hideTornTools = document.getElementById('chk-hide-torntools').checked ? '1' : '0';
     const recentOnly = document.getElementById('chk-recent-only').checked ? '1' : '0';
     const sort = document.getElementById('scripts-sort').value || 'semantic';
-    const params = new URLSearchParams({ q, category: activeCategory, platform, updatedWithinYear: recentOnly, sort });
+    const params = new URLSearchParams({ q, category: activeCategory, platform, source, author: activeAuthor, pack: activePack, hideTornTools, updatedWithinYear: recentOnly, sort });
     try {
         const res = await fetch(`/api/scripts/search?${params.toString()}`);
         const data = await res.json();
@@ -1207,6 +1380,7 @@ async function deleteCommunityScript(id) {
 
 document.addEventListener('DOMContentLoaded', () => {
     renderCategoryPills();
+    updateSavedPillCount();
     const inp = document.getElementById('scripts-search-input');
     inp.addEventListener('input', () => {
         document.getElementById('scripts-clear-btn').style.display = inp.value.trim() ? 'inline-block' : 'none';
