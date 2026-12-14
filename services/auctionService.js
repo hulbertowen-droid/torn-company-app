@@ -2,9 +2,10 @@
 
 const fs = require('fs');
 const path = require('path');
-const { classifyItemCategory, enrichAuctionListing } = require('../utils/auctionValuation');
+const { VALUATION_CONFIG, classifyItemCategory, enrichAuctionListing } = require('../utils/auctionValuation');
 
 const POLL_INTERVAL_MS = 90_000;
+const BB_CACHE_TTL_MS = 30 * 60 * 1000;
 const MANUAL_REFRESH_COOLDOWN_MS = 15_000;
 const MAX_ONGOING_PAGES = 10;
 const MAX_HISTORY_RECORDS = 2500;
@@ -22,6 +23,10 @@ let lastError = null;
 let isRefreshing = false;
 let pollTimer = null;
 let pollCycleCount = 0;
+
+let liveBBValue = VALUATION_CONFIG.fallbackBBValue;
+let liveBBUpdatedAt = 0;
+let bbCacheBreakdown = [];
 
 // In-memory history store: array of sales sorted newest first, plus dedup set by auction_id
 let auctionHistory = [];
@@ -213,17 +218,54 @@ async function fetchCompletedAuctionsForHistory() {
     }
 }
 
+async function refreshLiveBBValueIfStale(force = false) {
+    if (!force && liveBBUpdatedAt > 0 && (Date.now() - liveBBUpdatedAt) < BB_CACHE_TTL_MS) {
+        return liveBBValue;
+    }
+    const cacheCfg = VALUATION_CONFIG.cacheBBItems || {};
+    const ids = Object.keys(cacheCfg).join(',');
+    if (!ids) return liveBBValue;
+
+    try {
+        const { data } = await fetchTornJsonWithKeyPool(
+            (k) => `https://api.torn.com/v2/torn/${ids}/items?key=${encodeURIComponent(k)}`
+        );
+        const itemsList = Array.isArray(data?.items) ? data.items : [];
+        const breakdown = [];
+        let maxRate = 0;
+
+        for (const it of itemsList) {
+            const cfg = cacheCfg[it?.id];
+            if (!cfg) continue;
+            const mktPrice = Number(it?.value?.market_price || it?.market_value || 0);
+            if (mktPrice > 0 && cfg.bbCost > 0) {
+                const rate = Math.round(mktPrice / cfg.bbCost);
+                breakdown.push({
+                    id: it.id,
+                    name: cfg.name,
+                    bbCost: cfg.bbCost,
+                    marketPrice: mktPrice,
+                    ratePerBB: rate
+                });
+                if (rate > maxRate) maxRate = rate;
+            }
+        }
+
+        if (maxRate > 0) {
+            liveBBValue = maxRate;
+            liveBBUpdatedAt = Date.now();
+            bbCacheBreakdown = breakdown.sort((a, b) => b.ratePerBB - a.ratePerBB);
+        }
+    } catch (err) {
+        console.warn('[AuctionService] Live BB rate refresh failed (using cached/fallback):', err.message);
+        if (!liveBBValue) liveBBValue = VALUATION_CONFIG.fallbackBBValue;
+    }
+    return liveBBValue;
+}
+
 async function refreshAuctions(force = false) {
     if (isRefreshing) {
-        return {
-            lastUpdated,
-            auctionhouseTimestamp,
-            delaySec,
-            count: cachedEnrichedAuctions.length,
-            listings: cachedEnrichedAuctions,
-            isRefreshing: true,
-            lastError
-        };
+        return getEnrichedAuctions();
     }
 
     if (force && lastUpdated > 0 && (Date.now() - lastUpdated) < MANUAL_REFRESH_COOLDOWN_MS) {
@@ -232,6 +274,7 @@ async function refreshAuctions(force = false) {
 
     isRefreshing = true;
     try {
+        await refreshLiveBBValueIfStale(false);
         const prevOngoing = cachedRawAuctions;
         const { listings, auctionhouseTimestamp: ts, delaySec: delay } = await fetchOngoingAuctions();
 
@@ -255,7 +298,7 @@ async function refreshAuctions(force = false) {
         }
 
         cachedRawAuctions = listings;
-        cachedEnrichedAuctions = listings.map(raw => enrichAuctionListing(raw, auctionHistory));
+        cachedEnrichedAuctions = listings.map(raw => enrichAuctionListing(raw, auctionHistory, liveBBValue));
         lastUpdated = Date.now();
         auctionhouseTimestamp = ts;
         delaySec = delay;
@@ -278,6 +321,9 @@ function getEnrichedAuctions() {
         lastUpdated,
         auctionhouseTimestamp,
         delaySec,
+        liveBBValue,
+        liveBBUpdatedAt,
+        bbCacheBreakdown,
         count: active.length,
         listings: active,
         isRefreshing,

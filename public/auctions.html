@@ -449,6 +449,7 @@
             letter-spacing: 0.03em;
             white-space: nowrap;
         }
+        .verdict-GUARANTEED { background: rgba(16, 185, 129, 0.30); color: #6ee7b7; border: 1px solid #10b981; box-shadow: 0 0 12px rgba(16, 185, 129, 0.25); }
         .verdict-STEAL { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.5); }
         .verdict-GOOD { background: rgba(6, 182, 212, 0.18); color: #22d3ee; border: 1px solid rgba(6, 182, 212, 0.45); }
         .verdict-FAIR { background: rgba(100, 116, 139, 0.18); color: #cbd5e1; border: 1px solid rgba(100, 116, 139, 0.38); }
@@ -477,6 +478,11 @@
         .est-worth {
             font-size: 0.76rem;
             color: var(--text-secondary);
+            font-family: var(--font-mono);
+        }
+        .bb-floor-line {
+            font-size: 0.72rem;
+            color: var(--text-tertiary);
             font-family: var(--font-mono);
         }
         .open-torn-btn {
@@ -901,7 +907,7 @@
             const filtered = allListings.filter(item => {
                 if (activeCategory !== 'All' && item.category !== activeCategory) return false;
                 if (activeRarities.size > 0 && !activeRarities.has(item.rarity)) return false;
-                if (dealsOnly && item.dealVerdict !== 'STEAL' && item.dealVerdict !== 'GOOD DEAL') return false;
+                if (dealsOnly && item.dealVerdict !== 'GUARANTEED STEAL' && item.dealVerdict !== 'STEAL' && item.dealVerdict !== 'GOOD DEAL') return false;
                 if (bonusFilter) {
                     const hasB = (item.bonuses || []).some(b => b.name === bonusFilter);
                     if (!hasB) return false;
@@ -925,6 +931,7 @@
         }
 
         function verdictClass(verdict) {
+            if (verdict === 'GUARANTEED STEAL') return 'verdict-GUARANTEED';
             if (verdict === 'STEAL') return 'verdict-STEAL';
             if (verdict === 'GOOD DEAL') return 'verdict-GOOD';
             if (verdict === 'OVERPRICED') return 'verdict-OVERPRICED';
@@ -1015,7 +1022,10 @@
                         </div>
                         <div class="current-bid">${fmtMoney(item.current_bid)}</div>
                         <div class="est-worth" title="Source: ${escHtml(item.estimateSource)}">
-                            Est. Worth: ${fmtCompactMoney(item.estimated_worth)} · ${escHtml(item.estimateSource)}
+                            Est. Worth: ${fmtCompactMoney(item.estimatedWorth ?? item.estimated_worth)} · ${escHtml(item.estimateSource)}
+                        </div>
+                        <div class="bb-floor-line" title="${item.bbBucks || 0} BB × ${fmtMoney(item.bbValuePerBuck || 0)}/BB">
+                            BB Floor: ${fmtCompactMoney(item.bbFloor)} (${item.bbBucks || 0} BB)
                         </div>
                         <a href="${escHtml(item.torn_url)}" target="_blank" rel="noopener noreferrer" class="open-torn-btn" onclick="event.stopPropagation()">Open in Torn ↗</a>
                     </div>
@@ -1081,20 +1091,30 @@
             subEl.textContent = `${item.rarity.toUpperCase()} • ${item.category} • ${item.quality}% Quality • ${item.bids} Bids`;
 
             const b = item.valuationBreakdown || {};
-            const breakdownRows = b.source === 'Sales Data'
-                ? `
-                    <div class="breakdown-row"><span>Valuation Method</span><span>Sales Data (${b.compsCount} comps)</span></div>
-                    <div class="breakdown-row"><span>Median Sold Price</span><span>${fmtMoney(b.medianPrice)}</span></div>
+            const bbHeaderRows = `
+                <div class="breakdown-row"><span>Live $/BB Rate</span><span>${fmtMoney(b.bbRate || item.bbValuePerBuck)} / BB</span></div>
+                <div class="breakdown-row"><span>BB Floor (${b.bbBucks || item.bbBucks || 0} BB)</span><span>${fmtMoney(b.bbFloor ?? item.bbFloor)}</span></div>
+            `;
+            const estVal = item.estimatedWorth ?? item.estimated_worth;
+            let methodRows = '';
+            if (b.method === 'Sales Data') {
+                methodRows = `
+                    <div class="breakdown-row"><span>Method</span><span>Sales Data (${b.compsCount} comps${b.trimmedOutliers ? `, ${b.trimmedOutliers} outliers trimmed` : ''})</span></div>
+                    <div class="breakdown-row"><span>Median Sold Price</span><span>${fmtMoney(b.baseCompPrice)}</span></div>
+                    <div class="breakdown-row"><span>Bonus % Adjustment</span><span>${b.bonusAdjustmentPct >= 0 ? '+' : ''}${b.bonusAdjustmentPct}%</span></div>
                     <div class="breakdown-row"><span>Quality Adjustment</span><span>${b.qualityAdjustmentPct >= 0 ? '+' : ''}${b.qualityAdjustmentPct}%</span></div>
-                    <div class="breakdown-row"><span>Estimated Worth</span><span>${fmtMoney(item.estimated_worth)}</span></div>
-                  `
-                : `
-                    <div class="breakdown-row"><span>Base Item Value</span><span>${fmtMoney(b.baseItemValue)}</span></div>
-                    <div class="breakdown-row"><span>Rarity Multiplier (${escHtml(item.rarity)})</span><span>×${b.rarityMultiplier} (${fmtMoney(b.rarityScaledBase)})</span></div>
-                    <div class="breakdown-row"><span>Bonus Tier &amp; Roll</span><span>+${fmtMoney(b.primaryBonusValue + (b.secondaryBonusValue || 0))}</span></div>
-                    <div class="breakdown-row"><span>Quality Adjustment</span><span>${b.qualityAdjustment >= 0 ? '+' : ''}${fmtMoney(b.qualityAdjustment)}</span></div>
-                    <div class="breakdown-row"><span>Estimated Worth</span><span>${fmtMoney(item.estimated_worth)}</span></div>
-                  `;
+                    <div class="breakdown-row"><span>Estimated Worth</span><span>${fmtMoney(estVal)}</span></div>
+                `;
+            } else {
+                methodRows = `
+                    <div class="breakdown-row"><span>Method</span><span>${escHtml(b.method || item.estimateSource)}</span></div>
+                    <div class="breakdown-row"><span>Base Weapon Premium</span><span>${fmtMoney(b.baseWeaponPremium || 0)}</span></div>
+                    <div class="breakdown-row"><span>Bonus Tier Mult × Roll × Rarity</span><span>×${b.bonusTierMultiplier ?? 0} × ${b.rollFactor ?? 1} × ${b.rarityFactor ?? 1}</span></div>
+                    <div class="breakdown-row"><span>Formula Premium</span><span>+${fmtMoney((b.primaryPremium || 0) + (b.secondaryPremium || 0))}</span></div>
+                    <div class="breakdown-row"><span>Estimated Worth (min BB Floor)</span><span>${fmtMoney(estVal)}</span></div>
+                `;
+            }
+            const breakdownRows = bbHeaderRows + methodRows;
 
             const bonusesHtml = (item.bonuses || []).length
                 ? item.bonuses.map(bn => `
