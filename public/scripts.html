@@ -1294,6 +1294,8 @@ function fetchJsonp(url, cbName, timeoutMs = 12000) {
 function minimizeSyncModal() {
     syncModalMinimized = true;
     document.getElementById('full-sync-modal').style.display = 'none';
+    const banner = document.getElementById('sync-progress-banner');
+    if (banner) banner.style.display = browserSyncActive ? 'block' : 'none';
 }
 
 async function ingestBatchToServer(scriptsArr) {
@@ -1328,7 +1330,7 @@ async function runBrowserJsonpSync(showModal = false) {
     const btn = document.getElementById('btn-refresh-catalog');
     if (cfHelper) cfHelper.style.display = 'none';
     if (showModal && modal) modal.style.display = 'flex';
-    if (banner) banner.style.display = 'block';
+    if (banner) banner.style.display = syncModalMinimized ? 'block' : 'none';
     if (btn) { btn.disabled = true; btn.textContent = 'Syncing...'; }
 
     let totalSaved = 0;
@@ -1390,11 +1392,13 @@ async function runBrowserJsonpSync(showModal = false) {
         if (banner) banner.style.display = 'none';
         await runSearch();
     } catch (err) {
+        if (banner) banner.style.display = 'none';
         if (cfHelper) cfHelper.style.display = 'block';
         if (statusEl) statusEl.textContent = `Paused at ${totalSaved} scripts: ${err.message}`;
         if (!syncModalMinimized && modal) modal.style.display = 'flex';
     } finally {
         browserSyncActive = false;
+        if (banner) banner.style.display = 'none';
         if (btn) {
             btn.disabled = false;
             btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Sync All Torn Scripts';
