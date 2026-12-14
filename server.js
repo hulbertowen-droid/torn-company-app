@@ -939,6 +939,23 @@ global.isTurboMining = false;
 global.turboInterval = null;
 global.turboTimeout = null;
 global.turboStats = { found: 0, checked: 0 };
+function applyIngestCors(req, res) {
+    const origin = String(req.headers.origin || '');
+    if (origin === 'https://greasyfork.org' || origin === 'https://faction-os.duckdns.org') {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+    } else {
+        res.setHeader('Access-Control-Allow-Origin', 'https://greasyfork.org');
+    }
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sync-Token');
+}
+
+app.options('/api/scripts/ingest-batch', (req, res) => {
+    applyIngestCors(req, res);
+    res.status(204).end();
+});
+
 app.use(cors());
 app.use(compression({
     threshold: 1024,
@@ -1057,24 +1074,7 @@ app.get('/api/scripts/sync-status', (req, res) => {
     res.json(scriptsService.getSyncStatus());
 });
 
-function applyIngestCors(req, res) {
-    const origin = String(req.headers.origin || '');
-    if (origin === 'https://greasyfork.org' || origin === 'https://faction-os.duckdns.org') {
-        res.setHeader('Access-Control-Allow-Origin', origin);
-    } else {
-        res.setHeader('Access-Control-Allow-Origin', 'https://greasyfork.org');
-    }
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sync-Token');
-}
-
-app.options('/api/scripts/ingest-batch', (req, res) => {
-    applyIngestCors(req, res);
-    res.status(204).end();
-});
-
-app.post('/api/scripts/ingest-batch', express.json({ limit: '4mb' }), (req, res) => {
+app.post('/api/scripts/ingest-batch', express.json({ limit: '15mb' }), (req, res) => {
     applyIngestCors(req, res);
     const syncToken = String(req.headers['x-sync-token'] || '');
     const expectedToken = process.env.SCRIPTS_SYNC_TOKEN || 'factionos-gf-sync-v1';

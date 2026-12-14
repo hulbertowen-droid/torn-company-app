@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FactionOS Catalog Syncer
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.0.0
+// @version      1.1.0
 // @description  Adds a 1-click button on Greasy Fork's Torn page to sync all Torn City userscripts directly into FactionOS.
 // @author       FactionOS
 // @match        https://greasyfork.org/en/scripts/by-site/torn.com*
@@ -16,7 +16,8 @@
 
     const INGEST_URL = 'https://faction-os.duckdns.org/api/scripts/ingest-batch';
     const SYNC_TOKEN = 'factionos-gf-sync-v1';
-    const DELAY_MS = 600;
+    const DELAY_MS = 1200;
+    const BACKOFFS_SEC = [5, 15, 30, 45];
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     function postBatch(scripts) {
@@ -33,10 +34,13 @@
                     if (res.status >= 200 && res.status < 300) {
                         try { resolve(JSON.parse(res.responseText)); } catch (_) { resolve({ ok: true }); }
                     } else {
-                        reject(new Error(`HTTP ${res.status}`));
+                        const snippet = String(res.responseText || '').slice(0, 140);
+                        reject(new Error(`Ingest HTTP ${res.status}${snippet ? ': ' + snippet : ''}`));
                     }
                 },
-                onerror: () => reject(new Error('Network error posting batch to FactionOS'))
+                onerror: (err) => {
+                    reject(new Error(`Ingest network error${err && err.error ? ': ' + err.error : ''}`));
+                }
             });
         });
     }
@@ -46,7 +50,7 @@
         'position:fixed', 'right:18px', 'bottom:18px', 'z-index:99999',
         'background:#0f172a', 'color:#f8fafc', 'border:1px solid #334155',
         'border-radius:12px', 'padding:12px 14px', 'box-shadow:0 12px 32px rgba(0,0,0,0.45)',
-        'font-family:system-ui,-apple-system,sans-serif', 'width:310px', 'font-size:13px'
+        'font-family:system-ui,-apple-system,sans-serif', 'width:320px', 'font-size:13px'
     ].join(';');
 
     wrap.innerHTML = `
@@ -54,7 +58,7 @@
             <span>FactionOS Catalog Syncer</span>
             <span id="fos-gf-badge" style="font-size:11px;color:#38bdf8;">Ready</span>
         </div>
-        <div id="fos-gf-status" style="font-size:12px;color:#94a3b8;margin-bottom:8px;">Click below to sync all Torn scripts to FactionOS.</div>
+        <div id="fos-gf-status" style="font-size:12px;color:#94a3b8;margin-bottom:8px;word-break:break-word;">Click below to sync all Torn scripts to FactionOS.</div>
         <div style="height:6px;background:#1e293b;border-radius:999px;overflow:hidden;margin-bottom:10px;">
             <div id="fos-gf-bar" style="height:100%;width:0%;background:#38bdf8;transition:width 0.25s;"></div>
         </div>
@@ -69,6 +73,27 @@
     const badgeEl = document.getElementById('fos-gf-badge');
     const barEl = document.getElementById('fos-gf-bar');
 
+    async function fetchGreasyForkWithRetry(url, page) {
+        for (let attempt = 0; attempt <= 4; attempt++) {
+            const res = await fetch(url, { credentials: 'same-origin' });
+            if (res.ok) return res;
+            if (res.status === 429 || res.status === 503) {
+                if (attempt >= 4) throw new Error(`Greasy Fork HTTP ${res.status} on page ${page} after retries`);
+                const ra = parseInt(res.headers.get('Retry-After') || '', 10);
+                const waitSec = (!Number.isNaN(ra) && ra > 0) ? Math.min(ra, 60) : BACKOFFS_SEC[Math.min(attempt, BACKOFFS_SEC.length - 1)];
+                badgeEl.textContent = 'Rate Limited';
+                badgeEl.style.color = '#fbbf24';
+                statusEl.textContent = `Rate limited — waiting ${waitSec}s before retrying page ${page}...`;
+                await sleep(waitSec * 1000);
+                badgeEl.textContent = 'Running';
+                badgeEl.style.color = '#38bdf8';
+                continue;
+            }
+            throw new Error(`Greasy Fork HTTP ${res.status} on page ${page}`);
+        }
+        throw new Error(`Greasy Fork failed on page ${page}`);
+    }
+
     let running = false;
     btn.addEventListener('click', async () => {
         if (running) return;
@@ -76,6 +101,8 @@
         btn.disabled = true;
         btn.textContent = 'Syncing...';
         badgeEl.textContent = 'Running';
+        badgeEl.style.color = '#38bdf8';
+        barEl.style.background = '#38bdf8';
 
         let totalSent = 0;
         let lastServerTotal = 0;
@@ -95,7 +122,6 @@
         ];
 
         try {
-            let buffer = [];
             for (let pi = 0; pi < passes.length; pi++) {
                 const pass = passes[pi];
                 for (let page = 1; page <= pass.maxPages; page++) {
@@ -103,8 +129,7 @@
                     const pct = Math.min(95, Math.round(((pi * 20 + page) / 40) * 100));
                     barEl.style.width = `${pct}%`;
 
-                    const res = await fetch(pass.url(page), { credentials: 'same-origin' });
-                    if (!res.ok) throw new Error(`Greasy Fork returned HTTP ${res.status}`);
+                    const res = await fetchGreasyForkWithRetry(pass.url(page), page);
                     const arr = await res.json();
                     if (!Array.isArray(arr) || arr.length === 0) break;
 
@@ -112,21 +137,14 @@
                         ? arr.filter((x) => /torn/i.test(`${x.name || ''} ${x.description || ''} ${(x.script_applies_to || []).map((a) => a.name).join(' ')}`))
                         : arr;
 
-                    buffer.push(...filtered);
-                    while (buffer.length >= 50) {
-                        const chunk = buffer.splice(0, 50);
-                        const out = await postBatch(chunk);
-                        totalSent += chunk.length;
+                    if (filtered.length > 0) {
+                        const out = await postBatch(filtered);
+                        totalSent += filtered.length;
                         lastServerTotal = out.total_indexed || lastServerTotal;
                         statusEl.textContent = `Page ${page} · ${totalSent} scripts synced to FactionOS (DB: ${lastServerTotal})`;
                     }
                     await sleep(DELAY_MS);
                 }
-            }
-            if (buffer.length > 0) {
-                const out = await postBatch(buffer);
-                totalSent += buffer.length;
-                lastServerTotal = out.total_indexed || lastServerTotal;
             }
             barEl.style.width = '100%';
             barEl.style.background = '#22c55e';

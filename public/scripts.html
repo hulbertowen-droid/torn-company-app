@@ -778,11 +778,19 @@
                 </div>
 
                 <div style="padding:10px 12px;border-radius:6px;background:var(--bg-surface);border:1px solid var(--border-subtle);">
-                    <div style="font-weight:700;font-size:0.84em;color:var(--text-primary);margin-bottom:4px;">Option B — Copy-Paste Console Sync Snippet (No Userscript Needed)</div>
-                    <div style="font-size:0.78em;color:var(--text-secondary);margin-bottom:8px;">Open <a href="https://greasyfork.org/en/scripts/by-site/torn.com" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;">greasyfork.org/en/scripts/by-site/torn.com</a>, press <code>F12</code> → Console, paste, and press Enter (~15–20s).</div>
+                    <div style="font-weight:700;font-size:0.84em;color:var(--text-primary);margin-bottom:4px;">Option B — Console Download + Upload (Zero CSP/CORS)</div>
+                    <div style="font-size:0.78em;color:var(--text-secondary);margin-bottom:8px;">1) Open <a href="https://greasyfork.org/en/scripts/by-site/torn.com" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;">greasyfork.org/en/scripts/by-site/torn.com</a>, press <code>F12</code> → Console, paste, and press Enter to download <code>greasyfork-torn-scripts.json</code>.<br>2) Upload the downloaded file below to import all scripts into FactionOS.</div>
                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                         <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-console-sync" onclick="copyConsoleSyncSnippet()">Copy Sync Script</button>
+                        <button type="button" class="btn btn-primary btn-sm" id="btn-upload-gf-json" onclick="document.getElementById('gf-json-upload').click()" style="background:var(--accent-cobalt);border-color:var(--accent-cobalt);color:#fff;">Upload greasyfork-torn-scripts.json</button>
+                        <input type="file" id="gf-json-upload" accept=".json,application/json" style="display:none;" onchange="handleGfJsonUpload(this)">
                         <span id="copy-sync-feedback" style="font-size:0.78em;color:#22c55e;display:none;">Copied to clipboard!</span>
+                    </div>
+                    <div id="gf-upload-progress-wrap" style="display:none;margin-top:10px;">
+                        <div id="gf-upload-status" style="font-size:0.78em;color:var(--text-secondary);font-family:var(--font-mono);margin-bottom:5px;">Preparing upload...</div>
+                        <div style="height:6px;background:var(--bg-subtle);border-radius:999px;overflow:hidden;border:1px solid var(--border-subtle);">
+                            <div id="gf-upload-bar" style="height:100%;width:0%;background:#38bdf8;transition:width 0.2s;"></div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1371,7 +1379,7 @@ async function syncGitHubReposNow() {
 }
 
 async function copyConsoleSyncSnippet() {
-    const snippet = `(async()=>{const u='https://faction-os.duckdns.org/api/scripts/ingest-batch',s=m=>new Promise(r=>setTimeout(r,m)),post=async b=>{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json','X-Sync-Token':'factionos-gf-sync-v1'},body:JSON.stringify({scripts:b})});return r.json();};let tot=0,buf=[];for(const p of[{max:60,url:i=>\`/en/scripts/by-site/torn.com.json?filter_locale=0&sort=updated&page=\${i}\`,f:0},{max:20,url:i=>\`/en/scripts.json?q=torn&filter_locale=0&page=\${i}\`,f:1}]){for(let i=1;i<=p.max;i++){const r=await fetch(p.url(i));if(!r.ok)throw new Error('HTTP '+r.status);const a=await r.json();if(!Array.isArray(a)||!a.length)break;const list=p.f?a.filter(x=>/torn/i.test((x.name||'')+' '+(x.description||'')+' '+((x.script_applies_to||[]).map(k=>k.name).join(' ')))):a;buf.push(...list);while(buf.length>=50){const d=await post(buf.splice(0,50));tot+=50;console.log(\`Synced \${tot} scripts (FactionOS DB: \${d.total_indexed})\`);}await s(600);}}if(buf.length){const d=await post(buf);tot+=buf.length;console.log(\`Done! Synced \${tot} scripts (FactionOS DB: \${d.total_indexed})\`);}})();`;
+    const snippet = `(async()=>{const s=m=>new Promise(r=>setTimeout(r,m)),b=[5,15,30,45],get=async(u,p)=>{for(let a=0;a<=4;a++){const r=await fetch(u,{credentials:'same-origin'});if(r.ok)return r.json();if(r.status===429||r.status===503){const w=parseInt(r.headers.get('Retry-After')||'',10)||b[Math.min(a,b.length-1)];console.log(\`Rate limited — waiting \${w}s before retrying page \${p}...\`);await s(w*1000);continue;}throw new Error('HTTP '+r.status);}throw new Error('Retry limit reached');};const all=[];for(let p=1;p<=60;p++){const a=await get(\`/en/scripts/by-site/torn.com.json?filter_locale=0&sort=updated&page=\${p}\`,p);if(!Array.isArray(a)||!a.length)break;all.push(...a);console.log(\`Page \${p} · \${all.length} scripts collected...\`);await s(1200);}const blob=new Blob([JSON.stringify(all)],{type:'application/json'}),el=document.createElement('a');el.href=URL.createObjectURL(blob);el.download='greasyfork-torn-scripts.json';document.body.appendChild(el);el.click();el.remove();console.log(\`Done! Downloaded greasyfork-torn-scripts.json (\${all.length} scripts). Upload it in FactionOS.\`);})();`;
     try {
         await navigator.clipboard.writeText(snippet);
         const fb = document.getElementById('copy-sync-feedback');
@@ -1381,6 +1389,59 @@ async function copyConsoleSyncSnippet() {
         }
     } catch (_) {
         window.prompt('Copy this sync script and run it in DevTools Console on greasyfork.org:', snippet);
+    }
+}
+
+async function handleGfJsonUpload(input) {
+    const file = input?.files?.[0];
+    if (!file) return;
+    const wrap = document.getElementById('gf-upload-progress-wrap');
+    const statusEl = document.getElementById('gf-upload-status');
+    const barEl = document.getElementById('gf-upload-bar');
+    const btn = document.getElementById('btn-upload-gf-json');
+    if (wrap) wrap.style.display = 'block';
+    if (barEl) { barEl.style.width = '0%'; barEl.style.background = '#38bdf8'; }
+    if (btn) btn.disabled = true;
+
+    try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.scripts) ? parsed.scripts : []);
+        if (!list.length) throw new Error('No scripts found in JSON file.');
+
+        let totalAdded = 0;
+        let totalUpdated = 0;
+        let totalDb = 0;
+        const CHUNK = 100;
+        for (let i = 0; i < list.length; i += CHUNK) {
+            const batch = list.slice(i, i + CHUNK);
+            const res = await fetch('/api/scripts/ingest-batch', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ scripts: batch })
+            });
+            if (!res.ok) {
+                const errText = await res.text().catch(() => '');
+                throw new Error(`HTTP ${res.status} ${errText.slice(0, 120)}`);
+            }
+            const out = await res.json();
+            totalAdded += Number(out.added || 0);
+            totalUpdated += Number(out.updated || 0);
+            totalDb = Number(out.total_indexed || totalDb);
+            const done = Math.min(list.length, i + batch.length);
+            const pct = Math.round((done / list.length) * 100);
+            if (barEl) barEl.style.width = `${pct}%`;
+            if (statusEl) statusEl.textContent = `Uploaded ${done}/${list.length} · +${totalAdded} added, ${totalUpdated} updated (DB: ${totalDb})`;
+        }
+        if (barEl) barEl.style.background = '#22c55e';
+        await loadSyncModalCounts();
+        await runSearch();
+    } catch (err) {
+        if (barEl) barEl.style.background = '#ef4444';
+        if (statusEl) statusEl.textContent = `Upload failed: ${err.message}`;
+    } finally {
+        if (btn) btn.disabled = false;
+        input.value = '';
     }
 }
 
