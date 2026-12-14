@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FactionOS Profile X-Ray — Tale of the Tape
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.0.0
+// @version      1.1.0
 // @description  Injects a Tale of the Tape threat gauge, RPG playstyle tags, RW gear tier scan, and 6-stat You-vs-Them comparison bars on Torn player profiles.
 // @author       FactionOS
 // @match        https://www.torn.com/profiles.php*
@@ -167,11 +167,7 @@
     }
 
     function scanProfileRwGear() {
-        const selectors = [
-            '.profile-wrapper', '.equipped-items', '.items-list',
-            '[class*="weapon"]', '[class*="armor"]', '[class*="equip"]'
-        ];
-        const root = document.querySelector(selectors.join(',')) || document.body;
+        const root = document.querySelector('.user-profile, .profile-wrapper, #profileroot') || document.body;
         const htmlBlob = root ? root.innerHTML : '';
         const nodes = [...document.querySelectorAll('[class*="glow"], [class*="rarity"], [data-rarity], img[src*="/images/items/"]')];
         let hasRed = false;
@@ -226,18 +222,26 @@
     }
 
     injectCss(`
-        #fos-xray-card {
+        #fos-xray-root {
+            display: block;
+            width: 100%;
+            box-sizing: border-box;
+            clear: both;
+            float: none;
+            position: relative;
+            z-index: 1;
+            margin: 10px 0 14px 0;
+        }
+        #fos-xray-root * { box-sizing: border-box; }
+        .fos-xray-card {
             background: linear-gradient(145deg, #0b1220 0%, #111827 100%);
             border: 1px solid rgba(56, 189, 248, 0.35);
             border-radius: 10px;
             padding: 12px 14px;
-            margin: 10px 0 14px;
             color: #e2e8f0;
             font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
             box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-            box-sizing: border-box;
         }
-        #fos-xray-card * { box-sizing: border-box; }
         .fos-xray-head {
             display: flex; align-items: center; justify-content: space-between;
             gap: 8px; flex-wrap: wrap;
@@ -277,60 +281,96 @@
         .fos-xray-tape-grid {
             display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px;
         }
-        .fos-tape-item {
+        .fos-xray-tape-item {
             background: rgba(15,23,42,0.65); border: 1px solid rgba(51,65,85,0.65);
             border-radius: 7px; padding: 7px 9px;
         }
-        .fos-tape-top {
+        .fos-xray-tape-top {
             display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px;
             color: #94a3b8; font-weight: 600;
         }
-        .fos-tape-vals {
+        .fos-xray-tape-vals {
             display: flex; justify-content: space-between; font-size: 11px; font-weight: 800;
             font-family: ui-monospace, monospace; margin-bottom: 4px;
         }
-        .fos-tape-bar {
+        .fos-xray-tape-bar {
             height: 5px; background: #1e293b; border-radius: 999px; overflow: hidden; display: flex;
         }
     `);
 
-    function buildCardShell(xid) {
-        let card = document.getElementById('fos-xray-card');
-        if (card) return card;
-        card = document.createElement('section');
-        card.id = 'fos-xray-card';
-        const anchor = document.querySelector('.profile-wrapper, .content-title, #skip-to-content, .content-wrapper');
-        if (anchor && anchor.parentNode) {
-            anchor.parentNode.insertBefore(card, anchor.nextSibling);
-        } else {
-            document.body.prepend(card);
+    function findMountTarget() {
+        const profileContainer = document.querySelector('.user-profile, .profile-wrapper, #profileroot');
+        if (profileContainer && profileContainer.parentNode && !profileContainer.closest('.content-title')) {
+            return { mode: 'before', node: profileContainer };
         }
-        return card;
+        const titleBar = document.querySelector('.content-wrapper > .content-title.m-bottom10, .content-wrapper > .content-title');
+        if (titleBar && titleBar.parentNode) {
+            return { mode: 'after', node: titleBar };
+        }
+        return null;
+    }
+
+    function waitForProfileMount() {
+        return new Promise((resolve) => {
+            const immediate = findMountTarget();
+            if (immediate) { resolve(immediate); return; }
+            const obs = new MutationObserver(() => {
+                const found = findMountTarget();
+                if (found) {
+                    obs.disconnect();
+                    resolve(found);
+                }
+            });
+            obs.observe(document.documentElement, { childList: true, subtree: true });
+            setTimeout(() => {
+                obs.disconnect();
+                resolve(findMountTarget());
+            }, 8000);
+        });
+    }
+
+    function ensureRoot(mount) {
+        let root = document.getElementById('fos-xray-root');
+        if (root) return root;
+        root = document.createElement('div');
+        root.id = 'fos-xray-root';
+        if (mount && mount.mode === 'before' && mount.node.parentNode) {
+            mount.node.parentNode.insertBefore(root, mount.node);
+        } else if (mount && mount.mode === 'after' && mount.node.parentNode) {
+            mount.node.parentNode.insertBefore(root, mount.node.nextSibling);
+        } else {
+            const wrapper = document.querySelector('.content-wrapper') || document.body;
+            wrapper.prepend(root);
+        }
+        return root;
     }
 
     async function render() {
         const xid = getTargetXid();
         if (!xid) return;
-        const card = buildCardShell(xid);
+        const mount = await waitForProfileMount();
+        const root = ensureRoot(mount);
         let collapsed = storeGet(COLLAPSE_STORAGE, '0') === '1';
         const apiKey = getApiKey();
 
         const renderHeader = (bodyHtml) => {
-            card.innerHTML = `
-                <div class="fos-xray-head">
-                    <div class="fos-xray-title">
-                        <span>⚡ FACTIONOS PROFILE X-RAY</span>
-                        <span style="font-size:11px;color:#64748b;font-weight:600;">[${xid}]</span>
+            root.innerHTML = `
+                <section class="fos-xray-card">
+                    <div class="fos-xray-head">
+                        <div class="fos-xray-title">
+                            <span>⚡ FACTIONOS PROFILE X-RAY</span>
+                            <span style="font-size:11px;color:#64748b;font-weight:600;">[${xid}]</span>
+                        </div>
+                        <div class="fos-xray-actions">
+                            <a href="https://www.torn.com/loader.php?sid=attack&user2ID=${xid}" class="fos-xray-btn fos-xray-btn-atk">⚔️ Attack</a>
+                            <button type="button" class="fos-xray-btn" id="fos-xray-key-btn">⚙️ Set Public API Key</button>
+                            <button type="button" class="fos-xray-btn" id="fos-xray-toggle-btn">${collapsed ? 'Expand' : 'Collapse'}</button>
+                        </div>
                     </div>
-                    <div class="fos-xray-actions">
-                        <a href="https://www.torn.com/loader.php?sid=attack&user2ID=${xid}" class="fos-xray-btn fos-xray-btn-atk">⚔️ Attack</a>
-                        <button type="button" class="fos-xray-btn" id="fos-xray-key-btn">⚙️ Set Public API Key</button>
-                        <button type="button" class="fos-xray-btn" id="fos-xray-toggle-btn">${collapsed ? 'Expand' : 'Collapse'}</button>
+                    <div class="fos-xray-body" id="fos-xray-body" style="display:${collapsed ? 'none' : 'block'};">
+                        ${bodyHtml}
                     </div>
-                </div>
-                <div class="fos-xray-body" id="fos-xray-body" style="display:${collapsed ? 'none' : 'block'};">
-                    ${bodyHtml}
-                </div>
+                </section>
             `;
             document.getElementById('fos-xray-toggle-btn').addEventListener('click', () => {
                 collapsed = !collapsed;
@@ -382,13 +422,13 @@
                 const lead = self ? r.you >= r.them : true;
                 const fillColor = lead ? '#22c55e' : '#ef4444';
                 return `
-                    <div class="fos-tape-item">
-                        <div class="fos-tape-top"><span>${r.label}</span><span>${self ? (lead ? 'YOU LEAD' : 'TARGET LEADS') : 'TARGET'}</span></div>
-                        <div class="fos-tape-vals">
+                    <div class="fos-xray-tape-item">
+                        <div class="fos-xray-tape-top"><span>${r.label}</span><span>${self ? (lead ? 'YOU LEAD' : 'TARGET LEADS') : 'TARGET'}</span></div>
+                        <div class="fos-xray-tape-vals">
                             <span style="color:${lead ? '#4ade80' : '#94a3b8'};">You: ${self ? r.fmt(r.you) : '—'}</span>
                             <span style="color:${!lead ? '#f87171' : '#e2e8f0'};">Them: ${r.fmt(r.them)}</span>
                         </div>
-                        <div class="fos-tape-bar">
+                        <div class="fos-xray-tape-bar">
                             <div style="width:${youPct}%;background:${fillColor};"></div>
                             <div style="width:${100 - youPct}%;background:#334155;"></div>
                         </div>
