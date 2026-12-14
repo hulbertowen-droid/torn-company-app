@@ -5,6 +5,8 @@ const path = require('path');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const CACHE_FILE = path.join(DATA_DIR, 'greasyfork_torn_scripts.json');
+const COMMUNITY_DB_FILE = path.join(DATA_DIR, 'community_scripts.json');
+const COMMUNITY_SCRIPTS_DIR = path.join(__dirname, '..', 'public', 'userscripts', 'community');
 const CUSTOM_MANIFEST = path.join(__dirname, '..', 'public', 'userscripts', 'custom-scripts.json');
 const REFRESH_INTERVAL_MS = 8 * 60 * 60 * 1000; // 8 hours
 const PAGE_DELAY_MS = 450;
@@ -122,8 +124,9 @@ function trigramSim(a, b) {
     return (2 * inter) / (ta.size + tb.size || 1);
 }
 
-function resolveSource(pageUrl, installUrl, isCustom) {
+function resolveSource(pageUrl, installUrl, isCustom, isCommunity) {
     if (isCustom) return 'factionos';
+    if (isCommunity) return 'community';
     const combined = `${pageUrl || ''} ${installUrl || ''}`.toLowerCase();
     if (combined.includes('greasyfork.org')) return 'greasyfork';
     if (combined.includes('github.com') || combined.includes('githubusercontent.com')) return 'github';
@@ -135,16 +138,17 @@ function autoTagScript(s) {
     const isRacing = /\b(racing|race|races|pitwall|telemetry|lap)\b/i.test(text);
     const tags = new Set(Array.isArray(s.tags) ? s.tags : []);
     if (s.is_custom) tags.add('FactionOS Originals');
+    if (s.is_community) tags.add('Community');
     for (const rule of CATEGORY_RULES) {
         if (isRacing && (rule.tag === 'Crimes & OC' || rule.tag === 'Travel & Flying')) continue;
         if (rule.re.test(text)) tags.add(rule.tag);
     }
-    if (tags.size === 0 || (tags.size === 1 && tags.has('FactionOS Originals'))) {
+    if (tags.size === 0 || (tags.size === 1 && (tags.has('FactionOS Originals') || tags.has('Community')))) {
         tags.add('UI & QoL');
     }
     const pdaCompat = Boolean(s.pda_compatible) || /\b(tornpda|torn\s*pda|pda)\b/i.test(text);
     const tmCompat = s.tampermonkey_compatible !== false;
-    const source = resolveSource(s.page_url, s.install_url, s.is_custom);
+    const source = resolveSource(s.page_url, s.install_url, s.is_custom, s.is_community);
     return { tags: [...tags], pda_compatible: pdaCompat, tampermonkey_compatible: tmCompat, source };
 }
 
@@ -475,9 +479,44 @@ async function refreshGreasyForkCatalog() {
     return _syncPromise;
 }
 
+function loadCommunityScripts() {
+    try {
+        if (!fs.existsSync(COMMUNITY_DB_FILE)) return [];
+        const raw = JSON.parse(fs.readFileSync(COMMUNITY_DB_FILE, 'utf8'));
+        return (Array.isArray(raw) ? raw : []).map(item => ({
+            ...item,
+            is_community: true,
+            source: 'community',
+            author: item.author_torn_id ? `${item.author_name} [${item.author_torn_id}]` : (item.author_name || 'Community'),
+            code_updated_at: item.updated_at || item.created_at,
+            ...autoTagScript({ ...item, is_community: true })
+        }));
+    } catch (e) {
+        console.warn('[ScriptsService] Failed reading community_scripts.json:', e.message);
+        return [];
+    }
+}
+
+function saveCommunityScripts(list) {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(COMMUNITY_DB_FILE, JSON.stringify(list, null, 2));
+    rebuildIdf(getAllScripts());
+}
+
+function makeUniqueSlug(name, existingSlugs) {
+    let base = String(name || 'script').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'torn-script';
+    let slug = base;
+    let i = 2;
+    while (existingSlugs.has(slug)) {
+        slug = `${base}-${i++}`;
+    }
+    return slug;
+}
+
 function getAllScripts() {
     const custom = loadCustomScripts();
-    return [...custom, ..._cachedCommunityScripts];
+    const community = loadCommunityScripts();
+    return [...custom, ...community, ..._cachedCommunityScripts];
 }
 
 function expandIntentQuery(rawQuery) {
@@ -629,9 +668,13 @@ function getStatus() {
 }
 
 module.exports = {
+    COMMUNITY_SCRIPTS_DIR,
     initScriptsService,
     refreshGreasyForkCatalog,
     getAllScripts,
+    loadCommunityScripts,
+    saveCommunityScripts,
+    makeUniqueSlug,
     searchScripts,
     searchScriptsWithMeta,
     getStatus

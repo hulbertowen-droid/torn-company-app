@@ -1055,11 +1055,73 @@ app.get('/api/scripts/search', (req, res) => {
     });
 });
 
+const scriptSecurityScanner = require('./services/scriptSecurityScanner');
+
+async function runOptionalAiScriptSanityCheck(code) {
+    try {
+        const poolGemini = (typeof getGeminiApiKeys === 'function' ? getGeminiApiKeys() : []) || [];
+        const key = poolGemini[0] || process.env.GEMINI_API_KEY || '';
+        if (!key || typeof callGeminiWithFallback !== 'function') return null;
+        const snippet = String(code || '').slice(0, 12000);
+        const prompt = `Analyze this Torn City userscript for security & Torn relevance. Respond strictly with JSON: {"is_torn_related": boolean, "malicious_risk": "low"|"medium"|"high", "summary": "short 1-sentence reason"}.\n\nCode:\n${snippet}`;
+        const gRes = await callGeminiWithFallback({ contents: [{ parts: [{ text: prompt }] }] }, key, { timeout: 6000 });
+        if (!gRes?.success) return null;
+        const txt = typeof extractGeminiReplyText === 'function' ? extractGeminiReplyText(gRes.data) : '';
+        const m = String(txt || '').match(/\{[\s\S]*\}/);
+        if (!m) return null;
+        return JSON.parse(m[0]);
+    } catch (_) {
+        return null;
+    }
+}
+
+async function resolveAndScanSubmission(body) {
+    const mode = body.submission_type === 'link' ? 'link' : 'code';
+    let code = '';
+    let resolvedUrl = '';
+    if (mode === 'link') {
+        const url = String(body.install_url || '').trim();
+        const fetched = await scriptSecurityScanner.validateAndFetchScriptUrl(url);
+        if (!fetched.ok) {
+            return {
+                passed: false,
+                blockers: [fetched.error],
+                warnings: [],
+                checks: { syntax: false, tornScope: false, noMalware: false, safeNetwork: false },
+                detectedDomains: [],
+                extractedMeta: {}
+            };
+        }
+        code = fetched.code;
+        resolvedUrl = fetched.finalUrl || url;
+    } else {
+        code = String(body.code || '');
+    }
+
+    const scan = scriptSecurityScanner.scanUserscript(code);
+    if (scan.passed) {
+        const ai = await runOptionalAiScriptSanityCheck(code);
+        if (ai) {
+            scan.aiReview = ai;
+            if (ai.is_torn_related === false) {
+                scan.passed = false;
+                scan.checks.tornScope = false;
+                scan.blockers.push(`AI Review: Script does not appear Torn-related (${ai.summary || 'off-topic'}).`);
+            } else if (ai.malicious_risk === 'high') {
+                scan.passed = false;
+                scan.checks.noMalware = false;
+                scan.blockers.push(`AI Review flagged high security risk: ${ai.summary || 'suspicious behavior'}.`);
+            }
+        }
+    }
+    return { ...scan, code, resolvedUrl, mode };
+}
+
 app.get('/api/scripts/code/:id', (req, res) => {
     const id = String(req.params.id || '').trim();
     const all = scriptsService.getAllScripts();
-    const match = all.find(s => String(s.id) === id && s.is_custom && s.install_url);
-    if (!match) return res.status(404).json({ success: false, error: 'Custom script not found' });
+    const match = all.find(s => String(s.id) === id && (s.is_custom || s.is_community) && s.install_url);
+    if (!match) return res.status(404).json({ success: false, error: 'Hosted script not found' });
     const rel = String(match.install_url).replace(/^\/+/, '');
     const fullPath = path.resolve(__dirname, 'public', rel);
     const allowedRoot = path.resolve(__dirname, 'public', 'userscripts');
@@ -1068,6 +1130,243 @@ app.get('/api/scripts/code/:id', (req, res) => {
     }
     const code = fs.readFileSync(fullPath, 'utf8');
     res.json({ success: true, id: match.id, name: match.name, version: match.version, code });
+});
+
+app.post('/api/scripts/community/scan', express.json({ limit: '512kb' }), async (req, res) => {
+    try {
+        const result = await resolveAndScanSubmission(req.body || {});
+        res.json({
+            success: true,
+            passed: result.passed,
+            blockers: result.blockers,
+            warnings: result.warnings,
+            checks: result.checks,
+            extractedMeta: result.extractedMeta,
+            detectedDomains: result.detectedDomains,
+            aiReview: result.aiReview || null
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.post('/api/scripts/community', express.json({ limit: '512kb' }), async (req, res) => {
+    try {
+        if (!req.userSession || !req.userSession.playerId) {
+            return res.status(401).json({ success: false, error: 'You must be signed in with a Torn API session to publish scripts.' });
+        }
+        const b = req.body || {};
+        const name = String(b.name || '').trim();
+        const description = String(b.description || '').trim();
+        const category = String(b.category || 'UI & QoL').trim();
+        if (name.length < 3 || name.length > 80) {
+            return res.status(400).json({ success: false, error: 'Script Name must be between 3 and 80 characters.' });
+        }
+        if (description.length < 10 || description.length > 300) {
+            return res.status(400).json({ success: false, error: 'Short Description must be between 10 and 300 characters.' });
+        }
+
+        const scanRes = await resolveAndScanSubmission(b);
+        if (!scanRes.passed) {
+            return res.status(400).json({
+                success: false,
+                error: scanRes.blockers[0] || 'Security verification failed.',
+                scan: {
+                    passed: false,
+                    blockers: scanRes.blockers,
+                    warnings: scanRes.warnings,
+                    checks: scanRes.checks,
+                    detectedDomains: scanRes.detectedDomains
+                }
+            });
+        }
+
+        const list = scriptsService.loadCommunityScripts();
+        const existingSlugs = new Set(list.map(x => x.slug));
+        const slug = scriptsService.makeUniqueSlug(name, existingSlugs);
+        const nowIso = new Date().toISOString();
+        const version = String(b.version || scanRes.extractedMeta?.version || '1.0.0').trim() || '1.0.0';
+        const id = `comm-${slug}-${Date.now().toString(36)}`;
+
+        let finalInstallUrl = scanRes.resolvedUrl;
+        if (scanRes.mode === 'code') {
+            if (!fs.existsSync(scriptsService.COMMUNITY_SCRIPTS_DIR)) {
+                fs.mkdirSync(scriptsService.COMMUNITY_SCRIPTS_DIR, { recursive: true });
+            }
+            const hostedRel = `/userscripts/community/${slug}.user.js`;
+            const hostedAbs = `https://faction-os.duckdns.org${hostedRel}`;
+            const normalizedCode = scriptSecurityScanner.normalizeUserscriptHeaders(scanRes.code, hostedAbs, version);
+            fs.writeFileSync(path.join(scriptsService.COMMUNITY_SCRIPTS_DIR, `${slug}.user.js`), normalizedCode, 'utf8');
+            finalInstallUrl = hostedRel;
+        }
+
+        const newDoc = {
+            id,
+            slug,
+            name,
+            description,
+            category,
+            tags: [category],
+            version,
+            submission_type: scanRes.mode,
+            install_url: finalInstallUrl,
+            page_url: scanRes.mode === 'link' ? finalInstallUrl : `/scripts.html#${id}`,
+            author_name: req.userSession.playerName || `Player #${req.userSession.playerId}`,
+            author_torn_id: Number(req.userSession.playerId),
+            tampermonkey_compatible: b.tampermonkey_compatible !== false,
+            pda_compatible: b.pda_compatible !== false,
+            scan_status: 'passed',
+            allowed_domains: scanRes.detectedDomains || [],
+            created_at: nowIso,
+            updated_at: nowIso,
+            changelog: String(b.changelog || 'Initial verified release').trim(),
+            version_history: []
+        };
+
+        list.unshift(newDoc);
+        scriptsService.saveCommunityScripts(list);
+
+        res.json({
+            success: true,
+            script: newDoc,
+            scan: {
+                passed: true,
+                blockers: [],
+                warnings: scanRes.warnings,
+                checks: scanRes.checks,
+                detectedDomains: scanRes.detectedDomains
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.put('/api/scripts/community/:id', express.json({ limit: '512kb' }), async (req, res) => {
+    try {
+        if (!req.userSession || !req.userSession.playerId) {
+            return res.status(401).json({ success: false, error: 'Authentication required to update scripts.' });
+        }
+        const id = String(req.params.id || '').trim();
+        const list = scriptsService.loadCommunityScripts();
+        const idx = list.findIndex(x => String(x.id) === id);
+        if (idx === -1) return res.status(404).json({ success: false, error: 'Community script not found.' });
+
+        const existing = list[idx];
+        const isOwner = Number(req.userSession.playerId) === Number(existing.author_torn_id);
+        const isAdmin = Boolean(req.userSession.isLeadership || (typeof ADMIN_PLAYER_IDS !== 'undefined' && ADMIN_PLAYER_IDS.includes(Number(req.userSession.playerId))));
+        if (!isOwner && !isAdmin) {
+            return res.status(403).json({ success: false, error: 'Only the script author can update this script.' });
+        }
+
+        const b = req.body || {};
+        const name = String(b.name || existing.name).trim();
+        const description = String(b.description || existing.description).trim();
+        const category = String(b.category || existing.category || 'UI & QoL').trim();
+        const changelog = String(b.changelog || 'Updated script').trim();
+
+        const scanRes = await resolveAndScanSubmission({
+            submission_type: existing.submission_type,
+            install_url: b.install_url || existing.install_url,
+            code: b.code
+        });
+        if (!scanRes.passed) {
+            return res.status(400).json({
+                success: false,
+                error: scanRes.blockers[0] || 'Security verification failed on update.',
+                scan: {
+                    passed: false,
+                    blockers: scanRes.blockers,
+                    warnings: scanRes.warnings,
+                    checks: scanRes.checks,
+                    detectedDomains: scanRes.detectedDomains
+                }
+            });
+        }
+
+        let nextVer = String(b.version || scanRes.extractedMeta?.version || existing.version || '1.0.0').trim();
+        if (nextVer === existing.version) {
+            nextVer = scriptSecurityScanner.bumpPatchVersion(existing.version);
+        }
+
+        const history = Array.isArray(existing.version_history) ? [...existing.version_history] : [];
+        if (existing.submission_type === 'code') {
+            const filePath = path.join(scriptsService.COMMUNITY_SCRIPTS_DIR, `${existing.slug}.user.js`);
+            let prevCode = '';
+            if (fs.existsSync(filePath)) prevCode = fs.readFileSync(filePath, 'utf8');
+            if (prevCode) {
+                history.unshift({ version: existing.version, code: prevCode, updated_at: existing.updated_at, changelog: existing.changelog });
+                if (history.length > 3) history.length = 3;
+            }
+            const hostedAbs = `https://faction-os.duckdns.org/userscripts/community/${existing.slug}.user.js`;
+            const normalizedCode = scriptSecurityScanner.normalizeUserscriptHeaders(scanRes.code, hostedAbs, nextVer);
+            fs.writeFileSync(filePath, normalizedCode, 'utf8');
+        }
+
+        const nowIso = new Date().toISOString();
+        const updated = {
+            ...existing,
+            name,
+            description,
+            category,
+            tags: [category],
+            version: nextVer,
+            install_url: existing.submission_type === 'link' ? (scanRes.resolvedUrl || existing.install_url) : existing.install_url,
+            tampermonkey_compatible: b.tampermonkey_compatible !== undefined ? Boolean(b.tampermonkey_compatible) : existing.tampermonkey_compatible,
+            pda_compatible: b.pda_compatible !== undefined ? Boolean(b.pda_compatible) : existing.pda_compatible,
+            scan_status: 'passed',
+            allowed_domains: scanRes.detectedDomains || [],
+            updated_at: nowIso,
+            changelog,
+            version_history: history
+        };
+
+        list[idx] = updated;
+        scriptsService.saveCommunityScripts(list);
+
+        res.json({
+            success: true,
+            script: updated,
+            scan: {
+                passed: true,
+                blockers: [],
+                warnings: scanRes.warnings,
+                checks: scanRes.checks,
+                detectedDomains: scanRes.detectedDomains
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+app.delete('/api/scripts/community/:id', (req, res) => {
+    try {
+        if (!req.userSession || !req.userSession.playerId) {
+            return res.status(401).json({ success: false, error: 'Authentication required to delete scripts.' });
+        }
+        const id = String(req.params.id || '').trim();
+        const list = scriptsService.loadCommunityScripts();
+        const idx = list.findIndex(x => String(x.id) === id);
+        if (idx === -1) return res.status(404).json({ success: false, error: 'Community script not found.' });
+
+        const existing = list[idx];
+        const isOwner = Number(req.userSession.playerId) === Number(existing.author_torn_id);
+        const isAdmin = Boolean(req.userSession.isLeadership || (typeof ADMIN_PLAYER_IDS !== 'undefined' && ADMIN_PLAYER_IDS.includes(Number(req.userSession.playerId))));
+        if (!isOwner && !isAdmin) {
+            return res.status(403).json({ success: false, error: 'Only the script author can delete this script.' });
+        }
+
+        if (existing.submission_type === 'code' && existing.slug) {
+            const filePath = path.join(scriptsService.COMMUNITY_SCRIPTS_DIR, `${existing.slug}.user.js`);
+            if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        }
+        list.splice(idx, 1);
+        scriptsService.saveCommunityScripts(list);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
 });
 
 app.post('/api/sync-recruits-now', async (req, res) => {

@@ -234,6 +234,8 @@
     .s-badge.fos { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); }
     .s-badge.gf { background: rgba(148, 163, 184, 0.12); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
     .s-badge.gh { background: rgba(168, 85, 247, 0.13); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); }
+    .s-badge.comm { background: rgba(245, 158, 11, 0.14); color: var(--accent-amber); border: 1px solid rgba(245, 158, 11, 0.35); }
+    .s-badge.scanned { background: rgba(16, 185, 129, 0.14); color: var(--accent-emerald); border: 1px solid rgba(16, 185, 129, 0.35); }
     .s-badge.tm { background: rgba(59, 130, 246, 0.13); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.32); }
     .s-badge.pda { background: rgba(16, 185, 129, 0.14); color: var(--accent-emerald); border: 1px solid rgba(16, 185, 129, 0.35); }
     .s-badge.stale { background: rgba(245, 158, 11, 0.14); color: var(--accent-amber); border: 1px solid rgba(245, 158, 11, 0.35); }
@@ -381,6 +383,67 @@
         flex: 1;
     }
 
+    #submit-script-modal {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.75);
+        backdrop-filter: blur(4px);
+        z-index: 2300;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+    }
+    .submit-modal-card {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-default);
+        border-radius: var(--radius-lg);
+        width: 100%;
+        max-width: 720px;
+        max-height: 90vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        box-shadow: 0 20px 56px rgba(0, 0, 0, 0.55);
+    }
+    .submit-modal-body {
+        padding: 16px 20px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+    .sm-label { display: block; font-size: 0.73em; font-weight: 800; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+    .sm-input, .sm-textarea, .sm-select {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 11px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-default);
+        background: var(--bg-elevated);
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 0.85em;
+    }
+    .sm-textarea { font-family: var(--font-mono); font-size: 0.78em; line-height: 1.45; resize: vertical; min-height: 190px; }
+    .sm-mode-tabs { display: flex; gap: 6px; background: var(--bg-elevated); padding: 4px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); }
+    .sm-mode-btn { flex: 1; padding: 7px 10px; border: none; border-radius: 5px; background: transparent; color: var(--text-secondary); font-weight: 700; font-size: 0.8em; cursor: pointer; font-family: inherit; }
+    .sm-mode-btn.active { background: var(--accent-cobalt); color: #fff; }
+    .scan-checklist {
+        padding: 10px 12px;
+        border-radius: var(--radius-sm);
+        background: var(--bg-elevated);
+        border: 1px solid var(--border-subtle);
+        font-size: 0.8em;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+    }
+    .scan-row { display: flex; align-items: center; gap: 8px; }
+    .scan-row.ok { color: var(--accent-emerald); }
+    .scan-row.fail { color: var(--accent-crimson); }
+    .owner-actions { display: flex; gap: 6px; margin-top: 4px; }
+
     @media (max-width: 1200px) { .scripts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 720px) { .scripts-grid { grid-template-columns: 1fr; } }
     </style>
@@ -451,6 +514,9 @@
                         <div class="scripts-sub" id="scripts-sync-meta">Indexing Torn City userscripts...</div>
                     </div>
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary btn-sm" onclick="openSubmitModal()" style="background:var(--accent-cobalt);border-color:var(--accent-cobalt);color:#fff;font-weight:800;">
+                            + Add Script
+                        </button>
                         <button type="button" class="btn btn-secondary btn-sm" onclick="toggleInstallHelp()">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
                             How to Install
@@ -561,10 +627,91 @@
         </div>
     </div>
 
+    <!-- + Add Script / Update Script Modal -->
+    <div id="submit-script-modal" onclick="if(event.target===this) closeSubmitModal()">
+        <div class="submit-modal-card">
+            <div class="code-modal-head">
+                <strong id="sm-modal-title" style="color:var(--text-primary);font-size:0.95em;">Submit Torn Userscript</strong>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="closeSubmitModal()">Close</button>
+            </div>
+            <div class="submit-modal-body">
+                <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px;">
+                    <div>
+                        <label class="sm-label" for="sm-name">Script Name (3–80 chars)</label>
+                        <input type="text" id="sm-name" class="sm-input" maxlength="80" placeholder="e.g. Torn Bazaar Safe-Price Helper">
+                    </div>
+                    <div>
+                        <label class="sm-label" for="sm-category">Category</label>
+                        <select id="sm-category" class="sm-select">
+                            <option value="War & Chains">War &amp; Chains</option>
+                            <option value="Stats & Scouting">Stats &amp; Scouting</option>
+                            <option value="Market & Trading">Market &amp; Trading</option>
+                            <option value="Travel & Flying">Travel &amp; Flying</option>
+                            <option value="Crimes & OC">Crimes &amp; OC</option>
+                            <option value="Gym & Training">Gym &amp; Training</option>
+                            <option value="Company & Jobs">Company &amp; Jobs</option>
+                            <option value="Casino & Racing">Casino &amp; Racing</option>
+                            <option value="UI & QoL" selected>UI &amp; QoL</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="sm-label" for="sm-desc">Short Description (10–300 chars)</label>
+                    <input type="text" id="sm-desc" class="sm-input" maxlength="300" placeholder="Describe what your script does so semantic search indexes it accurately...">
+                </div>
+                <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:0.82em;color:var(--text-secondary);">
+                    <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="sm-plat-tm" checked> Tampermonkey (Desktop)</label>
+                    <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="sm-plat-pda" checked> TornPDA (Mobile)</label>
+                </div>
+
+                <div class="sm-mode-tabs" id="sm-mode-tabs">
+                    <button type="button" class="sm-mode-btn active" id="sm-tab-code" onclick="setSubmitMode('code')">Mode B: Paste Script Code</button>
+                    <button type="button" class="sm-mode-btn" id="sm-tab-link" onclick="setSubmitMode('link')">Mode A: Paste Install Link (.user.js)</button>
+                </div>
+
+                <div id="sm-link-wrap" style="display:none;">
+                    <label class="sm-label" for="sm-url">Direct HTTPS .user.js URL (Greasy Fork / GitHub Raw)</label>
+                    <input type="url" id="sm-url" class="sm-input" placeholder="https://raw.githubusercontent.com/.../script.user.js">
+                </div>
+
+                <div id="sm-code-wrap">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap;">
+                        <label class="sm-label" for="sm-code" style="margin:0;">Userscript Source Code (<span id="sm-code-stats">0 lines · 0.0 KB / 250 KB</span>)</label>
+                        <div style="display:flex;gap:6px;align-items:center;">
+                            <input type="text" id="sm-version" class="sm-input" placeholder="Version (auto)" style="width:110px;padding:4px 8px;font-size:0.78em;">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="insertTornTemplate()">Insert Torn Header</button>
+                        </div>
+                    </div>
+                    <textarea id="sm-code" class="sm-textarea" placeholder="// ==UserScript==&#10;// @name         My Torn Script&#10;// @match        https://www.torn.com/*&#10;// ==/UserScript==" oninput="updateCodeStats()"></textarea>
+                </div>
+
+                <div id="sm-changelog-wrap" style="display:none;">
+                    <label class="sm-label" for="sm-changelog">Update Note / Changelog</label>
+                    <input type="text" id="sm-changelog" class="sm-input" maxlength="200" placeholder="e.g. Fixed Torn API v2 endpoint">
+                </div>
+
+                <div class="scan-checklist" id="sm-scan-box">
+                    <div style="font-weight:800;color:var(--text-primary);margin-bottom:2px;">Server-Side Security Verification</div>
+                    <div class="scan-row" id="chk-scan-syntax"><span>○</span> Valid UserScript &amp; Syntax</div>
+                    <div class="scan-row" id="chk-scan-scope"><span>○</span> Torn-Only Scope (@match torn.com)</div>
+                    <div class="scan-row" id="chk-scan-malware"><span>○</span> No Obfuscation / Eval / Malware Patterns</div>
+                    <div class="scan-row" id="chk-scan-network"><span>○</span> Safe Network &amp; API-Key Handling</div>
+                    <div id="sm-scan-errors" style="display:none;margin-top:6px;padding:8px;border-radius:6px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);color:var(--accent-crimson);"></div>
+                </div>
+
+                <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="closeSubmitModal()">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="sm-submit-btn" onclick="submitCommunityScript()" style="background:var(--accent-cobalt);border-color:var(--accent-cobalt);color:#fff;font-weight:800;">Run Security Check &amp; Publish</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
 <script>
 const CATEGORIES = [
     'All',
     'FactionOS Originals',
+    'Community',
     'War & Chains',
     'Stats & Scouting',
     'Market & Trading',
@@ -706,12 +853,16 @@ function buildCardHtml(s) {
     const updMs = s.code_updated_at ? new Date(s.code_updated_at).getTime() : 0;
     const isStale = updMs > 0 && (Date.now() - updMs) > (2 * 365 * 86400 * 1000);
 
-    const src = s.source || (s.is_custom ? 'factionos' : 'greasyfork');
+    const src = s.source || (s.is_custom ? 'factionos' : (s.is_community ? 'community' : 'greasyfork'));
     const sourceBadge = src === 'factionos'
         ? `<span class="s-badge fos">★ FactionOS Original</span>`
-        : (src === 'github'
-            ? `<span class="s-badge gh">GitHub</span>`
-            : `<span class="s-badge gf">Greasy Fork</span>`);
+        : (src === 'community'
+            ? `<span class="s-badge comm">Community</span>`
+            : (src === 'github'
+                ? `<span class="s-badge gh">GitHub</span>`
+                : `<span class="s-badge gf">Greasy Fork</span>`));
+    const domainsTip = Array.isArray(s.allowed_domains) && s.allowed_domains.length ? s.allowed_domains.join(', ') : 'torn.com only';
+    const scannedBadge = s.is_community ? `<span class="s-badge scanned" title="Security Scanned · Domains: ${escHtml(domainsTip)} · Updated: ${escHtml(s.updated_at || '')}">✓ Security Scanned</span>` : '';
     const tmBadge = s.tampermonkey_compatible !== false ? `<span class="s-badge tm">Tampermonkey</span>` : '';
     const pdaBadge = s.pda_compatible ? `<span class="s-badge pda">TornPDA</span>` : '';
     const staleBadge = isStale ? `<span class="s-badge stale">Stale (&gt;2y)</span>` : '';
@@ -719,7 +870,14 @@ function buildCardHtml(s) {
     const tagsHtml = (s.tags || []).slice(0, 3).map(t => `<span class="script-tag">${escHtml(t)}</span>`).join('');
     const shortVer = extractShortVersion(s.version);
 
-    const rightBtn = s.is_custom
+    const isOwner = s.is_community && window.currentUser && Number(window.currentUser.playerId) === Number(s.author_torn_id);
+    const ownerRow = isOwner ? `
+        <div class="owner-actions">
+            <button type="button" class="btn-code-ext" style="flex:1;" onclick="openEditModal('${escHtml(s.id)}')">Edit / Update</button>
+            <button type="button" class="btn-code-ext" style="color:var(--accent-crimson);" onclick="deleteCommunityScript('${escHtml(s.id)}')">Delete</button>
+        </div>` : '';
+
+    const rightBtn = (s.is_custom || (s.is_community && s.submission_type === 'code'))
         ? `<button type="button" class="btn-code-ext" onclick="openCodeModal('${escHtml(s.id)}')" title="View Raw Userscript Code">&lt;/&gt; Code</button>`
         : `<a href="${escHtml(s.page_url)}" target="_blank" rel="noopener" class="btn-code-ext" title="Open on ${src === 'github' ? 'GitHub' : 'Greasy Fork'}">${src === 'github' ? 'GitHub ↗' : 'Greasy Fork ↗'}</a>`;
 
@@ -732,6 +890,7 @@ function buildCardHtml(s) {
                 </div>
                 <div class="script-badges">
                     ${sourceBadge}
+                    ${scannedBadge}
                     ${tmBadge}
                     ${pdaBadge}
                     ${staleBadge}
@@ -758,6 +917,7 @@ function buildCardHtml(s) {
                 </button>
                 ${rightBtn}
             </div>
+            ${ownerRow}
         </article>
     `;
 }
@@ -863,6 +1023,188 @@ async function refreshCatalog() {
     }
 }
 
+let submitMode = 'code';
+let editingScriptId = null;
+
+function setSubmitMode(mode) {
+    submitMode = mode === 'link' ? 'link' : 'code';
+    document.getElementById('sm-tab-code').classList.toggle('active', submitMode === 'code');
+    document.getElementById('sm-tab-link').classList.toggle('active', submitMode === 'link');
+    document.getElementById('sm-code-wrap').style.display = submitMode === 'code' ? 'block' : 'none';
+    document.getElementById('sm-link-wrap').style.display = submitMode === 'link' ? 'block' : 'none';
+}
+
+function updateCodeStats() {
+    const code = document.getElementById('sm-code').value || '';
+    const lines = code ? code.split(/\r?\n/).length : 0;
+    const kb = (new Blob([code]).size / 1024).toFixed(1);
+    document.getElementById('sm-code-stats').textContent = `${lines} lines · ${kb} KB / 250 KB`;
+}
+
+function insertTornTemplate() {
+    const name = (document.getElementById('sm-name').value || 'My Torn Script').trim();
+    const desc = (document.getElementById('sm-desc').value || 'Custom Torn City helper script.').trim();
+    const ver = (document.getElementById('sm-version').value || '1.0.0').trim();
+    const tpl = `// ==UserScript==\n// @name         ${name}\n// @namespace    https://faction-os.duckdns.org/\n// @version      ${ver}\n// @description  ${desc}\n// @match        https://www.torn.com/*\n// @grant        GM_xmlhttpRequest\n// @connect      api.torn.com\n// ==/UserScript==\n\n(function() {\n    'use strict';\n    // Your Torn script logic here\n})();\n`;
+    document.getElementById('sm-code').value = tpl + (document.getElementById('sm-code').value || '');
+    updateCodeStats();
+}
+
+function resetScanChecklist() {
+    [['chk-scan-syntax','Valid UserScript & Syntax'],['chk-scan-scope','Torn-Only Scope (@match torn.com)'],['chk-scan-malware','No Obfuscation / Eval / Malware Patterns'],['chk-scan-network','Safe Network & API-Key Handling']].forEach(([id, lbl]) => {
+        const el = document.getElementById(id);
+        el.className = 'scan-row';
+        el.innerHTML = `<span>○</span> ${lbl}`;
+    });
+    const errBox = document.getElementById('sm-scan-errors');
+    errBox.style.display = 'none';
+    errBox.innerHTML = '';
+}
+
+function renderScanChecklist(scan) {
+    if (!scan || !scan.checks) return;
+    const map = [
+        ['chk-scan-syntax', scan.checks.syntax, 'Valid UserScript & Syntax'],
+        ['chk-scan-scope', scan.checks.tornScope, 'Torn-Only Scope (@match torn.com)'],
+        ['chk-scan-malware', scan.checks.noMalware, 'No Obfuscation / Eval / Malware Patterns'],
+        ['chk-scan-network', scan.checks.safeNetwork, 'Safe Network & API-Key Handling']
+    ];
+    map.forEach(([id, ok, lbl]) => {
+        const el = document.getElementById(id);
+        el.className = 'scan-row ' + (ok ? 'ok' : 'fail');
+        el.innerHTML = `<span>${ok ? '✓' : '✕'}</span> ${lbl}`;
+    });
+    const errBox = document.getElementById('sm-scan-errors');
+    if (Array.isArray(scan.blockers) && scan.blockers.length > 0) {
+        errBox.style.display = 'block';
+        errBox.innerHTML = scan.blockers.map(b => `<div>• ${escHtml(b)}</div>`).join('');
+    } else {
+        errBox.style.display = 'none';
+    }
+}
+
+function openSubmitModal() {
+    if (!window.currentUser || !window.currentUser.playerId) {
+        if (typeof window.showConnectModal === 'function') window.showConnectModal(true);
+        else alert('Please sign in with your Torn API key first to publish scripts.');
+        return;
+    }
+    editingScriptId = null;
+    document.getElementById('sm-modal-title').textContent = 'Submit Torn Userscript';
+    document.getElementById('sm-submit-btn').textContent = 'Run Security Check & Publish';
+    document.getElementById('sm-name').value = '';
+    document.getElementById('sm-desc').value = '';
+    document.getElementById('sm-category').value = 'UI & QoL';
+    document.getElementById('sm-url').value = '';
+    document.getElementById('sm-code').value = '';
+    document.getElementById('sm-version').value = '';
+    document.getElementById('sm-changelog').value = '';
+    document.getElementById('sm-changelog-wrap').style.display = 'none';
+    document.getElementById('sm-mode-tabs').style.display = 'flex';
+    setSubmitMode('code');
+    updateCodeStats();
+    resetScanChecklist();
+    document.getElementById('submit-script-modal').style.display = 'flex';
+}
+
+async function openEditModal(id) {
+    const s = currentResults.find(x => String(x.id) === String(id));
+    if (!s) return;
+    editingScriptId = s.id;
+    document.getElementById('sm-modal-title').textContent = `Update Script: ${s.name}`;
+    document.getElementById('sm-submit-btn').textContent = 'Re-Scan & Save Update';
+    document.getElementById('sm-name').value = s.name || '';
+    document.getElementById('sm-desc').value = s.description || '';
+    document.getElementById('sm-category').value = s.category || 'UI & QoL';
+    document.getElementById('sm-plat-tm').checked = s.tampermonkey_compatible !== false;
+    document.getElementById('sm-plat-pda').checked = Boolean(s.pda_compatible);
+    document.getElementById('sm-version').value = s.version || '1.0.0';
+    document.getElementById('sm-changelog').value = '';
+    document.getElementById('sm-changelog-wrap').style.display = 'block';
+    document.getElementById('sm-mode-tabs').style.display = 'none';
+    setSubmitMode(s.submission_type === 'link' ? 'link' : 'code');
+    resetScanChecklist();
+    document.getElementById('submit-script-modal').style.display = 'flex';
+
+    if (s.submission_type === 'link') {
+        document.getElementById('sm-url').value = s.install_url || '';
+    } else {
+        document.getElementById('sm-code').value = 'Loading current source...';
+        try {
+            const res = await fetch(`/api/scripts/code/${encodeURIComponent(s.id)}`);
+            const data = await res.json();
+            document.getElementById('sm-code').value = data.code || '';
+            updateCodeStats();
+        } catch (_) {}
+    }
+}
+
+function closeSubmitModal() {
+    document.getElementById('submit-script-modal').style.display = 'none';
+}
+
+async function submitCommunityScript() {
+    const btn = document.getElementById('sm-submit-btn');
+    btn.disabled = true;
+    const origText = btn.textContent;
+    btn.textContent = 'Scanning...';
+    resetScanChecklist();
+
+    const payload = {
+        name: document.getElementById('sm-name').value.trim(),
+        description: document.getElementById('sm-desc').value.trim(),
+        category: document.getElementById('sm-category').value,
+        tampermonkey_compatible: document.getElementById('sm-plat-tm').checked,
+        pda_compatible: document.getElementById('sm-plat-pda').checked,
+        submission_type: submitMode,
+        install_url: document.getElementById('sm-url').value.trim(),
+        code: document.getElementById('sm-code').value,
+        version: document.getElementById('sm-version').value.trim(),
+        changelog: document.getElementById('sm-changelog').value.trim()
+    };
+
+    try {
+        const url = editingScriptId ? `/api/scripts/community/${encodeURIComponent(editingScriptId)}` : '/api/scripts/community';
+        const method = editingScriptId ? 'PUT' : 'POST';
+        const res = await fetch(url, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.scan) renderScanChecklist(data.scan);
+        if (!res.ok || !data.success) {
+            const errBox = document.getElementById('sm-scan-errors');
+            if (!data.scan && data.error) {
+                errBox.style.display = 'block';
+                errBox.textContent = data.error;
+            }
+            return;
+        }
+        closeSubmitModal();
+        await runSearch();
+    } catch (e) {
+        const errBox = document.getElementById('sm-scan-errors');
+        errBox.style.display = 'block';
+        errBox.textContent = e.message;
+    } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+    }
+}
+
+async function deleteCommunityScript(id) {
+    if (!confirm('Delete this community script permanently?')) return;
+    try {
+        const res = await fetch(`/api/scripts/community/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (!data.success) alert(data.error || 'Failed to delete');
+        else await runSearch();
+    } catch (e) {
+        alert(e.message);
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     renderCategoryPills();
     const inp = document.getElementById('scripts-search-input');
@@ -871,7 +1213,7 @@ document.addEventListener('DOMContentLoaded', () => {
         clearTimeout(searchDebounce);
         searchDebounce = setTimeout(() => { visibleLimit = 30; runSearch(); }, 200);
     });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCodeModal(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeCodeModal(); closeSubmitModal(); } });
     runSearch();
 });
 </script>
