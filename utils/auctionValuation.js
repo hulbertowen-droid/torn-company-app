@@ -298,6 +298,43 @@ function computeDealVerdict(currentBid, estimatedWorth, bbFloor) {
     return { verdict, percentDiff, ratio: Number((bid / est).toFixed(3)) };
 }
 
+function computeNextMinBid(currentBid) {
+    const b = Number(currentBid || 0);
+    if (b <= 0) return 1;
+    if (b < 10_000) return b + 100;
+    if (b < 100_000) return b + 1_000;
+    if (b < 1_000_000) return b + 10_000;
+    if (b < 10_000_000) return b + 100_000;
+    if (b < 100_000_000) return b + 500_000;
+    if (b < 1_000_000_000) return b + 1_000_000;
+    return b + 10_000_000;
+}
+
+function classifyWeaponClassOrArmorSet(item = {}, category = 'Primary') {
+    const nameStr = String(item.name || '');
+    const subStr = String(item.sub_type || '').trim();
+    if (category === 'Armor') {
+        for (const setName of ['EOD', 'Sentinel', 'Vanguard', 'Marauder', 'Delta', 'Assault', 'Riot', 'Dune', 'Spectre', 'Combat', 'Kevlar', 'Leather']) {
+            if (nameStr.toLowerCase().includes(setName.toLowerCase())) return `${setName} Armor`;
+        }
+        return 'Other Armor';
+    }
+    if (subStr) {
+        if (/^rifle$/i.test(subStr)) return 'Rifles';
+        if (/^heavy artillery$/i.test(subStr)) return 'Heavy Artillery';
+        if (/^machine gun$/i.test(subStr)) return 'Machine Guns';
+        if (/^smg$/i.test(subStr)) return 'SMGs';
+        if (/^shotgun$/i.test(subStr)) return 'Shotguns';
+        if (/^pistol$/i.test(subStr)) return 'Pistols';
+        if (/^piercing$/i.test(subStr)) return 'Piercing';
+        if (/^slashing$/i.test(subStr)) return 'Slashing';
+        if (/^clubbing$/i.test(subStr)) return 'Clubbing';
+        if (/^mechanical$/i.test(subStr)) return 'Mechanical';
+        return subStr;
+    }
+    return category;
+}
+
 function median(numbers) {
     if (!numbers.length) return 0;
     const sorted = [...numbers].sort((a, b) => a - b);
@@ -427,6 +464,10 @@ function enrichAuctionListing(raw, historyRecords = [], liveBBValue = VALUATION_
     }
 
     const deal = computeDealVerdict(currentBid, estimatedWorth, bbFloor);
+    const nextMinBid = computeNextMinBid(currentBid);
+    const bbMeltProfit = bbFloor - nextMinBid;
+    const bbRoiPct = nextMinBid > 0 ? Math.round(((bbFloor - nextMinBid) / nextMinBid) * 1000) / 10 : 0;
+    const weaponClass = classifyWeaponClassOrArmorSet(item, category);
 
     return {
         id: raw.id,
@@ -436,6 +477,7 @@ function enrichAuctionListing(raw, historyRecords = [], liveBBValue = VALUATION_
         type: item.type || (category === 'Armor' ? 'Armor' : 'Weapon'),
         sub_type: item.sub_type || null,
         category,
+        weaponClass,
         rarity,
         quality: Number(quality.toFixed(2)),
         stats: {
@@ -455,6 +497,9 @@ function enrichAuctionListing(raw, historyRecords = [], liveBBValue = VALUATION_
             summary: primaryBonus.summary
         },
         current_bid: currentBid,
+        nextMinBid,
+        bbMeltProfit,
+        bbRoiPct,
         bids: Number(raw.bids || 0),
         end_timestamp: Number(raw.timestamp || 0),
         seller: raw.seller || null,
@@ -477,8 +522,10 @@ function enrichAuctionListing(raw, historyRecords = [], liveBBValue = VALUATION_
 module.exports = {
     VALUATION_CONFIG,
     classifyItemCategory,
+    classifyWeaponClassOrArmorSet,
     getBunkerBuckClass,
     calculateBunkerBucks,
+    computeNextMinBid,
     rateBonus,
     computeDealVerdict,
     enrichAuctionListing

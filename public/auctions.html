@@ -16,7 +16,7 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
     <link rel="apple-touch-icon" href="/icons/icon-180.png">
     <title>Auction House Tracker | FactionOS</title>
-    <meta name="description" content="Live Torn City Ranked War Weapon & Armor Auction House Scanner with Bonus Tiering, Sales Comps & Deal Verdicts.">
+    <meta name="description" content="Live Torn City Ranked War Weapon & Armor Auction House Scanner with Max Safe Bid, BB Melt Profit, Sniper Presets, Budget Filter & Build Matchmaker.">
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -36,12 +36,12 @@
             justify-content: space-between;
             align-items: center;
             flex-wrap: wrap;
-            gap: 14px;
-            margin-bottom: 18px;
+            gap: 12px;
+            margin-bottom: 14px;
         }
         .auction-header-left h1 {
             margin: 0;
-            font-size: 1.45rem;
+            font-size: 1.42rem;
             font-weight: 800;
             letter-spacing: -0.02em;
             color: var(--text-primary);
@@ -51,28 +51,36 @@
         }
         .auction-header-left p {
             margin: 4px 0 0;
-            font-size: 0.84rem;
+            font-size: 0.83rem;
             color: var(--text-secondary);
         }
         .auction-header-right {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 8px;
             flex-wrap: wrap;
         }
-        .live-status-pill {
+        .live-status-pill, .bb-rate-chip, .count-pill {
             display: inline-flex;
             align-items: center;
-            gap: 8px;
-            padding: 6px 12px;
+            gap: 7px;
+            padding: 5px 11px;
             border-radius: 999px;
             background: var(--bg-surface);
             border: 1px solid var(--border-default);
-            font-size: 0.78rem;
-            font-weight: 600;
+            font-size: 0.76rem;
+            font-weight: 700;
             color: var(--text-secondary);
             font-family: var(--font-mono);
+            white-space: nowrap;
         }
+        .bb-rate-chip {
+            color: var(--accent-cyan);
+            border-color: var(--accent-cyan-border);
+            background: var(--accent-cyan-dim);
+        }
+        body.light-mode .bb-rate-chip { color: #0e7490; }
+        .count-pill { color: var(--text-primary); background: var(--bg-elevated); }
         .live-dot {
             width: 8px;
             height: 8px;
@@ -86,83 +94,285 @@
             70% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
             100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
         }
-        .count-pill {
-            padding: 6px 12px;
-            border-radius: 999px;
-            background: var(--bg-elevated);
-            border: 1px solid var(--border-subtle);
-            font-size: 0.78rem;
-            font-weight: 700;
+
+        /* Collapsible Build & Merit Profile Strip */
+        .build-profile-panel {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-default);
+            border-radius: var(--radius-md);
+            margin-bottom: 12px;
+            overflow: hidden;
+        }
+        .build-profile-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 10px 14px;
+            cursor: pointer;
+            user-select: none;
+            background: rgba(59, 130, 246, 0.05);
+        }
+        body.light-mode .build-profile-head { background: rgba(59, 130, 246, 0.06); }
+        .build-profile-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.82rem;
+            font-weight: 800;
             color: var(--text-primary);
+            flex-wrap: wrap;
+        }
+        .archetype-badge {
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(139, 92, 246, 0.16);
+            color: #a78bfa;
+            border: 1px solid rgba(139, 92, 246, 0.35);
+            font-size: 0.72rem;
+            font-weight: 800;
             font-family: var(--font-mono);
         }
+        body.light-mode .archetype-badge { color: #6d28d9; background: rgba(139, 92, 246, 0.12); }
+        .goal-seg {
+            display: inline-flex;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: 7px;
+            padding: 2px;
+            gap: 2px;
+        }
+        .goal-btn {
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 0.74rem;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .goal-btn.active {
+            background: var(--accent-cobalt);
+            color: #ffffff;
+        }
+        .build-profile-body {
+            padding: 10px 14px 12px;
+            border-top: 1px solid var(--border-subtle);
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .build-profile-body.collapsed { display: none; }
+        .profile-pills-group {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .merit-pill {
+            padding: 3px 8px;
+            border-radius: 6px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            font-size: 0.73rem;
+            font-weight: 700;
+            font-family: var(--font-mono);
+            color: var(--text-primary);
+            white-space: nowrap;
+        }
+        .rec-bonus-pill {
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: rgba(16, 185, 129, 0.14);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+            color: #34d399;
+            font-size: 0.72rem;
+            font-weight: 800;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        body.light-mode .rec-bonus-pill { color: #047857; }
+        .rec-bonus-pill:hover { background: rgba(16, 185, 129, 0.24); }
 
-        /* Sticky 2-Row Filter Bar */
+        /* 4-Card KPI Summary Strip */
+        .kpi-strip {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+        .kpi-card {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-sm);
+            padding: 10px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            transition: border-color var(--transition-fast), background var(--transition-fast);
+        }
+        .kpi-card.clickable { cursor: pointer; }
+        .kpi-card.clickable:hover {
+            border-color: var(--accent-cobalt-border);
+            background: var(--bg-elevated);
+        }
+        .kpi-label {
+            font-size: 0.71rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-tertiary);
+        }
+        .kpi-value {
+            font-size: 1.05rem;
+            font-weight: 900;
+            font-family: var(--font-mono);
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .kpi-sub {
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        @media (max-width: 960px) {
+            .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+
+        /* Sticky 2-Row Filter & Sort Bar + Presets Strip */
         .sticky-filter-bar {
             position: sticky;
-            top: calc(var(--topbar-height, 54px) + 8px);
+            top: calc(var(--topbar-height, 54px) + 6px);
             z-index: 30;
-            background: rgba(12, 16, 23, 0.94);
+            background: rgba(12, 16, 23, 0.95);
             backdrop-filter: blur(12px);
             border: 1px solid var(--border-default);
             border-radius: var(--radius-md);
-            padding: 12px 14px;
-            margin-bottom: 16px;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+            padding: 10px 14px;
+            margin-bottom: 14px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
             display: flex;
             flex-direction: column;
-            gap: 10px;
+            gap: 8px;
         }
         body.light-mode .sticky-filter-bar {
-            background: rgba(255, 255, 255, 0.95);
+            background: rgba(255, 255, 255, 0.96);
+            box-shadow: 0 6px 20px rgba(15, 23, 42, 0.1);
         }
         .filter-row {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 8px;
             flex-wrap: wrap;
         }
         .filter-row-bottom {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 12px;
+            gap: 8px;
             flex-wrap: wrap;
             padding-top: 8px;
             border-top: 1px solid var(--border-subtle);
         }
+        .presets-strip {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            padding-top: 8px;
+            border-top: 1px solid var(--border-subtle);
+        }
+        .preset-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            border: 1px solid var(--border-default);
+            background: var(--bg-elevated);
+            color: var(--text-secondary);
+            font-size: 0.74rem;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .preset-pill:hover { color: var(--text-primary); border-color: var(--accent-cobalt-border); }
+        .preset-pill.active {
+            background: var(--accent-cobalt-dim);
+            color: #60a5fa;
+            border-color: var(--accent-cobalt-border);
+        }
+        body.light-mode .preset-pill.active { color: #1d4ed8; }
+        .preset-del {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-left: 2px;
+            opacity: 0.7;
+            cursor: pointer;
+        }
+        .preset-del:hover { opacity: 1; color: #ef4444; }
         .search-input-wrap {
             position: relative;
-            flex: 1 1 210px;
-            max-width: 280px;
+            flex: 1 1 180px;
+            max-width: 240px;
         }
         .search-input-wrap input {
             width: 100%;
-            padding: 7px 12px 7px 32px;
+            padding: 6px 10px 6px 30px;
             border-radius: var(--radius-sm);
             border: 1px solid var(--border-default);
             background: var(--bg-elevated);
             color: var(--text-primary);
-            font-size: 0.84rem;
+            font-size: 0.8rem;
             outline: none;
-            transition: border-color var(--transition-fast);
+            box-sizing: border-box;
         }
-        .search-input-wrap input:focus {
-            border-color: var(--accent-cobalt);
-        }
+        .search-input-wrap input:focus { border-color: var(--accent-cobalt); }
         .search-icon {
             position: absolute;
-            left: 10px;
+            left: 9px;
             top: 50%;
             transform: translateY(-50%);
             color: var(--text-tertiary);
-            font-size: 0.85rem;
             pointer-events: none;
+            display: inline-flex;
+        }
+        .compact-num-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 8px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border-default);
+            background: var(--bg-elevated);
+            font-size: 0.76rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+            white-space: nowrap;
+        }
+        .compact-num-wrap input {
+            width: 58px;
+            border: none;
+            background: transparent;
+            color: var(--text-primary);
+            font-family: var(--font-mono);
+            font-size: 0.78rem;
+            font-weight: 700;
+            outline: none;
         }
         .pill-group {
             display: inline-flex;
             align-items: center;
-            gap: 4px;
+            gap: 3px;
             background: var(--bg-elevated);
             padding: 3px;
             border-radius: var(--radius-sm);
@@ -173,45 +383,33 @@
             border: 1px solid transparent;
             background: transparent;
             color: var(--text-secondary);
-            padding: 5px 10px;
+            padding: 4px 9px;
             border-radius: 6px;
-            font-size: 0.78rem;
+            font-size: 0.75rem;
             font-weight: 700;
             cursor: pointer;
-            transition: all var(--transition-fast);
             white-space: nowrap;
         }
-        .filter-pill:hover {
-            color: var(--text-primary);
-            background: rgba(255, 255, 255, 0.05);
-        }
+        .filter-pill:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.05); }
         .filter-pill.active {
             background: var(--accent-cobalt-dim);
             color: #60a5fa;
             border-color: var(--accent-cobalt-border);
         }
-        .filter-pill.rarity-yellow.active {
-            background: rgba(234, 179, 8, 0.16);
-            color: #facc15;
-            border-color: rgba(234, 179, 8, 0.45);
-        }
-        .filter-pill.rarity-orange.active {
-            background: rgba(249, 115, 22, 0.16);
-            color: #fb923c;
-            border-color: rgba(249, 115, 22, 0.45);
-        }
-        .filter-pill.rarity-red.active {
-            background: rgba(239, 68, 68, 0.16);
-            color: #f87171;
-            border-color: rgba(239, 68, 68, 0.45);
-        }
+        body.light-mode .filter-pill.active { color: #1d4ed8; }
+        .filter-pill.rarity-yellow.active { background: rgba(234, 179, 8, 0.16); color: #facc15; border-color: rgba(234, 179, 8, 0.45); }
+        .filter-pill.rarity-orange.active { background: rgba(249, 115, 22, 0.16); color: #fb923c; border-color: rgba(249, 115, 22, 0.45); }
+        .filter-pill.rarity-red.active { background: rgba(239, 68, 68, 0.16); color: #f87171; border-color: rgba(239, 68, 68, 0.45); }
+        body.light-mode .filter-pill.rarity-yellow.active { color: #a16207; }
+        body.light-mode .filter-pill.rarity-orange.active { color: #c2410c; }
+        body.light-mode .filter-pill.rarity-red.active { color: #b91c1c; }
         .filter-select {
-            padding: 6px 10px;
+            padding: 6px 8px;
             border-radius: var(--radius-sm);
             border: 1px solid var(--border-default);
             background: var(--bg-elevated);
             color: var(--text-primary);
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             font-weight: 600;
             outline: none;
             cursor: pointer;
@@ -219,49 +417,39 @@
         .deals-toggle {
             display: inline-flex;
             align-items: center;
-            gap: 8px;
+            gap: 6px;
             cursor: pointer;
-            font-size: 0.8rem;
+            font-size: 0.76rem;
             font-weight: 700;
             color: var(--text-secondary);
-            padding: 5px 10px;
+            padding: 5px 9px;
             border-radius: var(--radius-sm);
             border: 1px solid var(--border-subtle);
             background: var(--bg-elevated);
             user-select: none;
+            white-space: nowrap;
         }
-        .deals-toggle input {
-            accent-color: #10b981;
-            width: 15px;
-            height: 15px;
-            cursor: pointer;
-        }
+        .deals-toggle input { accent-color: #10b981; width: 14px; height: 14px; cursor: pointer; margin: 0; }
         .clear-filters-btn {
             background: none;
             border: none;
             color: var(--text-secondary);
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             font-weight: 700;
             cursor: pointer;
             padding: 4px 8px;
             border-radius: 6px;
+            white-space: nowrap;
         }
-        .clear-filters-btn:hover {
-            color: var(--text-primary);
-            background: var(--bg-elevated);
-        }
+        .clear-filters-btn:hover { color: var(--text-primary); background: var(--bg-elevated); }
 
         /* Main Listings Feed (Spacious 4-Zone Card-Row Layout) */
-        .listings-feed {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-        }
+        .listings-feed { display: flex; flex-direction: column; gap: 12px; }
         .auction-card {
             display: flex;
             align-items: center;
             gap: 16px;
-            padding: 16px;
+            padding: 15px 16px;
             background: var(--bg-surface);
             border: 1px solid var(--border-subtle);
             border-left-width: 3px;
@@ -279,9 +467,8 @@
         .auction-card.rarity-orange { border-left-color: #f97316; }
         .auction-card.rarity-red { border-left-color: #ef4444; }
 
-        /* 4 Zones */
         .zone-identity {
-            flex: 0 0 28%;
+            flex: 0 0 27%;
             min-width: 0;
             display: flex;
             align-items: center;
@@ -311,61 +498,10 @@
             object-fit: contain;
             filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
         }
-        body.light-mode .item-thumb img {
-            filter: none;
-        }
-        .kpi-strip {
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 10px;
-            margin-bottom: 14px;
-        }
-        .kpi-card {
-            background: var(--bg-surface);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-sm);
-            padding: 10px 14px;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-            transition: border-color var(--transition-fast), background var(--transition-fast);
-        }
-        .kpi-card.clickable { cursor: pointer; }
-        .kpi-card.clickable:hover {
-            border-color: var(--accent-cobalt-border);
-            background: var(--bg-elevated);
-        }
-        .kpi-label {
-            font-size: 0.72rem;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: var(--text-tertiary);
-        }
-        .kpi-value {
-            font-size: 1.08rem;
-            font-weight: 900;
-            font-family: var(--font-mono);
-            color: var(--text-primary);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .kpi-sub {
-            font-size: 0.72rem;
-            color: var(--text-secondary);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        @media (max-width: 960px) {
-            .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        }
-        .identity-text {
-            min-width: 0;
-        }
+        body.light-mode .item-thumb img { filter: none; }
+        .identity-text { min-width: 0; }
         .item-title {
-            font-size: 0.96rem;
+            font-size: 0.95rem;
             font-weight: 800;
             color: var(--text-primary);
             white-space: nowrap;
@@ -378,108 +514,59 @@
             gap: 6px;
             flex-wrap: wrap;
             margin-top: 5px;
-            font-size: 0.76rem;
+            font-size: 0.75rem;
             color: var(--text-secondary);
         }
-        .rarity-label {
-            font-weight: 700;
-            text-transform: capitalize;
-        }
+        .rarity-label { font-weight: 700; text-transform: capitalize; }
         .rarity-label.yellow { color: #facc15; }
         .rarity-label.orange { color: #fb923c; }
         .rarity-label.red { color: #f87171; }
+        body.light-mode .rarity-label.yellow { color: #a16207; }
+        body.light-mode .rarity-label.orange { color: #c2410c; }
+        body.light-mode .rarity-label.red { color: #b91c1c; }
         .quality-pill {
             padding: 2px 7px;
             border-radius: 999px;
             background: rgba(255, 255, 255, 0.06);
             border: 1px solid var(--border-subtle);
             font-family: var(--font-mono);
-            font-size: 0.72rem;
+            font-size: 0.71rem;
             font-weight: 700;
             color: var(--text-primary);
         }
+        body.light-mode .quality-pill { background: #f1f5f9; }
 
-        .zone-stats {
-            flex: 0 0 20%;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
-        .stat-row {
-            display: flex;
-            flex-direction: column;
-            gap: 3px;
-        }
+        .zone-stats { flex: 0 0 18%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+        .stat-row { display: flex; flex-direction: column; gap: 3px; }
         .stat-row-head {
             display: flex;
             justify-content: space-between;
-            font-size: 0.74rem;
+            font-size: 0.73rem;
             font-weight: 700;
             font-family: var(--font-mono);
             color: var(--text-secondary);
         }
-        .stat-row-head span:last-child {
-            color: var(--text-primary);
-        }
-        .stat-bar-track {
-            height: 5px;
-            border-radius: 999px;
-            background: rgba(255, 255, 255, 0.07);
-            overflow: hidden;
-        }
-        .stat-bar-fill {
-            height: 100%;
-            border-radius: 999px;
-        }
+        .stat-row-head span:last-child { color: var(--text-primary); }
+        .stat-bar-track { height: 5px; border-radius: 999px; background: rgba(148, 163, 184, 0.16); overflow: hidden; }
+        .stat-bar-fill { height: 100%; border-radius: 999px; }
         .stat-bar-fill.dmg { background: linear-gradient(90deg, #ef4444, #f97316); }
         .stat-bar-fill.acc { background: linear-gradient(90deg, #3b82f6, #06b6d4); }
         .stat-bar-fill.arm { background: linear-gradient(90deg, #10b981, #3b82f6); }
 
-        .zone-bonus {
-            flex: 0 0 24%;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-        .bonus-headline {
-            font-size: 0.9rem;
-            font-weight: 800;
-            color: var(--text-primary);
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            flex-wrap: wrap;
-        }
-        .bonus-secondary {
-            font-size: 0.74rem;
-            color: var(--text-secondary);
-            font-weight: 600;
-        }
-        .bonus-meta {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
-        .tier-badge {
-            padding: 2px 8px;
-            border-radius: 6px;
-            font-size: 0.72rem;
-            font-weight: 800;
-            letter-spacing: 0.03em;
-            text-transform: uppercase;
-        }
+        .zone-bonus { flex: 0 0 23%; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+        .bonus-headline { font-size: 0.89rem; font-weight: 800; color: var(--text-primary); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .bonus-secondary { font-size: 0.73rem; color: var(--text-secondary); font-weight: 600; }
+        .bonus-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+        .tier-badge { padding: 2px 7px; border-radius: 6px; font-size: 0.71rem; font-weight: 800; text-transform: uppercase; white-space: nowrap; }
         .tier-S { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.45); }
         .tier-A { background: rgba(139, 92, 246, 0.18); color: #a78bfa; border: 1px solid rgba(139, 92, 246, 0.45); }
         .tier-B { background: rgba(59, 130, 246, 0.16); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); }
         .tier-C { background: rgba(100, 116, 139, 0.18); color: #94a3b8; border: 1px solid rgba(100, 116, 139, 0.35); }
-        .roll-label {
-            font-size: 0.76rem;
-            font-weight: 600;
-            color: var(--text-secondary);
-        }
+        body.light-mode .tier-S { color: #b45309; }
+        body.light-mode .tier-A { color: #6d28d9; }
+        body.light-mode .tier-B { color: #1d4ed8; }
+        body.light-mode .tier-C { color: #475569; }
+        .roll-label { font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); }
 
         .zone-pricing {
             flex: 1;
@@ -487,115 +574,107 @@
             display: flex;
             flex-direction: column;
             align-items: flex-end;
-            gap: 6px;
+            gap: 4px;
             text-align: right;
         }
         .pricing-top {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 6px;
             justify-content: flex-end;
             flex-wrap: nowrap;
         }
-        .verdict-badge {
-            padding: 3px 9px;
+        .verdict-badge, .fit-badge, .over-budget-badge {
+            padding: 3px 8px;
             border-radius: 999px;
-            font-size: 0.72rem;
+            font-size: 0.7rem;
             font-weight: 800;
             font-family: var(--font-mono);
-            letter-spacing: 0.03em;
+            letter-spacing: 0.02em;
             white-space: nowrap;
         }
-        .verdict-GUARANTEED { background: rgba(16, 185, 129, 0.30); color: #6ee7b7; border: 1px solid #10b981; box-shadow: 0 0 12px rgba(16, 185, 129, 0.25); }
+        .fit-badge { background: rgba(139, 92, 246, 0.2); color: #c4b5fd; border: 1px solid rgba(139, 92, 246, 0.45); }
+        body.light-mode .fit-badge { color: #6d28d9; background: rgba(139, 92, 246, 0.14); }
+        .over-budget-badge { background: rgba(239, 68, 68, 0.12); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.3); }
+        body.light-mode .over-budget-badge { color: #b91c1c; }
+
+        .verdict-GUARANTEED { background: rgba(16, 185, 129, 0.30); color: #6ee7b7; border: 1px solid #10b981; }
         .verdict-BELOWBB { background: rgba(34, 211, 238, 0.18); color: #67e8f9; border: 1px solid rgba(34, 211, 238, 0.45); }
         .verdict-STEAL { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.5); }
         .verdict-GOOD { background: rgba(6, 182, 212, 0.18); color: #22d3ee; border: 1px solid rgba(6, 182, 212, 0.45); }
         .verdict-FAIR { background: rgba(100, 116, 139, 0.18); color: #cbd5e1; border: 1px solid rgba(100, 116, 139, 0.38); }
         .verdict-OVERPRICED { background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.45); }
         .verdict-NOBIDS { background: rgba(148, 163, 184, 0.14); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.35); }
-        body.light-mode .verdict-GUARANTEED { background: rgba(16, 185, 129, 0.18); color: #047857; }
-        body.light-mode .verdict-BELOWBB { background: rgba(6, 182, 212, 0.14); color: #0e7490; }
-        body.light-mode .verdict-STEAL { color: #047857; }
-        body.light-mode .verdict-GOOD { color: #0e7490; }
+        body.light-mode .verdict-GUARANTEED, body.light-mode .verdict-STEAL { color: #047857; background: rgba(16, 185, 129, 0.16); }
+        body.light-mode .verdict-BELOWBB, body.light-mode .verdict-GOOD { color: #0e7490; background: rgba(6, 182, 212, 0.14); }
         body.light-mode .verdict-FAIR { color: #334155; }
         body.light-mode .verdict-OVERPRICED { color: #b91c1c; }
         body.light-mode .verdict-NOBIDS { color: #475569; }
 
         .countdown-pill {
             font-family: var(--font-mono);
-            font-size: 0.76rem;
+            font-size: 0.74rem;
             font-weight: 700;
             color: var(--text-secondary);
             padding: 2px 7px;
             border-radius: 6px;
-            background: rgba(255, 255, 255, 0.04);
+            background: rgba(148, 163, 184, 0.1);
             white-space: nowrap;
         }
-        .countdown-pill.soon { color: #fb923c; background: rgba(249, 115, 22, 0.12); }
+        .countdown-pill.soon { color: #fb923c; background: rgba(249, 115, 22, 0.14); }
         .countdown-pill.urgent { color: #f87171; background: rgba(239, 68, 68, 0.16); }
 
-        .current-bid {
-            font-size: 1.12rem;
-            font-weight: 900;
+        .current-bid { font-size: 1.08rem; font-weight: 900; font-family: var(--font-mono); color: var(--text-primary); letter-spacing: -0.02em; white-space: nowrap; }
+        .melt-metrics {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            justify-content: flex-end;
             font-family: var(--font-mono);
-            color: var(--text-primary);
-            letter-spacing: -0.02em;
-        }
-        .est-worth {
-            font-size: 0.76rem;
-            color: var(--text-secondary);
-            font-family: var(--font-mono);
+            font-size: 0.74rem;
+            font-weight: 700;
             white-space: nowrap;
         }
-        .bb-floor-line {
-            font-size: 0.72rem;
-            color: var(--text-tertiary);
-            font-family: var(--font-mono);
-        }
+        .melt-pos { color: #34d399; }
+        .melt-neg { color: var(--text-tertiary); }
+        body.light-mode .melt-pos { color: #047857; }
+        .est-worth { font-size: 0.74rem; color: var(--text-secondary); font-family: var(--font-mono); white-space: nowrap; }
+        .bb-floor-line { font-size: 0.71rem; color: var(--text-tertiary); font-family: var(--font-mono); white-space: nowrap; }
         .open-torn-btn {
             display: inline-flex;
             align-items: center;
             gap: 5px;
-            padding: 5px 10px;
+            padding: 4px 10px;
             border-radius: 6px;
             border: 1px solid var(--border-default);
             background: var(--bg-elevated);
             color: var(--text-primary);
-            font-size: 0.76rem;
+            font-size: 0.74rem;
             font-weight: 700;
             text-decoration: none;
-            transition: all var(--transition-fast);
+            white-space: nowrap;
+            margin-top: 2px;
         }
-        .open-torn-btn:hover {
-            border-color: var(--accent-cobalt);
-            color: #60a5fa;
-        }
+        .open-torn-btn:hover { border-color: var(--accent-cobalt); color: #60a5fa; }
 
-        /* Skeleton & Empty States */
         .skeleton-card {
-            height: 92px;
+            height: 98px;
             border-radius: var(--radius-md);
             background: linear-gradient(90deg, var(--bg-surface) 25%, var(--bg-elevated) 50%, var(--bg-surface) 75%);
             background-size: 200% 100%;
             animation: shimmer 1.4s infinite;
             border: 1px solid var(--border-subtle);
         }
-        @keyframes shimmer {
-            0% { background-position: 200% 0; }
-            100% { background-position: -200% 0; }
-        }
+        @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
         .empty-state {
             text-align: center;
-            padding: 56px 20px;
+            padding: 52px 20px;
             background: var(--bg-surface);
             border: 1px dashed var(--border-default);
             border-radius: var(--radius-md);
             color: var(--text-secondary);
         }
-        .empty-state h3 {
-            margin: 0 0 8px;
-            color: var(--text-primary);
-        }
+        .empty-state h3 { margin: 0 0 8px; color: var(--text-primary); }
 
         /* Slide-Over Detail Drawer */
         .drawer-backdrop {
@@ -607,11 +686,9 @@
             display: none;
             justify-content: flex-end;
         }
-        .drawer-backdrop.open {
-            display: flex;
-        }
+        .drawer-backdrop.open { display: flex; }
         .detail-drawer {
-            width: min(460px, 100vw);
+            width: min(470px, 100vw);
             height: 100%;
             background: var(--bg-surface);
             border-left: 1px solid var(--border-default);
@@ -621,10 +698,7 @@
             overflow-y: auto;
             animation: slideInRight 0.2s ease-out;
         }
-        @keyframes slideInRight {
-            from { transform: translateX(30px); opacity: 0.4; }
-            to { transform: translateX(0); opacity: 1; }
-        }
+        @keyframes slideInRight { from { transform: translateX(30px); opacity: 0.4; } to { transform: translateX(0); opacity: 1; } }
         .drawer-header {
             padding: 18px 20px;
             border-bottom: 1px solid var(--border-subtle);
@@ -645,65 +719,22 @@
             padding: 6px 10px;
             cursor: pointer;
             font-weight: 700;
-        }
-        .drawer-body {
-            padding: 18px 20px 28px;
-            display: flex;
-            flex-direction: column;
-            gap: 18px;
-        }
-        .drawer-section {
-            background: var(--bg-elevated);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-sm);
-            padding: 14px;
-        }
-        .drawer-section h4 {
-            margin: 0 0 10px;
-            font-size: 0.78rem;
-            text-transform: uppercase;
-            letter-spacing: 0.06em;
-            color: var(--text-tertiary);
-        }
-        .breakdown-row {
-            display: flex;
-            justify-content: space-between;
-            font-size: 0.84rem;
-            padding: 5px 0;
-            border-bottom: 1px solid var(--border-subtle);
-        }
-        .breakdown-row:last-child {
-            border-bottom: none;
-            font-weight: 800;
-            padding-top: 8px;
-        }
-        .history-row {
-            display: flex;
-            justify-content: space-between;
+            display: inline-flex;
             align-items: center;
-            gap: 10px;
-            padding: 8px 0;
-            border-bottom: 1px solid var(--border-subtle);
-            font-size: 0.82rem;
+            justify-content: center;
         }
+        .drawer-body { padding: 18px 20px 28px; display: flex; flex-direction: column; gap: 16px; }
+        .drawer-section { background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 14px; }
+        .drawer-section h4 { margin: 0 0 10px; font-size: 0.77rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-tertiary); }
+        .breakdown-row { display: flex; justify-content: space-between; font-size: 0.83rem; padding: 5px 0; border-bottom: 1px solid var(--border-subtle); }
+        .breakdown-row:last-child { border-bottom: none; font-weight: 800; padding-top: 8px; }
+        .history-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); font-size: 0.82rem; }
         .history-row:last-child { border-bottom: none; }
 
-        /* Responsive */
-        @media (max-width: 960px) {
-            .auction-card {
-                flex-direction: column;
-                align-items: stretch;
-                gap: 12px;
-            }
-            .zone-identity, .zone-stats, .zone-bonus, .zone-pricing {
-                flex: none;
-                width: 100%;
-                align-items: flex-start;
-                text-align: left;
-            }
-            .pricing-top {
-                justify-content: flex-start;
-            }
+        @media (max-width: 1020px) {
+            .auction-card { flex-direction: column; align-items: stretch; gap: 12px; }
+            .zone-identity, .zone-stats, .zone-bonus, .zone-pricing { flex: none; width: 100%; align-items: flex-start; text-align: left; }
+            .pricing-top, .melt-metrics { justify-content: flex-start; flex-wrap: wrap; }
         }
     </style>
 </head>
@@ -759,17 +790,26 @@
                     <span class="pulse-indicator"></span>
                     <span id="global-ws-status">LIVE WS</span>
                 </div>
-                <button class="btn btn-secondary btn-sm" onclick="openGlobalSettings ? openGlobalSettings() : openSettings()" title="Settings" style="padding:4px 8px;">⚙️</button>
+                <button class="btn btn-secondary btn-sm" onclick="openGlobalSettings ? openGlobalSettings() : openSettings()" title="Settings" aria-label="Settings" style="padding:4px 8px;display:inline-flex;align-items:center;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </button>
             </div>
         </header>
 
         <main class="main-content">
             <div class="auction-header">
                 <div class="auction-header-left">
-                    <h1><span>🔨</span> Auction House Tracker</h1>
-                    <p>Live RW Weapon &amp; Armor Deal Scanner</p>
+                    <h1>
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 12.5-8 8a2.119 2.119 0 1 1-3-3l8-8"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/></svg>
+                        <span>Auction House Tracker</span>
+                    </h1>
+                    <p>Live RW Weapon &amp; Armor Deal Scanner · BB-Melt Arbitrage &amp; Build Matchmaker</p>
                 </div>
                 <div class="auction-header-right">
+                    <div class="bb-rate-chip" id="live-bb-chip" title="Live Big Al's Bunker Buck rate from Torn RW Caches">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></svg>
+                        <span id="live-bb-text">$6.00M / BB</span>
+                    </div>
                     <div class="live-status-pill" id="live-updated-pill">
                         <span class="live-dot"></span>
                         <span id="updated-ago-text">Loading...</span>
@@ -781,6 +821,52 @@
                     </button>
                 </div>
             </div>
+
+            <!-- Feature 4: Collapsible My Build & Merit Profile -->
+            <section class="build-profile-panel" id="build-profile-panel">
+                <div class="build-profile-head" onclick="toggleBuildPanel()">
+                    <div class="build-profile-title">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        <span>My Build &amp; Merit Profile</span>
+                        <span class="archetype-badge" id="build-archetype-badge">Balanced / Hybrid</span>
+                        <span id="build-scope-note" style="font-size:0.73rem;color:var(--text-secondary);font-weight:600;"></span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:10px;" onclick="event.stopPropagation()">
+                        <div class="goal-seg" role="group" aria-label="Playstyle Goal">
+                            <button type="button" class="goal-btn active" data-goal="war" onclick="setGoalMode('war')">Ranked War</button>
+                            <button type="button" class="goal-btn" data-goal="1v1" onclick="setGoalMode('1v1')">1v1 Combat</button>
+                            <button type="button" class="goal-btn" data-goal="mug" onclick="setGoalMode('mug')">Mugging</button>
+                        </div>
+                        <button type="button" class="clear-filters-btn" onclick="toggleBuildPanel()" aria-label="Toggle Build Profile">
+                            <svg id="build-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="build-profile-body" id="build-profile-body">
+                    <div class="profile-pills-group" id="top-merits-pills"></div>
+                    <div class="profile-pills-group" id="recommended-bonus-pills"></div>
+                    <div class="profile-pills-group" id="manual-build-controls" style="display:none;">
+                        <select id="manual-archetype" class="filter-select" onchange="onManualProfileChange()" title="Manual Stat Archetype">
+                            <option value="Balanced">Archetype: Balanced</option>
+                            <option value="Dex Primary">Archetype: Dex Primary / Dodge</option>
+                            <option value="Def Primary">Archetype: Def Primary / Tank</option>
+                            <option value="Glass Cannon">Archetype: Glass Cannon</option>
+                        </select>
+                        <select id="manual-weapon-class" class="filter-select" onchange="onManualProfileChange()" title="Manual Top Weapon Mastery">
+                            <option value="">Top Class: Auto</option>
+                            <option value="Rifles">Mastery: Rifles</option>
+                            <option value="Heavy Artillery">Mastery: Heavy Artillery</option>
+                            <option value="SMGs">Mastery: SMGs</option>
+                            <option value="Shotguns">Mastery: Shotguns</option>
+                            <option value="Pistols">Mastery: Pistols</option>
+                            <option value="Piercing">Mastery: Piercing</option>
+                            <option value="Slashing">Mastery: Slashing</option>
+                            <option value="Clubbing">Mastery: Clubbing</option>
+                            <option value="Mechanical">Mastery: Mechanical</option>
+                        </select>
+                    </div>
+                </div>
+            </section>
 
             <!-- 4-Card KPI Summary Strip -->
             <div class="kpi-strip">
@@ -806,21 +892,52 @@
                 </div>
             </div>
 
-            <!-- Sticky Filter & Sort Bar -->
+            <!-- Sticky 2-Row Filter & Sort Bar + Saved Presets Strip -->
             <div class="sticky-filter-bar">
+                <!-- Row 1: Search, Bonus + Min %, Class/Set, Rarity, Sort -->
                 <div class="filter-row">
                     <div class="search-input-wrap">
-                        <span class="search-icon">🔍</span>
+                        <span class="search-icon">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        </span>
                         <input type="text" id="filter-search" placeholder="Search ArmaLite, Enfield, Riot..." oninput="applyFiltersAndRender()">
                     </div>
 
-                    <div class="pill-group" id="category-pills">
-                        <button type="button" class="filter-pill active" data-cat="All" onclick="setCategory('All')">All</button>
-                        <button type="button" class="filter-pill" data-cat="Primary" onclick="setCategory('Primary')">Primary</button>
-                        <button type="button" class="filter-pill" data-cat="Secondary" onclick="setCategory('Secondary')">Secondary</button>
-                        <button type="button" class="filter-pill" data-cat="Melee" onclick="setCategory('Melee')">Melee</button>
-                        <button type="button" class="filter-pill" data-cat="Armor" onclick="setCategory('Armor')">Armor</button>
-                    </div>
+                    <select id="filter-bonus" class="filter-select" onchange="applyFiltersAndRender()">
+                        <option value="">All Bonuses</option>
+                    </select>
+
+                    <label class="compact-num-wrap" title="Minimum Bonus %">
+                        <span>Min %</span>
+                        <input type="number" id="filter-min-bonus" min="0" max="200" placeholder="0" oninput="applyFiltersAndRender()">
+                    </label>
+
+                    <select id="filter-class" class="filter-select" onchange="applyFiltersAndRender()">
+                        <option value="">All Classes &amp; Sets</option>
+                        <optgroup label="Weapon Classes">
+                            <option value="Rifles">Rifles</option>
+                            <option value="Heavy Artillery">Heavy Artillery</option>
+                            <option value="Machine Guns">Machine Guns</option>
+                            <option value="SMGs">SMGs</option>
+                            <option value="Shotguns">Shotguns</option>
+                            <option value="Pistols">Pistols</option>
+                            <option value="Piercing">Piercing</option>
+                            <option value="Slashing">Slashing</option>
+                            <option value="Clubbing">Clubbing</option>
+                            <option value="Mechanical">Mechanical</option>
+                        </optgroup>
+                        <optgroup label="Armor Sets">
+                            <option value="EOD Armor">EOD Armor</option>
+                            <option value="Sentinel Armor">Sentinel Armor</option>
+                            <option value="Vanguard Armor">Vanguard Armor</option>
+                            <option value="Marauder Armor">Marauder Armor</option>
+                            <option value="Delta Armor">Delta Armor</option>
+                            <option value="Assault Armor">Assault Armor</option>
+                            <option value="Riot Armor">Riot Armor</option>
+                            <option value="Dune Armor">Dune Armor</option>
+                            <option value="Spectre Armor">Spectre Armor</option>
+                        </optgroup>
+                    </select>
 
                     <div class="pill-group" id="rarity-pills">
                         <button type="button" class="filter-pill rarity-yellow" data-rarity="yellow" onclick="toggleRarity('yellow')">Yellow</button>
@@ -828,40 +945,66 @@
                         <button type="button" class="filter-pill rarity-red" data-rarity="red" onclick="toggleRarity('red')">Red</button>
                     </div>
 
-                    <select id="filter-bonus" class="filter-select" onchange="applyFiltersAndRender()">
-                        <option value="">All Bonuses</option>
+                    <select id="sort-select" class="filter-select" onchange="applyFiltersAndRender()">
+                        <option value="ending">Sort: Ending Soonest</option>
+                        <option value="deal">Sort: Best Deal (% Under Value)</option>
+                        <option value="bb_profit">Sort: Highest BB Melt Profit ($)</option>
+                        <option value="bb_roi">Sort: Best BB ROI (%)</option>
+                        <option value="build_fit">Sort: Best Build Fit</option>
+                        <option value="bid_asc">Sort: Lowest Bid</option>
+                        <option value="est_desc">Sort: Highest Est. Value</option>
+                        <option value="quality_desc">Sort: Highest Quality %</option>
                     </select>
-
-                    <label class="deals-toggle">
-                        <input type="checkbox" id="filter-deals-only" onchange="applyFiltersAndRender()">
-                        <span>Deals Only</span>
-                    </label>
-
-                    <label class="deals-toggle">
-                        <input type="checkbox" id="filter-hide-unbid" onchange="applyFiltersAndRender()">
-                        <span>Hide Unbid ($0)</span>
-                    </label>
-
-                    <label class="deals-toggle">
-                        <input type="checkbox" id="filter-ending-soon" onchange="applyFiltersAndRender()">
-                        <span>Ending &lt; 15m</span>
-                    </label>
                 </div>
 
+                <!-- Row 2: Budget + Within Budget, Target Margin, Toggles, Clear -->
                 <div class="filter-row-bottom">
-                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                        <label for="sort-select" style="font-size:0.78rem;font-weight:700;color:var(--text-tertiary);text-transform:uppercase;">Sort:</label>
-                        <select id="sort-select" class="filter-select" onchange="applyFiltersAndRender()">
-                            <option value="ending">Ending Soonest</option>
-                            <option value="deal">Best Deal (% Under Value)</option>
-                            <option value="bid_asc">Lowest Bid</option>
-                            <option value="est_desc">Highest Est. Value</option>
-                            <option value="quality_desc">Highest Quality %</option>
-                        </select>
-                        <span id="visible-count-label" style="font-size:0.78rem;color:var(--text-secondary);font-family:var(--font-mono);"></span>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <label class="compact-num-wrap" title="Supports shorthand like 250m or 1.2b">
+                            <span>Budget</span>
+                            <input type="text" id="filter-budget" placeholder="e.g. 250m" oninput="onBudgetInput()" style="width:74px;">
+                        </label>
+                        <button type="button" class="filter-pill" id="btn-use-cash" onclick="useWalletCash()" title="Sync Liquid Cash from Torn" style="border:1px solid var(--border-default);background:var(--bg-elevated);">Use Cash</button>
+
+                        <label class="deals-toggle">
+                            <input type="checkbox" id="filter-within-budget" onchange="applyFiltersAndRender()">
+                            <span>Within Budget</span>
+                        </label>
+
+                        <label class="compact-num-wrap" title="Target Profit Margin for Max Safe Bid">
+                            <span>Margin %</span>
+                            <input type="number" id="filter-margin-pct" min="0" max="80" value="10" oninput="onMarginChange()" style="width:42px;">
+                        </label>
+
+                        <label class="deals-toggle">
+                            <input type="checkbox" id="filter-deals-only" onchange="applyFiltersAndRender()">
+                            <span>Deals Only</span>
+                        </label>
+
+                        <label class="deals-toggle">
+                            <input type="checkbox" id="filter-hide-unbid" onchange="applyFiltersAndRender()">
+                            <span>Hide $0 Unbid</span>
+                        </label>
+
+                        <label class="deals-toggle">
+                            <input type="checkbox" id="filter-ending-soon" onchange="applyFiltersAndRender()">
+                            <span>Ending &lt; 15m</span>
+                        </label>
+
+                        <label class="deals-toggle">
+                            <input type="checkbox" id="filter-best-for-me" onchange="applyFiltersAndRender()">
+                            <span>Best For Me (70%+)</span>
+                        </label>
                     </div>
-                    <button type="button" class="clear-filters-btn" onclick="clearAllFilters()">Clear Filters</button>
+
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <span id="visible-count-label" style="font-size:0.75rem;color:var(--text-secondary);font-family:var(--font-mono);white-space:nowrap;"></span>
+                        <button type="button" class="clear-filters-btn" onclick="clearAllFilters()">Clear Filters</button>
+                    </div>
                 </div>
+
+                <!-- Saved Sniper Presets Strip -->
+                <div class="presets-strip" id="presets-strip"></div>
             </div>
 
             <!-- Main Listings Feed -->
@@ -883,17 +1026,71 @@
                     <div id="drawer-item-title" style="font-size:1.1rem;font-weight:800;color:var(--text-primary);">Item Details</div>
                     <div id="drawer-item-sub" style="font-size:0.8rem;color:var(--text-secondary);margin-top:3px;"></div>
                 </div>
-                <button type="button" class="drawer-close" onclick="closeDetailDrawer()">✕</button>
+                <button type="button" class="drawer-close" onclick="closeDetailDrawer()" aria-label="Close drawer">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
             </div>
             <div class="drawer-body" id="drawer-body"></div>
         </aside>
     </div>
 
     <script>
+        const PRESETS_STORAGE_KEY = 'factionos_auction_presets_v1';
+        const PROFILE_CACHE_KEY = 'factionos_auction_profile_v1';
+        const SETTINGS_STORAGE_KEY = 'factionos_auction_prefs_v1';
+
+        const KNOWN_BONUSES = [
+            'Warlord', 'Revitalize', 'Execute', 'Plunder', 'Puncture', 'Eviscerate',
+            'Quicken', 'Empower', 'Deadeye', 'Expose', 'Bleed', 'Slow', 'Weaken',
+            'Wither', 'Specialist', 'Powerful', 'Sure Shot', 'Impenetrable',
+            'Impregnable', 'Insurmountable', 'Sentinel', 'Invulnerable', 'Impassable',
+            'Imperviable', 'Imperceptible', 'Parry', 'Penetrate', 'Berserk', 'Grace',
+            'Frenzy', 'Focus', 'Motivation', 'Assassinate', 'Disarm', 'Cripple',
+            'Crusher', 'Stun', 'Bloodlust', 'Throttle', 'Conserve', 'Deadly', 'Stricken'
+        ];
+
+        const BUILTIN_PRESETS = [
+            {
+                id: 'builtin_bb_arb',
+                name: 'BB Melt Arb',
+                builtin: true,
+                state: { sort: 'bb_profit', hideUnbid: true, minMeltPositive: true }
+            },
+            {
+                id: 'builtin_warlord_rev',
+                name: 'Warlord / Rev Hunt',
+                builtin: true,
+                state: { bonusMulti: ['Warlord', 'Revitalize'], sort: 'deal', hideUnbid: false }
+            },
+            {
+                id: 'builtin_ending_deals',
+                name: 'Ending Soon Deals',
+                builtin: true,
+                state: { maxMinutes: 20, dealsOnly: true, hideUnbid: true, sort: 'ending' }
+            }
+        ];
+
         let allListings = [];
         let lastUpdatedMs = 0;
-        let activeCategory = 'All';
+        let liveBBValue = 6_000_000;
         let activeRarities = new Set();
+        let activePresetId = null;
+        let activeBonusMulti = null;
+        let activeMaxMinutes = null;
+        let requirePositiveMelt = false;
+
+        let userProfile = {
+            authenticated: false,
+            scopeLimited: false,
+            money: null,
+            battlestats: null,
+            merits: null
+        };
+        let goalMode = 'war';
+        let manualArchetype = 'Balanced';
+        let manualWeaponClass = '';
+        let budgetAmount = 0;
+        let targetMarginPct = 10;
 
         function escHtml(s) {
             return String(s || '')
@@ -904,15 +1101,26 @@
         }
 
         function fmtMoney(n) {
-            return '$' + Number(n || 0).toLocaleString('en-US');
+            return '$' + Math.round(Number(n || 0)).toLocaleString('en-US');
         }
 
         function fmtCompactMoney(n) {
-            const v = Number(n || 0);
-            if (v >= 1_000_000_000) return '$' + (v / 1_000_000_000).toFixed(2).replace(/\.00$/, '') + 'B';
-            if (v >= 1_000_000) return '$' + (v / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
-            if (v >= 1_000) return '$' + (v / 1_000).toFixed(0) + 'K';
-            return '$' + v.toLocaleString('en-US');
+            const abs = Math.abs(Number(n || 0));
+            const sign = Number(n || 0) < 0 ? '-' : '';
+            if (abs >= 1_000_000_000) return sign + '$' + (abs / 1_000_000_000).toFixed(2).replace(/\.00$/, '') + 'B';
+            if (abs >= 1_000_000) return sign + '$' + (abs / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M';
+            if (abs >= 1_000) return sign + '$' + (abs / 1_000).toFixed(0) + 'K';
+            return sign + '$' + abs.toLocaleString('en-US');
+        }
+
+        function parseShorthandMoney(raw) {
+            const clean = String(raw || '').trim().toLowerCase().replace(/[$,\s]/g, '');
+            if (!clean) return 0;
+            const m = clean.match(/^([0-9]*\.?[0-9]+)(k|m|b|t)?$/);
+            if (!m) return Number(clean) || 0;
+            const num = parseFloat(m[1]);
+            const mult = m[2] === 'k' ? 1e3 : m[2] === 'm' ? 1e6 : m[2] === 'b' ? 1e9 : m[2] === 't' ? 1e12 : 1;
+            return Math.round(num * mult);
         }
 
         function fmtCountdown(endTs) {
@@ -926,20 +1134,49 @@
             if (d > 0) text = `${d}d ${h}h`;
             else if (h > 0) text = `${h}h ${m}m`;
             else text = `${m}m ${s}s`;
-
             let cls = '';
             if (diff < 600) cls = 'urgent';
             else if (diff < 3600) cls = 'soon';
             return { text, cls };
         }
 
+        function savePrefs() {
+            try {
+                localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({
+                    targetMarginPct,
+                    goalMode,
+                    manualArchetype,
+                    manualWeaponClass,
+                    budgetText: document.getElementById('filter-budget')?.value || ''
+                }));
+            } catch (_) {}
+        }
+
+        function loadPrefs() {
+            try {
+                const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+                if (!raw) return;
+                const p = JSON.parse(raw);
+                if (p.targetMarginPct !== undefined) {
+                    targetMarginPct = Math.max(0, Math.min(80, Number(p.targetMarginPct) || 10));
+                    const mEl = document.getElementById('filter-margin-pct');
+                    if (mEl) mEl.value = String(targetMarginPct);
+                }
+                if (p.goalMode) goalMode = p.goalMode;
+                if (p.manualArchetype) manualArchetype = p.manualArchetype;
+                if (p.manualWeaponClass !== undefined) manualWeaponClass = p.manualWeaponClass;
+                if (p.budgetText) {
+                    const bEl = document.getElementById('filter-budget');
+                    if (bEl) bEl.value = p.budgetText;
+                    budgetAmount = parseShorthandMoney(p.budgetText);
+                }
+            } catch (_) {}
+        }
+
         function updateLastUpdatedText() {
             const el = document.getElementById('updated-ago-text');
             if (!el) return;
-            if (!lastUpdatedMs) {
-                el.textContent = 'Syncing...';
-                return;
-            }
+            if (!lastUpdatedMs) { el.textContent = 'Syncing...'; return; }
             const sec = Math.max(0, Math.floor((Date.now() - lastUpdatedMs) / 1000));
             el.textContent = sec < 60 ? `Updated ${sec}s ago` : `Updated ${Math.floor(sec / 60)}m ago`;
         }
@@ -953,11 +1190,391 @@
             });
         }
 
+        // ── Feature 4: Personalized Build & Merit Matchmaker ──
+        function detectBuildSummary() {
+            const bs = userProfile.battlestats;
+            let archetype = manualArchetype || 'Balanced';
+            let archetypeDetail = 'Manual Profile';
+            if (bs && bs.total > 0) {
+                const dexPct = bs.dexterity / bs.total;
+                const defPct = bs.defense / bs.total;
+                const burstPct = (bs.strength + bs.speed) / bs.total;
+                if (dexPct >= 0.35) {
+                    archetype = 'Dex Primary';
+                    archetypeDetail = `Dex Primary (${Math.round(dexPct * 100)}% Dex)`;
+                } else if (defPct >= 0.35) {
+                    archetype = 'Def Primary';
+                    archetypeDetail = `Def Primary (${Math.round(defPct * 100)}% Def)`;
+                } else if (burstPct >= 0.65) {
+                    archetype = 'Glass Cannon';
+                    archetypeDetail = `Glass Cannon (${Math.round(burstPct * 100)}% Str+Spd)`;
+                } else {
+                    archetype = 'Balanced';
+                    archetypeDetail = 'Balanced / Hybrid';
+                }
+            } else {
+                archetypeDetail = `${archetype} (Manual)`;
+            }
+
+            const merits = userProfile.merits || {};
+            const masteryMap = {
+                'Rifles': Number(merits['Rifle Mastery'] || 0),
+                'Heavy Artillery': Number(merits['Heavy Artillery Mastery'] || 0),
+                'Machine Guns': Number(merits['Machine Gun Mastery'] || 0),
+                'SMGs': Number(merits['SMG Mastery'] || 0),
+                'Shotguns': Number(merits['Shotgun Mastery'] || 0),
+                'Pistols': Number(merits['Pistol Mastery'] || 0),
+                'Clubbing': Number(merits['Club Mastery'] || 0),
+                'Piercing': Number(merits['Piercing Mastery'] || 0),
+                'Slashing': Number(merits['Slashing Mastery'] || 0),
+                'Mechanical': Number(merits['Mechanical Mastery'] || 0)
+            };
+            const critMerits = Number(merits['Critical Hit Rate'] || 0);
+            const hospMerits = Number(merits['Hospitalizing'] || 0);
+            const lifeMerits = Number(merits['Life Points'] || 0);
+
+            if (manualWeaponClass && (!userProfile.merits || userProfile.scopeLimited)) {
+                masteryMap[manualWeaponClass] = 10;
+            }
+
+            const topMasteries = Object.entries(masteryMap)
+                .filter(([, v]) => v > 0)
+                .sort((a, b) => b[1] - a[1]);
+
+            return { archetype, archetypeDetail, masteryMap, topMasteries, critMerits, hospMerits, lifeMerits };
+        }
+
+        function getRecommendedBonuses(archetype, goal, critMerits) {
+            const set = new Set();
+            if (goal === 'war') {
+                ['Warlord', 'Revitalize', 'Execute', 'Stricken', 'Impenetrable'].forEach(b => set.add(b));
+            } else if (goal === 'mug') {
+                ['Plunder', 'Execute', 'Deadeye', 'Eviscerate', 'Quicken'].forEach(b => set.add(b));
+            } else {
+                if (archetype === 'Dex Primary') ['Quicken', 'Eviscerate', 'Empower', 'Puncture'].forEach(b => set.add(b));
+                else if (archetype === 'Def Primary') ['Impenetrable', 'Invulnerable', 'Slow', 'Bleed', 'Weaken', 'Wither'].forEach(b => set.add(b));
+                else if (archetype === 'Glass Cannon') ['Execute', 'Deadeye', 'Puncture', 'Frenzy'].forEach(b => set.add(b));
+                else ['Specialist', 'Powerful', 'Grace', 'Empower'].forEach(b => set.add(b));
+            }
+            if (critMerits >= 7) { set.add('Deadeye'); set.add('Expose'); }
+            return [...set].slice(0, 6);
+        }
+
+        function scoreItemBuildFit(item, build) {
+            let score = 25;
+            const reasons = [];
+
+            // 1. Weapon Mastery Match (up to +32)
+            const masteryLvl = build.masteryMap[item.weaponClass] || 0;
+            if (item.category !== 'Armor' && masteryLvl > 0) {
+                const pts = Math.round((masteryLvl / 10) * 32);
+                score += pts;
+                if (masteryLvl >= 7) reasons.push(`Matches your ${masteryLvl}/10 ${item.weaponClass} Mastery`);
+            } else if (item.category === 'Armor') {
+                score += 18;
+            }
+
+            // 2. Combat Merit Synergy (Crit Rate -> Deadeye/Expose/High ACC)
+            const bonusNames = (item.bonuses || []).map(b => b.name);
+            if (build.critMerits >= 7) {
+                if (bonusNames.includes('Deadeye') || bonusNames.includes('Expose')) {
+                    score += 18;
+                    reasons.push(`${bonusNames.find(b => b === 'Deadeye' || b === 'Expose')} synergizes with ${build.critMerits}/10 Crit Merits`);
+                } else if (Number(item.stats?.accuracy || 0) >= 60) {
+                    score += 8;
+                }
+            }
+
+            // 3. Stat Archetype + Goal Mode Synergy (up to +30)
+            const warPool = new Set(['Warlord', 'Revitalize', 'Execute', 'Stricken', 'Impenetrable', 'Sentinel']);
+            const mugPool = new Set(['Plunder', 'Execute', 'Eviscerate', 'Deadeye', 'Quicken']);
+            const archPools = {
+                'Dex Primary': new Set(['Quicken', 'Eviscerate', 'Empower', 'Puncture', 'Grace']),
+                'Def Primary': new Set(['Slow', 'Bleed', 'Weaken', 'Wither', 'Impenetrable', 'Invulnerable', 'Sentinel', 'Impassable']),
+                'Glass Cannon': new Set(['Execute', 'Deadeye', 'Puncture', 'Frenzy', 'Expose']),
+                'Balanced': new Set(['Specialist', 'Powerful', 'Grace', 'Empower', 'Quicken', 'Impenetrable'])
+            };
+
+            let goalMatched = false;
+            for (const b of (item.bonuses || [])) {
+                if (goalMode === 'war' && warPool.has(b.name)) {
+                    score += 24;
+                    reasons.push(`${b.name} excels in Ranked War mode`);
+                    goalMatched = true;
+                    break;
+                }
+                if (goalMode === 'mug' && mugPool.has(b.name)) {
+                    score += 24;
+                    reasons.push(`${b.name} fits Mugging bursts`);
+                    goalMatched = true;
+                    break;
+                }
+                if (goalMode === '1v1' && archPools[build.archetype]?.has(b.name)) {
+                    score += 24;
+                    reasons.push(`${b.name} fits ${build.archetype} in 1v1 Mode`);
+                    goalMatched = true;
+                    break;
+                }
+            }
+            if (!goalMatched && archPools[build.archetype]?.has(item.bonus_name)) {
+                score += 14;
+                reasons.push(`${item.bonus_name} aligns with ${build.archetype}`);
+            }
+
+            // 4. Roll & Dual-Bonus Uplift
+            if (item.bonusRating?.rollStrength === 'High Roll') {
+                score += 8;
+                reasons.push(`High roll (${item.bonus_value}%)`);
+            }
+            if ((item.bonuses || []).length >= 2) {
+                score += 6;
+                reasons.push('Dual-bonus synergy');
+            }
+
+            score = Math.max(0, Math.min(100, Math.round(score)));
+            return { score, reasons };
+        }
+
+        function renderBuildProfileBar() {
+            const build = detectBuildSummary();
+            const archBadge = document.getElementById('build-archetype-badge');
+            const scopeNote = document.getElementById('build-scope-note');
+            const meritsEl = document.getElementById('top-merits-pills');
+            const recEl = document.getElementById('recommended-bonus-pills');
+            const manualWrap = document.getElementById('manual-build-controls');
+
+            if (archBadge) archBadge.textContent = build.archetypeDetail;
+            if (scopeNote) {
+                scopeNote.textContent = userProfile.scopeLimited
+                    ? '(Limited key scope — manual build overrides active)'
+                    : (userProfile.authenticated ? '(Live Torn profile synced)' : '(Guest mode — connect key or pick build)');
+            }
+            if (manualWrap) {
+                manualWrap.style.display = (userProfile.scopeLimited || !userProfile.battlestats) ? 'flex' : 'none';
+                const ma = document.getElementById('manual-archetype');
+                const mw = document.getElementById('manual-weapon-class');
+                if (ma) ma.value = manualArchetype;
+                if (mw) mw.value = manualWeaponClass;
+            }
+
+            if (meritsEl) {
+                const pills = [];
+                build.topMasteries.slice(0, 3).forEach(([cls, lvl]) => {
+                    pills.push(`<span class="merit-pill">${escHtml(cls)} ${lvl}/10</span>`);
+                });
+                if (build.critMerits > 0) pills.push(`<span class="merit-pill">Crit ${build.critMerits}/10</span>`);
+                if (build.hospMerits > 0) pills.push(`<span class="merit-pill">Hosp ${build.hospMerits}/10</span>`);
+                meritsEl.innerHTML = pills.length
+                    ? `<span style="font-size:0.72rem;font-weight:800;color:var(--text-tertiary);text-transform:uppercase;">Top Merits:</span>` + pills.join('')
+                    : `<span style="font-size:0.74rem;color:var(--text-secondary);">No merit data — use manual overrides</span>`;
+            }
+
+            const recs = getRecommendedBonuses(build.archetype, goalMode, build.critMerits);
+            if (recEl) {
+                recEl.innerHTML = `<span style="font-size:0.72rem;font-weight:800;color:var(--text-tertiary);text-transform:uppercase;">Recommended:</span>` +
+                    recs.map(b => `<button type="button" class="rec-bonus-pill" onclick="filterByRecommendedBonus('${escHtml(b)}')">${escHtml(b)}</button>`).join('');
+            }
+
+            document.querySelectorAll('.goal-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.goal === goalMode);
+            });
+        }
+
+        function setGoalMode(mode) {
+            goalMode = mode;
+            savePrefs();
+            renderBuildProfileBar();
+            applyFiltersAndRender();
+        }
+
+        function onManualProfileChange() {
+            manualArchetype = document.getElementById('manual-archetype')?.value || 'Balanced';
+            manualWeaponClass = document.getElementById('manual-weapon-class')?.value || '';
+            savePrefs();
+            renderBuildProfileBar();
+            applyFiltersAndRender();
+        }
+
+        function filterByRecommendedBonus(bonusName) {
+            activeBonusMulti = null;
+            activePresetId = null;
+            const sel = document.getElementById('filter-bonus');
+            if (sel) sel.value = bonusName;
+            renderPresetsStrip();
+            applyFiltersAndRender();
+        }
+
+        function toggleBuildPanel() {
+            const body = document.getElementById('build-profile-body');
+            const chev = document.getElementById('build-chevron');
+            if (!body) return;
+            const collapsed = body.classList.toggle('collapsed');
+            if (chev) chev.style.transform = collapsed ? 'rotate(180deg)' : '';
+        }
+
+        async function loadUserProfile() {
+            try {
+                const cachedRaw = localStorage.getItem(PROFILE_CACHE_KEY);
+                if (cachedRaw) {
+                    const cached = JSON.parse(cachedRaw);
+                    if (cached && (Date.now() - cached.ts) < 180_000) {
+                        userProfile = cached.data;
+                        applyProfileMoneyToControls();
+                        renderBuildProfileBar();
+                        return;
+                    }
+                }
+            } catch (_) {}
+
+            try {
+                const res = await fetch('/api/auctions/user-profile');
+                if (res.ok) {
+                    userProfile = await res.json();
+                    try { localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: userProfile })); } catch (_) {}
+                }
+            } catch (_) {}
+            applyProfileMoneyToControls();
+            renderBuildProfileBar();
+            if (allListings.length) applyFiltersAndRender();
+        }
+
+        function applyProfileMoneyToControls() {
+            const btn = document.getElementById('btn-use-cash');
+            const inp = document.getElementById('filter-budget');
+            if (userProfile.money) {
+                const m = userProfile.money;
+                if (btn) {
+                    btn.title = `Cash: ${fmtMoney(m.money_onhand)} | Vault: ${fmtMoney(m.vault_amount)} | Cayman: ${fmtMoney(m.cayman_bank)}`;
+                }
+                if (inp && !inp.value && m.money_onhand > 0) {
+                    inp.value = fmtCompactMoney(m.money_onhand).replace('$', '');
+                    budgetAmount = m.money_onhand;
+                }
+            }
+        }
+
+        function useWalletCash() {
+            if (!userProfile.money) {
+                alert('Connect a Torn API key in Settings (⚙️) to sync your liquid cash, or type a budget like 250m manually.');
+                return;
+            }
+            const cash = Number(userProfile.money.money_onhand || 0);
+            const inp = document.getElementById('filter-budget');
+            if (inp) inp.value = cash > 0 ? fmtCompactMoney(cash).replace('$', '') : '0';
+            budgetAmount = cash;
+            savePrefs();
+            applyFiltersAndRender();
+        }
+
+        function onBudgetInput() {
+            budgetAmount = parseShorthandMoney(document.getElementById('filter-budget')?.value);
+            savePrefs();
+            applyFiltersAndRender();
+        }
+
+        function onMarginChange() {
+            targetMarginPct = Math.max(0, Math.min(80, Number(document.getElementById('filter-margin-pct')?.value || 0)));
+            savePrefs();
+            applyFiltersAndRender();
+        }
+
+        // ── Feature 2: Saved Sniper Presets ──
+        function getUserPresets() {
+            try {
+                const raw = localStorage.getItem(PRESETS_STORAGE_KEY);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (_) { return []; }
+        }
+
+        function renderPresetsStrip() {
+            const strip = document.getElementById('presets-strip');
+            if (!strip) return;
+            const allPresets = [...BUILTIN_PRESETS, ...getUserPresets()];
+            strip.innerHTML = `<span style="font-size:0.72rem;font-weight:800;color:var(--text-tertiary);text-transform:uppercase;margin-right:2px;">Presets:</span>` +
+                allPresets.map(p => `
+                    <button type="button" class="preset-pill ${activePresetId === p.id ? 'active' : ''}" onclick="applyPreset('${escHtml(p.id)}')">
+                        <span>${escHtml(p.name)}</span>
+                        ${p.builtin ? '' : `<span class="preset-del" title="Delete preset" onclick="event.stopPropagation();deleteUserPreset('${escHtml(p.id)}')">✕</span>`}
+                    </button>
+                `).join('') +
+                `<button type="button" class="preset-pill" onclick="saveCurrentAsPreset()" style="border-style:dashed;color:var(--accent-cobalt);">+ Save Preset</button>`;
+        }
+
+        function applyPreset(presetId) {
+            const p = [...BUILTIN_PRESETS, ...getUserPresets()].find(x => x.id === presetId);
+            if (!p) return;
+            clearAllFilters(true);
+            activePresetId = p.id;
+            const st = p.state || {};
+            if (st.search) document.getElementById('filter-search').value = st.search;
+            if (st.bonus) document.getElementById('filter-bonus').value = st.bonus;
+            if (st.minBonus) document.getElementById('filter-min-bonus').value = st.minBonus;
+            if (st.weaponClass) document.getElementById('filter-class').value = st.weaponClass;
+            if (st.sort) document.getElementById('sort-select').value = st.sort;
+            if (st.dealsOnly) document.getElementById('filter-deals-only').checked = true;
+            if (st.hideUnbid) document.getElementById('filter-hide-unbid').checked = true;
+            if (st.endingSoon) document.getElementById('filter-ending-soon').checked = true;
+            if (st.withinBudget) document.getElementById('filter-within-budget').checked = true;
+            if (st.bestForMe) document.getElementById('filter-best-for-me').checked = true;
+            if (Array.isArray(st.rarities)) {
+                st.rarities.forEach(r => activeRarities.add(r));
+                document.querySelectorAll('#rarity-pills .filter-pill').forEach(btn => {
+                    btn.classList.toggle('active', activeRarities.has(btn.dataset.rarity));
+                });
+            }
+            if (st.marginPct !== undefined) {
+                targetMarginPct = Number(st.marginPct);
+                document.getElementById('filter-margin-pct').value = String(targetMarginPct);
+            }
+            activeBonusMulti = Array.isArray(st.bonusMulti) ? st.bonusMulti : null;
+            activeMaxMinutes = st.maxMinutes || null;
+            requirePositiveMelt = Boolean(st.minMeltPositive);
+            renderPresetsStrip();
+            applyFiltersAndRender();
+        }
+
+        function saveCurrentAsPreset() {
+            const name = prompt('Enter a short name for this Sniper Preset:');
+            if (!name || !name.trim()) return;
+            const preset = {
+                id: 'user_' + Date.now(),
+                name: name.trim().slice(0, 28),
+                builtin: false,
+                state: {
+                    search: document.getElementById('filter-search').value,
+                    bonus: document.getElementById('filter-bonus').value,
+                    minBonus: document.getElementById('filter-min-bonus').value,
+                    weaponClass: document.getElementById('filter-class').value,
+                    rarities: [...activeRarities],
+                    sort: document.getElementById('sort-select').value,
+                    dealsOnly: document.getElementById('filter-deals-only').checked,
+                    hideUnbid: document.getElementById('filter-hide-unbid').checked,
+                    endingSoon: document.getElementById('filter-ending-soon').checked,
+                    withinBudget: document.getElementById('filter-within-budget').checked,
+                    bestForMe: document.getElementById('filter-best-for-me').checked,
+                    marginPct: targetMarginPct
+                }
+            };
+            const list = getUserPresets();
+            list.push(preset);
+            localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(list));
+            activePresetId = preset.id;
+            renderPresetsStrip();
+        }
+
+        function deleteUserPreset(id) {
+            const list = getUserPresets().filter(p => p.id !== id);
+            localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(list));
+            if (activePresetId === id) activePresetId = null;
+            renderPresetsStrip();
+        }
+
         function populateBonusDropdown(listings) {
             const sel = document.getElementById('filter-bonus');
             if (!sel) return;
             const current = sel.value;
-            const names = new Set();
+            const names = new Set(KNOWN_BONUSES);
             for (const l of listings) {
                 for (const b of (l.bonuses || [])) {
                     if (b.name && b.name !== 'None') names.add(b.name);
@@ -969,39 +1586,38 @@
             if (sorted.includes(current)) sel.value = current;
         }
 
-        function setCategory(cat) {
-            activeCategory = cat;
-            document.querySelectorAll('#category-pills .filter-pill').forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.cat === cat);
-            });
-            applyFiltersAndRender();
-        }
-
         function toggleRarity(r) {
+            activePresetId = null;
             if (activeRarities.has(r)) activeRarities.delete(r);
             else activeRarities.add(r);
             document.querySelectorAll('#rarity-pills .filter-pill').forEach(btn => {
                 btn.classList.toggle('active', activeRarities.has(btn.dataset.rarity));
             });
+            renderPresetsStrip();
             applyFiltersAndRender();
         }
 
-        function clearAllFilters() {
+        function clearAllFilters(keepPresetFlag = false) {
             document.getElementById('filter-search').value = '';
             document.getElementById('filter-bonus').value = '';
+            document.getElementById('filter-min-bonus').value = '';
+            document.getElementById('filter-class').value = '';
             document.getElementById('filter-deals-only').checked = false;
             document.getElementById('filter-hide-unbid').checked = false;
             document.getElementById('filter-ending-soon').checked = false;
+            document.getElementById('filter-within-budget').checked = false;
+            document.getElementById('filter-best-for-me').checked = false;
             document.getElementById('sort-select').value = 'ending';
-            activeCategory = 'All';
             activeRarities.clear();
-            document.querySelectorAll('#category-pills .filter-pill').forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.cat === 'All');
-            });
-            document.querySelectorAll('#rarity-pills .filter-pill').forEach(btn => {
-                btn.classList.remove('active');
-            });
-            applyFiltersAndRender();
+            activeBonusMulti = null;
+            activeMaxMinutes = null;
+            requirePositiveMelt = false;
+            if (!keepPresetFlag) activePresetId = null;
+            document.querySelectorAll('#rarity-pills .filter-pill').forEach(btn => btn.classList.remove('active'));
+            if (!keepPresetFlag) {
+                renderPresetsStrip();
+                applyFiltersAndRender();
+            }
         }
 
         let topArbListingId = null;
@@ -1016,8 +1632,8 @@
             const endingSoon = allListings.filter(x => x.end_timestamp && (x.end_timestamp - nowSec) > 0 && (x.end_timestamp - nowSec) <= 900).length;
 
             const bbArbs = allListings
-                .filter(x => Number(x.current_bid || 0) > 0 && Number(x.bbFloor || 0) > Number(x.current_bid || 0))
-                .sort((a, b) => (b.bbFloor - b.current_bid) - (a.bbFloor - a.current_bid));
+                .filter(x => Number(x.current_bid || 0) > 0 && Number(x.bbMeltProfit || 0) > 0)
+                .sort((a, b) => b.bbMeltProfit - a.bbMeltProfit);
             const topArb = bbArbs[0] || null;
             topArbListingId = topArb ? topArb.id : null;
 
@@ -1033,12 +1649,11 @@
             if (elDeals) elDeals.textContent = String(trueDeals);
             if (elEnd) elEnd.textContent = String(endingSoon);
             if (topArb) {
-                const margin = Number(topArb.bbFloor) - Number(topArb.current_bid);
-                if (elTopVal) elTopVal.textContent = `+${fmtCompactMoney(margin)} under BB`;
+                if (elTopVal) elTopVal.textContent = `+${fmtCompactMoney(topArb.bbMeltProfit)} melt`;
                 if (elTopSub) elTopSub.textContent = `${topArb.item_name} (${topArb.rarity})`;
             } else {
                 if (elTopVal) elTopVal.textContent = 'None';
-                if (elTopSub) elTopSub.textContent = 'No bid < BB Floor right now';
+                if (elTopSub) elTopSub.textContent = 'No positive BB melt right now';
             }
         }
 
@@ -1057,24 +1672,48 @@
         function getFilteredSortedListings() {
             const q = (document.getElementById('filter-search').value || '').trim().toLowerCase();
             const bonusFilter = document.getElementById('filter-bonus').value;
+            const minBonusPct = Number(document.getElementById('filter-min-bonus').value || 0);
+            const classFilter = document.getElementById('filter-class').value;
             const dealsOnly = document.getElementById('filter-deals-only').checked;
             const hideUnbid = document.getElementById('filter-hide-unbid').checked;
             const endingSoon = document.getElementById('filter-ending-soon').checked;
+            const withinBudget = document.getElementById('filter-within-budget').checked;
+            const bestForMe = document.getElementById('filter-best-for-me').checked;
             const sortBy = document.getElementById('sort-select').value;
             const nowSec = Math.floor(Date.now() / 1000);
 
-            const filtered = allListings.filter(item => {
-                if (activeCategory !== 'All' && item.category !== activeCategory) return false;
+            const build = detectBuildSummary();
+
+            const enriched = allListings.map(item => {
+                const fit = scoreItemBuildFit(item, build);
+                const maxSafeBid = Math.round(Number(item.bbFloor || 0) * (1 - targetMarginPct / 100));
+                const nextMin = Number(item.nextMinBid || (Number(item.current_bid || 0) <= 0 ? 1 : Number(item.current_bid) + 500000));
+                const meltProfit = Number(item.bbFloor || 0) - nextMin;
+                const meltRoi = nextMin > 0 ? Math.round((meltProfit / nextMin) * 1000) / 10 : 0;
+                return { ...item, _fit: fit, _maxSafeBid: maxSafeBid, _nextMinBid: nextMin, _meltProfit: meltProfit, _meltRoi: meltRoi };
+            });
+
+            const filtered = enriched.filter(item => {
                 if (activeRarities.size > 0 && !activeRarities.has(item.rarity)) return false;
+                if (classFilter && item.weaponClass !== classFilter) return false;
                 if (hideUnbid && Number(item.current_bid || 0) <= 0) return false;
                 if (endingSoon && (!item.end_timestamp || (item.end_timestamp - nowSec) > 900 || (item.end_timestamp - nowSec) <= 0)) return false;
+                if (activeMaxMinutes && (!item.end_timestamp || (item.end_timestamp - nowSec) > activeMaxMinutes * 60 || (item.end_timestamp - nowSec) <= 0)) return false;
+                if (withinBudget && budgetAmount > 0 && item._nextMinBid > budgetAmount) return false;
+                if (requirePositiveMelt && item._meltProfit <= 0) return false;
+                if (bestForMe && item._fit.score < 70) return false;
                 if (dealsOnly && (Number(item.current_bid || 0) <= 0 || !['GUARANTEED STEAL', 'BELOW BB', 'STEAL', 'GOOD DEAL'].includes(item.dealVerdict))) return false;
+                if (activeBonusMulti && !(item.bonuses || []).some(b => activeBonusMulti.includes(b.name))) return false;
                 if (bonusFilter) {
-                    const hasB = (item.bonuses || []).some(b => b.name === bonusFilter);
-                    if (!hasB) return false;
+                    const matchedB = (item.bonuses || []).find(b => b.name === bonusFilter);
+                    if (!matchedB) return false;
+                    if (minBonusPct > 0 && Number(matchedB.value || 0) < minBonusPct) return false;
+                } else if (minBonusPct > 0) {
+                    const maxBVal = Math.max(0, ...(item.bonuses || []).map(b => Number(b.value || 0)));
+                    if (maxBVal < minBonusPct) return false;
                 }
                 if (q) {
-                    const hay = `${item.item_name} ${item.category} ${item.sub_type || ''} ${item.bonus_name} ${item.rarity}`.toLowerCase();
+                    const hay = `${item.item_name} ${item.category} ${item.weaponClass || ''} ${item.sub_type || ''} ${item.bonus_name} ${item.rarity}`.toLowerCase();
                     if (!hay.includes(q)) return false;
                 }
                 return true;
@@ -1087,6 +1726,9 @@
                     if (aUnbid !== bUnbid) return aUnbid - bUnbid;
                     return (a.percentDiff - b.percentDiff) || (a.end_timestamp - b.end_timestamp);
                 }
+                if (sortBy === 'bb_profit') return b._meltProfit - a._meltProfit;
+                if (sortBy === 'bb_roi') return b._meltRoi - a._meltRoi;
+                if (sortBy === 'build_fit') return b._fit.score - a._fit.score;
                 if (sortBy === 'bid_asc') return a.current_bid - b.current_bid;
                 if (sortBy === 'est_desc') return b.estimated_worth - a.estimated_worth;
                 if (sortBy === 'quality_desc') return b.quality - a.quality;
@@ -1122,15 +1764,13 @@
         function renderListings(list) {
             const feed = document.getElementById('listings-feed');
             const countLabel = document.getElementById('visible-count-label');
-            if (countLabel) {
-                countLabel.textContent = `Showing ${list.length} of ${allListings.length} listings`;
-            }
+            if (countLabel) countLabel.textContent = `Showing ${list.length} of ${allListings.length}`;
 
             if (!list.length) {
                 feed.innerHTML = `
                     <div class="empty-state">
                         <h3>No auctions match your filters</h3>
-                        <p style="margin-bottom:14px;">Try widening your rarity, bonus, or search filters.</p>
+                        <p style="margin-bottom:14px;">Try widening your rarity, bonus, budget, or preset filters.</p>
                         <button type="button" class="btn btn-secondary btn-sm" onclick="clearAllFilters()">Reset All Filters</button>
                     </div>`;
                 return;
@@ -1146,7 +1786,7 @@
                            <div class="stat-row-head"><span>ARMOR</span><span>${armorNum !== null ? armorNum.toFixed(2) : '—'}</span></div>
                            <div class="stat-bar-track"><div class="stat-bar-fill arm" style="width:${Math.min(100, armorNum || 0)}%"></div></div>
                        </div>
-                       <div style="font-size:0.73rem;color:var(--text-tertiary);">${escHtml(item.sub_type || 'Armor Piece')}</div>`
+                       <div style="font-size:0.72rem;color:var(--text-tertiary);">${escHtml(item.weaponClass || 'Armor Piece')}</div>`
                     : `<div class="stat-row">
                            <div class="stat-row-head"><span>DMG</span><span>${dmgNum !== null ? dmgNum.toFixed(2) : '—'}</span></div>
                            <div class="stat-bar-track"><div class="stat-bar-fill dmg" style="width:${Math.min(100, dmgNum || 0)}%"></div></div>
@@ -1165,9 +1805,19 @@
 
                 const tier = item.bonusRating?.bonusTier || 'C';
                 const rollStr = item.bonusRating?.rollStrength || 'Mid Roll';
-                const diffStr = `${item.percentDiff > 0 ? '+' : ''}${item.percentDiff}%`;
                 const countdown = fmtCountdown(item.end_timestamp);
                 const fallbackSvg = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="36" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.6"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/></svg>')}`;
+
+                const fitBadge = item._fit.score >= 60
+                    ? `<span class="fit-badge" title="${escHtml(item._fit.reasons.join(' | ') || 'Matches your build')}">${item._fit.score}% FIT</span>`
+                    : '';
+                const overBudgetBadge = (budgetAmount > 0 && item._nextMinBid > budgetAmount)
+                    ? `<span class="over-budget-badge" title="Next Min Bid ${fmtMoney(item._nextMinBid)} exceeds your Budget">Over Budget</span>`
+                    : '';
+
+                const meltCls = item._meltProfit > 0 ? 'melt-pos' : 'melt-neg';
+                const meltStr = `${item._meltProfit >= 0 ? '+' : ''}${fmtCompactMoney(item._meltProfit)} BB Profit`;
+                const meltTooltip = `${item.bbBucks || 0} BB × ${fmtCompactMoney(item.bbValuePerBuck || liveBBValue)} − Next Min Bid ${fmtMoney(item._nextMinBid)}`;
 
                 return `
                 <article class="auction-card rarity-${escHtml(item.rarity)}" onclick="openDetailDrawer('${escHtml(item.id)}')">
@@ -1180,15 +1830,13 @@
                             <div class="identity-sub">
                                 <span class="rarity-label ${escHtml(item.rarity)}">${escHtml(item.rarity)}</span>
                                 <span>•</span>
-                                <span>${escHtml(item.category)}</span>
+                                <span>${escHtml(item.weaponClass || item.category)}</span>
                                 <span class="quality-pill">${Number(item.quality || 0).toFixed(1)}% Q</span>
                             </div>
                         </div>
                     </div>
 
-                    <div class="zone-stats">
-                        ${statsHtml}
-                    </div>
+                    <div class="zone-stats">${statsHtml}</div>
 
                     <div class="zone-bonus">
                         <div class="bonus-headline">${bonusText}</div>
@@ -1201,17 +1849,24 @@
 
                     <div class="zone-pricing">
                         <div class="pricing-top">
+                            ${overBudgetBadge}
+                            ${fitBadge}
                             <span class="verdict-badge ${verdictClass(item.dealVerdict)}">${escHtml(formatVerdictBadgeText(item))}</span>
                             <span class="countdown-pill ${countdown.cls}" data-end-ts="${item.end_timestamp}">${countdown.text}</span>
                         </div>
                         <div class="current-bid">${Number(item.current_bid || 0) > 0 ? fmtMoney(item.current_bid) : 'No Bids ($0)'}</div>
+                        <div class="melt-metrics" title="${escHtml(meltTooltip)}">
+                            <span class="${meltCls}">${meltStr}</span>
+                            <span style="color:var(--text-tertiary);">·</span>
+                            <span style="color:var(--text-secondary);">Max Safe: ${fmtCompactMoney(item._maxSafeBid)}</span>
+                        </div>
                         <div class="est-worth" title="${escHtml(item.estimateSource)} · BB Floor ${fmtMoney(item.bbFloor)} · Quality factor ${item.valuationBreakdown?.qualityFactor ?? 1}">
                             Est. Worth: ${fmtCompactMoney(item.estimatedWorth ?? item.estimated_worth)} · ${escHtml(formatCompactSource(item.estimateSource))}
                         </div>
-                        <div class="bb-floor-line" title="${item.bbBucks || 0} BB × ${fmtMoney(item.bbValuePerBuck || 0)}/BB">
-                            BB Floor: ${fmtCompactMoney(item.bbFloor)} (${item.bbBucks || 0} BB)
-                        </div>
-                        <a href="${escHtml(item.torn_url)}" target="_blank" rel="noopener noreferrer" class="open-torn-btn" onclick="event.stopPropagation()">Open in Torn ↗</a>
+                        <a href="${escHtml(item.torn_url)}" target="_blank" rel="noopener noreferrer" class="open-torn-btn" onclick="event.stopPropagation()">
+                            <span>Open in Torn</span>
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                        </a>
                     </div>
                 </article>`;
             }).join('');
@@ -1229,6 +1884,8 @@
                 const data = await res.json();
                 allListings = Array.isArray(data.listings) ? data.listings : [];
                 lastUpdatedMs = data.lastUpdated || Date.now();
+                liveBBValue = Number(data.liveBBValue || 6_000_000);
+                document.getElementById('live-bb-text').textContent = `${fmtCompactMoney(liveBBValue)} / BB`;
                 document.getElementById('total-count-pill').textContent = `${allListings.length} Active`;
                 populateBonusDropdown(allListings);
                 updateKpiStrip();
@@ -1253,6 +1910,8 @@
                     const data = await res.json();
                     allListings = Array.isArray(data.listings) ? data.listings : [];
                     lastUpdatedMs = data.lastUpdated || Date.now();
+                    liveBBValue = Number(data.liveBBValue || liveBBValue);
+                    document.getElementById('live-bb-text').textContent = `${fmtCompactMoney(liveBBValue)} / BB`;
                     document.getElementById('total-count-pill').textContent = `${allListings.length} Active`;
                     populateBonusDropdown(allListings);
                     updateKpiStrip();
@@ -1265,66 +1924,71 @@
         }
 
         async function openDetailDrawer(listingId) {
-            const item = allListings.find(x => String(x.id) === String(listingId));
-            if (!item) return;
+            const rawItem = allListings.find(x => String(x.id) === String(listingId));
+            if (!rawItem) return;
+            const build = detectBuildSummary();
+            const fit = scoreItemBuildFit(rawItem, build);
+            const maxSafeBid = Math.round(Number(rawItem.bbFloor || 0) * (1 - targetMarginPct / 100));
+            const nextMin = Number(rawItem.nextMinBid || 1);
+            const meltProfit = Number(rawItem.bbFloor || 0) - nextMin;
 
             const backdrop = document.getElementById('drawer-backdrop');
-            const titleEl = document.getElementById('drawer-item-title');
-            const subEl = document.getElementById('drawer-item-sub');
-            const bodyEl = document.getElementById('drawer-body');
+            document.getElementById('drawer-item-title').textContent = rawItem.item_name;
+            document.getElementById('drawer-item-sub').textContent = `${rawItem.rarity.toUpperCase()} • ${rawItem.weaponClass || rawItem.category} • ${rawItem.quality}% Quality • ${rawItem.bids} Bids`;
 
-            titleEl.textContent = item.item_name;
-            subEl.textContent = `${item.rarity.toUpperCase()} • ${item.category} • ${item.quality}% Quality • ${item.bids} Bids`;
-
-            const b = item.valuationBreakdown || {};
-            const bbHeaderRows = `
-                <div class="breakdown-row"><span>Live $/BB Rate</span><span>${fmtMoney(b.bbRate || item.bbValuePerBuck)} / BB</span></div>
-                <div class="breakdown-row"><span>BB Floor (${b.bbBucks || item.bbBucks || 0} BB)</span><span>${fmtMoney(b.bbFloor ?? item.bbFloor)}</span></div>
-            `;
-            const estVal = item.estimatedWorth ?? item.estimated_worth;
+            const b = rawItem.valuationBreakdown || {};
+            const estVal = rawItem.estimatedWorth ?? rawItem.estimated_worth;
             let methodRows = '';
             if (b.method === 'Sales Data') {
                 methodRows = `
-                    <div class="breakdown-row"><span>Method</span><span>Sales Data (${b.compsCount} comps${b.trimmedOutliers ? `, ${b.trimmedOutliers} outliers trimmed` : ''})</span></div>
+                    <div class="breakdown-row"><span>Method</span><span>Sales Data (${b.compsCount} comps${b.trimmedOutliers ? `, ${b.trimmedOutliers} trimmed` : ''})</span></div>
                     <div class="breakdown-row"><span>Median Sold Price</span><span>${fmtMoney(b.baseCompPrice)}</span></div>
-                    <div class="breakdown-row"><span>Bonus % Adjustment</span><span>${b.bonusAdjustmentPct >= 0 ? '+' : ''}${b.bonusAdjustmentPct}%</span></div>
-                    <div class="breakdown-row"><span>Quality Adjustment</span><span>${b.qualityAdjustmentPct >= 0 ? '+' : ''}${b.qualityAdjustmentPct}%</span></div>
-                    <div class="breakdown-row"><span>Estimated Worth</span><span>${fmtMoney(estVal)}</span></div>
+                    <div class="breakdown-row"><span>Bonus % &amp; Quality Adj.</span><span>${b.bonusAdjustmentPct >= 0 ? '+' : ''}${b.bonusAdjustmentPct}% / ${b.qualityAdjustmentPct >= 0 ? '+' : ''}${b.qualityAdjustmentPct}%</span></div>
                 `;
             } else {
                 methodRows = `
-                    <div class="breakdown-row"><span>Method</span><span>${escHtml(b.method || item.estimateSource)}</span></div>
+                    <div class="breakdown-row"><span>Method</span><span>${escHtml(b.method || rawItem.estimateSource)}</span></div>
                     <div class="breakdown-row"><span>Base Weapon Premium</span><span>${fmtMoney(b.baseWeaponPremium || 0)}</span></div>
-                    <div class="breakdown-row"><span>Bonus Tier Mult × Roll × Rarity</span><span>×${b.bonusTierMultiplier ?? 0} × ${b.rollFactor ?? 1} × ${b.rarityFactor ?? 1}</span></div>
-                    <div class="breakdown-row"><span>Formula Premium</span><span>+${fmtMoney((b.primaryPremium || 0) + (b.secondaryPremium || 0))}</span></div>
-                    <div class="breakdown-row"><span>Estimated Worth (min BB Floor)</span><span>${fmtMoney(estVal)}</span></div>
+                    <div class="breakdown-row"><span>Mult × Roll × Rarity × Qual</span><span>×${b.bonusTierMultiplier ?? 0} × ${b.rollFactor ?? 1} × ${b.rarityFactor ?? 1} × ${b.qualityFactor ?? 1}</span></div>
                 `;
             }
-            const breakdownRows = bbHeaderRows + methodRows;
 
-            const bonusesHtml = (item.bonuses || []).length
-                ? item.bonuses.map(bn => `
+            const bonusesHtml = (rawItem.bonuses || []).length
+                ? rawItem.bonuses.map(bn => `
                     <div style="margin-bottom:8px;">
                         <div style="font-weight:800;color:var(--text-primary);">${escHtml(bn.name)} ${bn.value ? bn.value + '%' : ''} <span class="tier-badge tier-${escHtml(bn.bonusTier)}" style="margin-left:6px;">${escHtml(bn.bonusTier)}-Tier · ${escHtml(bn.rollStrength)}</span></div>
                         <div style="font-size:0.82rem;color:var(--text-secondary);margin-top:3px;">${escHtml(bn.description || 'Ranked War bonus')}</div>
                     </div>`).join('')
                 : '<div style="color:var(--text-secondary);font-size:0.84rem;">No special bonuses on this item.</div>';
 
-            bodyEl.innerHTML = `
+            document.getElementById('drawer-body').innerHTML = `
                 <div class="drawer-section">
                     <h4>Stats &amp; Bonuses</h4>
                     <div style="display:flex;gap:16px;flex-wrap:wrap;font-family:var(--font-mono);font-size:0.84rem;margin-bottom:12px;">
-                        ${item.category === 'Armor'
-                            ? `<span>ARMOR: <strong>${item.stats?.armor ?? '—'}</strong></span>`
-                            : `<span>DMG: <strong>${item.stats?.damage ?? '—'}</strong></span><span>ACC: <strong>${item.stats?.accuracy ?? '—'}</strong></span>`}
-                        <span>QUALITY: <strong>${item.quality}%</strong></span>
+                        ${rawItem.category === 'Armor'
+                            ? `<span>ARMOR: <strong>${rawItem.stats?.armor !== null ? Number(rawItem.stats.armor).toFixed(2) : '—'}</strong></span>`
+                            : `<span>DMG: <strong>${rawItem.stats?.damage !== null ? Number(rawItem.stats.damage).toFixed(2) : '—'}</strong></span><span>ACC: <strong>${rawItem.stats?.accuracy !== null ? Number(rawItem.stats.accuracy).toFixed(2) : '—'}</strong></span>`}
+                        <span>QUALITY: <strong>${rawItem.quality}%</strong></span>
                     </div>
                     ${bonusesHtml}
                 </div>
 
                 <div class="drawer-section">
-                    <h4>Valuation Breakdown (${escHtml(item.estimateSource)})</h4>
-                    ${breakdownRows}
+                    <h4>BB Arbitrage &amp; Valuation Breakdown</h4>
+                    <div class="breakdown-row"><span>Live $/BB Rate</span><span>${fmtMoney(b.bbRate || rawItem.bbValuePerBuck)} / BB</span></div>
+                    <div class="breakdown-row"><span>BB Melt Value (${b.bbBucks || rawItem.bbBucks || 0} BB)</span><span>${fmtMoney(rawItem.bbFloor)}</span></div>
+                    <div class="breakdown-row"><span>Next Minimum Bid</span><span>${fmtMoney(nextMin)}</span></div>
+                    <div class="breakdown-row"><span>Instant Melt Profit</span><span style="color:${meltProfit > 0 ? '#10b981' : '#f87171'};">${meltProfit >= 0 ? '+' : ''}${fmtMoney(meltProfit)}</span></div>
+                    <div class="breakdown-row"><span>Max Safe Bid (${targetMarginPct}% margin)</span><span>${fmtMoney(maxSafeBid)}</span></div>
+                    ${methodRows}
+                    <div class="breakdown-row"><span>Estimated Worth</span><span>${fmtMoney(estVal)}</span></div>
+                </div>
+
+                <div class="drawer-section">
+                    <h4>Build Fit Analysis (${fit.score}% Match)</h4>
+                    <div style="font-size:0.82rem;color:var(--text-secondary);line-height:1.5;">
+                        ${fit.reasons.length ? fit.reasons.map(r => `<div>• ${escHtml(r)}</div>`).join('') : '<div>• General utility item for your current build.</div>'}
+                    </div>
                 </div>
 
                 <div class="drawer-section">
@@ -1332,13 +1996,13 @@
                     <div id="drawer-history-list" style="color:var(--text-secondary);font-size:0.82rem;">Loading recent sales...</div>
                 </div>
 
-                <a href="${escHtml(item.torn_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="text-align:center;text-decoration:none;">Open in Torn Auction House ↗</a>
+                <a href="${escHtml(rawItem.torn_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="text-align:center;text-decoration:none;">Open in Torn Auction House</a>
             `;
 
             backdrop.classList.add('open');
 
             try {
-                const hRes = await fetch(`/api/auctions/history/${item.item_id}?limit=15`);
+                const hRes = await fetch(`/api/auctions/history/${rawItem.item_id}?limit=15`);
                 const hData = await hRes.json();
                 const histEl = document.getElementById('drawer-history-list');
                 if (!histEl) return;
@@ -1374,6 +2038,10 @@
         }
 
         document.addEventListener('DOMContentLoaded', () => {
+            loadPrefs();
+            renderPresetsStrip();
+            renderBuildProfileBar();
+            loadUserProfile();
             loadAuctions();
             setInterval(updateLastUpdatedText, 1000);
             setInterval(updateLiveCountdowns, 1000);

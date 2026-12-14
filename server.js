@@ -15745,6 +15745,74 @@ app.get('/api/auctions/history/:itemId', (req, res) => {
     }
 });
 
+const auctionUserProfileCache = new Map();
+app.get('/api/auctions/user-profile', async (req, res) => {
+    const userKey = String(req.userTornKey || '').trim();
+    if (!userKey || userKey.length < 16) {
+        return res.json({ authenticated: false, money: null, battlestats: null, merits: null, scopeLimited: false });
+    }
+
+    const cacheKey = crypto.createHash('sha256').update(userKey).digest('hex');
+    const cached = auctionUserProfileCache.get(cacheKey);
+    if (cached && (Date.now() - cached.ts) < 60_000) {
+        return res.json(cached.payload);
+    }
+
+    try {
+        let scopeLimited = false;
+        let data = null;
+
+        const fullRes = await fetch(`https://api.torn.com/user/?selections=money,battlestats,merits&key=${encodeURIComponent(userKey)}`, {
+            signal: AbortSignal.timeout(7000)
+        });
+        const fullJson = await fullRes.json();
+
+        if (fullJson && !fullJson.error) {
+            data = fullJson;
+        } else if (fullJson?.error?.code === 7) {
+            scopeLimited = true;
+            const moneyRes = await fetch(`https://api.torn.com/user/?selections=money&key=${encodeURIComponent(userKey)}`, {
+                signal: AbortSignal.timeout(6000)
+            }).catch(() => null);
+            const moneyJson = moneyRes ? await moneyRes.json().catch(() => null) : null;
+            if (moneyJson && !moneyJson.error) {
+                data = moneyJson;
+            }
+        }
+
+        const payload = {
+            authenticated: true,
+            scopeLimited: Boolean(scopeLimited || !data || data.strength === undefined),
+            money: (data && data.money_onhand !== undefined) ? {
+                money_onhand: Number(data.money_onhand || 0),
+                vault_amount: Number(data.vault_amount || 0),
+                cayman_bank: Number(data.cayman_bank || 0),
+                points: Number(data.points || 0)
+            } : null,
+            battlestats: (data && data.strength !== undefined) ? {
+                strength: Number(data.strength || 0),
+                defense: Number(data.defense || 0),
+                speed: Number(data.speed || 0),
+                dexterity: Number(data.dexterity || 0),
+                total: Number(data.total || (Number(data.strength || 0) + Number(data.defense || 0) + Number(data.speed || 0) + Number(data.dexterity || 0)))
+            } : null,
+            merits: (data && data.merits && typeof data.merits === 'object') ? data.merits : null
+        };
+
+        auctionUserProfileCache.set(cacheKey, { ts: Date.now(), payload });
+        return res.json(payload);
+    } catch (err) {
+        return res.json({
+            authenticated: true,
+            scopeLimited: true,
+            money: null,
+            battlestats: null,
+            merits: null,
+            error: err?.message || 'Unable to fetch user profile'
+        });
+    }
+});
+
 // Read-only Crime & Level Analytics Snapshot (hydrates Torn v1 + v2 skills, lifetime crime telemetry, HoF & public fallback; never persists Full Access keys)
 const CRIMES_V2_META = [
     [1, 'search_for_cash', 'searchforcashskill'],
