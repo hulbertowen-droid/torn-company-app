@@ -1037,6 +1037,15 @@ app.get('/api/scripts/sync-status', (req, res) => {
     res.json(scriptsService.getSyncStatus());
 });
 
+app.post('/api/scripts/ingest-batch', express.json({ limit: '2mb' }), (req, res) => {
+    if (!req.userSession?.playerId && !req.userTornKey) {
+        return res.status(401).json({ success: false, error: 'Authentication required to ingest script batches.' });
+    }
+    const raw = Array.isArray(req.body?.scripts) ? req.body.scripts : [];
+    const out = scriptsService.ingestGreasyForkBatch(raw);
+    res.json({ success: true, ...out });
+});
+
 app.get('/api/scripts/search', (req, res) => {
     const status = scriptsService.getStatus();
     const q = String(req.query.q || '');

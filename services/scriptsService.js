@@ -25,7 +25,10 @@ const TORN_GITHUB_ORGS = [
     'DeKleineKobini',
     'tdup-torn',
     'sid-the-sloth1',
-    'cryosis7'
+    'cryosis7',
+    'sulsay',
+    'Mephiles',
+    'Allenone'
 ];
 
 const STATIC_TORN_REPOS = [
@@ -88,6 +91,8 @@ const _syncStatus = {
     current_page: 0,
     total_indexed: 0,
     counts_by_source: { greasyfork: 0, github: 0, factionos: 0, community: 0 },
+    needs_browser_sync: false,
+    last_error: null,
     started_at: null,
     last_completed_at: null,
     warnings: []
@@ -471,6 +476,9 @@ async function fetchWithRetry429(url, headers = {}, retries = 4) {
 async function discoverGitHubRepos() {
     const repoMap = new Map(STATIC_TORN_REPOS);
     const ghHeaders = { 'User-Agent': 'FactionOS-ScriptsHub/1.0' };
+    if (process.env.GITHUB_TOKEN) {
+        ghHeaders['Authorization'] = `Bearer ${process.env.GITHUB_TOKEN}`;
+    }
     // Discover repos from Torn author orgs/accounts
     for (const org of TORN_GITHUB_ORGS) {
         try {
@@ -528,6 +536,10 @@ async function refreshGreasyForkCatalog() {
                     if (!res || !res.ok) {
                         const code = res?.status || 'NETWORK_ERR';
                         _syncStatus.warnings.push(`${src.label} page ${page} returned HTTP ${code}`);
+                        if (code === 403) {
+                            _syncStatus.needs_browser_sync = true;
+                            _syncStatus.last_error = 'Greasy Fork blocked server IP (403) — use Browser Sync';
+                        }
                         break;
                     }
                     const arr = await res.json();
@@ -855,8 +867,38 @@ function initScriptsService() {
     if (timer.unref) timer.unref();
 }
 
+function ingestGreasyForkBatch(rawList) {
+    if (!Array.isArray(rawList) || rawList.length === 0) {
+        updateSyncCounts();
+        return { ingested: 0, total_indexed: _syncStatus.total_indexed, counts_by_source: _syncStatus.counts_by_source };
+    }
+    const normalized = [];
+    for (const item of rawList) {
+        if (!item || !item.id || !item.name) continue;
+        normalized.push(normalizeGreasyForkScript(item));
+    }
+    if (normalized.length > 0) {
+        checkpointCacheToDisk(normalized);
+        rebuildIdf(getAllScripts());
+        updateSyncCounts();
+        if ((_syncStatus.counts_by_source.greasyfork || 0) >= 300) {
+            _syncStatus.needs_browser_sync = false;
+            _syncStatus.last_error = null;
+        }
+        _syncStatus.last_completed_at = new Date().toISOString();
+    }
+    return {
+        ingested: normalized.length,
+        total_indexed: _syncStatus.total_indexed,
+        counts_by_source: _syncStatus.counts_by_source
+    };
+}
+
 function getSyncStatus() {
     updateSyncCounts();
+    if ((_syncStatus.counts_by_source.greasyfork || 0) < 300) {
+        _syncStatus.needs_browser_sync = true;
+    }
     return { ..._syncStatus };
 }
 
@@ -880,6 +922,7 @@ module.exports = {
     makeUniqueSlug,
     searchScripts,
     searchScriptsWithMeta,
+    ingestGreasyForkBatch,
     getSyncStatus,
     getStatus
 };
