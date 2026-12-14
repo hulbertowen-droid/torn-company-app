@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FactionOS Catalog Syncer
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.1.0
+// @version      1.2.0
 // @description  Adds a 1-click button on Greasy Fork's Torn page to sync all Torn City userscripts directly into FactionOS.
 // @author       FactionOS
 // @match        https://greasyfork.org/en/scripts/by-site/torn.com*
@@ -15,6 +15,7 @@
     'use strict';
 
     const INGEST_URL = 'https://faction-os.duckdns.org/api/scripts/ingest-batch';
+    const SCRIPTS_HUB_URL = 'https://faction-os.duckdns.org/scripts.html';
     const SYNC_TOKEN = 'factionos-gf-sync-v1';
     const DELAY_MS = 1200;
     const BACKOFFS_SEC = [5, 15, 30, 45];
@@ -31,12 +32,23 @@
                 },
                 data: JSON.stringify({ scripts }),
                 onload: (res) => {
-                    if (res.status >= 200 && res.status < 300) {
-                        try { resolve(JSON.parse(res.responseText)); } catch (_) { resolve({ ok: true }); }
-                    } else {
-                        const snippet = String(res.responseText || '').slice(0, 140);
-                        reject(new Error(`Ingest HTTP ${res.status}${snippet ? ': ' + snippet : ''}`));
+                    const snippet = String(res.responseText || '').slice(0, 120);
+                    if (res.status < 200 || res.status >= 300) {
+                        reject(new Error(`HTTP ${res.status}${snippet ? ': ' + snippet : ''}`));
+                        return;
                     }
+                    let data;
+                    try {
+                        data = JSON.parse(res.responseText);
+                    } catch (_) {
+                        reject(new Error(`Invalid JSON (HTTP ${res.status}): ${snippet}`));
+                        return;
+                    }
+                    if (!data || data.ok !== true) {
+                        reject(new Error(`Ingest rejected (HTTP ${res.status}): ${snippet}`));
+                        return;
+                    }
+                    resolve(data);
                 },
                 onerror: (err) => {
                     reject(new Error(`Ingest network error${err && err.error ? ': ' + err.error : ''}`));
@@ -50,7 +62,7 @@
         'position:fixed', 'right:18px', 'bottom:18px', 'z-index:99999',
         'background:#0f172a', 'color:#f8fafc', 'border:1px solid #334155',
         'border-radius:12px', 'padding:12px 14px', 'box-shadow:0 12px 32px rgba(0,0,0,0.45)',
-        'font-family:system-ui,-apple-system,sans-serif', 'width:320px', 'font-size:13px'
+        'font-family:system-ui,-apple-system,sans-serif', 'width:340px', 'font-size:13px'
     ].join(';');
 
     wrap.innerHTML = `
@@ -58,18 +70,26 @@
             <span>FactionOS Catalog Syncer</span>
             <span id="fos-gf-badge" style="font-size:11px;color:#38bdf8;">Ready</span>
         </div>
-        <div id="fos-gf-status" style="font-size:12px;color:#94a3b8;margin-bottom:8px;word-break:break-word;">Click below to sync all Torn scripts to FactionOS.</div>
+        <div id="fos-gf-status" style="font-size:12px;color:#94a3b8;margin-bottom:6px;word-break:break-word;">Click below to sync all Torn scripts to FactionOS.</div>
+        <div id="fos-gf-stats" style="font-size:11px;color:#cbd5e1;font-family:ui-monospace,monospace;margin-bottom:8px;">Fetched from GF: 0 · Added: +0 · Updated: 0 · Skipped: 0 · FactionOS GF Total: —</div>
         <div style="height:6px;background:#1e293b;border-radius:999px;overflow:hidden;margin-bottom:10px;">
             <div id="fos-gf-bar" style="height:100%;width:0%;background:#38bdf8;transition:width 0.25s;"></div>
         </div>
-        <button id="fos-gf-btn" type="button" style="width:100%;padding:8px 12px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;font-size:13px;">
-            ⚡ Sync ALL Torn Scripts → FactionOS
-        </button>
+        <div style="display:flex;gap:8px;align-items:center;">
+            <button id="fos-gf-btn" type="button" style="flex:1;padding:8px 12px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;font-size:13px;">
+                ⚡ Sync ALL Torn Scripts → FactionOS
+            </button>
+            <button id="fos-gf-resync" type="button" style="display:none;padding:8px 10px;border-radius:8px;border:1px solid #334155;background:transparent;color:#cbd5e1;font-weight:600;cursor:pointer;font-size:12px;">
+                Re-Sync
+            </button>
+        </div>
     `;
     document.body.appendChild(wrap);
 
     const btn = document.getElementById('fos-gf-btn');
+    const resyncBtn = document.getElementById('fos-gf-resync');
     const statusEl = document.getElementById('fos-gf-status');
+    const statsEl = document.getElementById('fos-gf-stats');
     const badgeEl = document.getElementById('fos-gf-badge');
     const barEl = document.getElementById('fos-gf-bar');
 
@@ -95,29 +115,43 @@
     }
 
     let running = false;
-    btn.addEventListener('click', async () => {
+    let completed = false;
+
+    async function runSync() {
         if (running) return;
         running = true;
+        completed = false;
         btn.disabled = true;
+        btn.style.background = '#2563eb';
         btn.textContent = 'Syncing...';
+        resyncBtn.style.display = 'none';
         badgeEl.textContent = 'Running';
         badgeEl.style.color = '#38bdf8';
         barEl.style.background = '#38bdf8';
+        barEl.style.width = '2%';
 
-        let totalSent = 0;
-        let lastServerTotal = 0;
+        let totalFetched = 0;
+        let totalAdded = 0;
+        let totalUpdated = 0;
+        let totalSkipped = 0;
+        let initialGfTotal = null;
+        let finalGfTotal = 0;
+        const allSkipReasons = {};
+
+        const renderStats = () => {
+            statsEl.textContent = `Fetched from GF: ${totalFetched} · Added: +${totalAdded} · Updated: ${totalUpdated} · Skipped: ${totalSkipped} · FactionOS GF Total: ${finalGfTotal || '—'}`;
+        };
+
         const passes = [
             {
                 label: 'by-site/torn.com',
                 maxPages: 60,
-                url: (p) => `/en/scripts/by-site/torn.com.json?filter_locale=0&sort=updated&page=${p}`,
-                filterTorn: false
+                url: (p) => `/en/scripts/by-site/torn.com.json?filter_locale=0&sort=updated&page=${p}`
             },
             {
                 label: 'search q=torn',
                 maxPages: 20,
-                url: (p) => `/en/scripts.json?q=torn&filter_locale=0&page=${p}`,
-                filterTorn: true
+                url: (p) => `/en/scripts.json?q=torn&filter_locale=0&page=${p}`
             }
         ];
 
@@ -125,41 +159,77 @@
             for (let pi = 0; pi < passes.length; pi++) {
                 const pass = passes[pi];
                 for (let page = 1; page <= pass.maxPages; page++) {
-                    statusEl.textContent = `Fetching ${pass.label} · Page ${page} · ${totalSent} synced...`;
-                    const pct = Math.min(95, Math.round(((pi * 20 + page) / 40) * 100));
+                    statusEl.textContent = `Fetching ${pass.label} · Page ${page}...`;
+                    const pct = Math.min(95, Math.round(((pi * 20 + page) / 45) * 100));
                     barEl.style.width = `${pct}%`;
 
                     const res = await fetchGreasyForkWithRetry(pass.url(page), page);
-                    const arr = await res.json();
-                    if (!Array.isArray(arr) || arr.length === 0) break;
+                    const raw = await res.json();
+                    const arr = Array.isArray(raw) ? raw : (Array.isArray(raw?.scripts) ? raw.scripts : []);
+                    if (arr.length === 0) break;
 
-                    const filtered = pass.filterTorn
-                        ? arr.filter((x) => /torn/i.test(`${x.name || ''} ${x.description || ''} ${(x.script_applies_to || []).map((a) => a.name).join(' ')}`))
-                        : arr;
-
-                    if (filtered.length > 0) {
-                        const out = await postBatch(filtered);
-                        totalSent += filtered.length;
-                        lastServerTotal = out.total_indexed || lastServerTotal;
-                        statusEl.textContent = `Page ${page} · ${totalSent} scripts synced to FactionOS (DB: ${lastServerTotal})`;
+                    totalFetched += arr.length;
+                    const out = await postBatch(arr);
+                    totalAdded += Number(out.added || 0);
+                    totalUpdated += Number(out.updated || 0);
+                    totalSkipped += Number(out.skipped || 0);
+                    for (const [k, v] of Object.entries(out.skip_reasons || {})) {
+                        allSkipReasons[k] = (allSkipReasons[k] || 0) + Number(v || 0);
                     }
+                    const gfNow = Number(out.counts_by_source?.greasyfork || 0);
+                    if (initialGfTotal === null) initialGfTotal = Math.max(0, gfNow - Number(out.added || 0));
+                    finalGfTotal = gfNow;
+                    renderStats();
+                    statusEl.textContent = `Page ${page} (${pass.label}) ingested into FactionOS.`;
                     await sleep(DELAY_MS);
                 }
             }
+
+            if (totalFetched === 0 || (totalAdded + totalUpdated === 0 && finalGfTotal <= (initialGfTotal || 0))) {
+                const reasonsStr = Object.keys(allSkipReasons).length
+                    ? JSON.stringify(allSkipReasons)
+                    : 'No scripts ingested';
+                barEl.style.width = '100%';
+                barEl.style.background = '#f59e0b';
+                badgeEl.textContent = 'Warning';
+                badgeEl.style.color = '#fbbf24';
+                statusEl.textContent = `Sync finished with 0 changes (${reasonsStr}).`;
+                btn.textContent = 'Retry Sync';
+                resyncBtn.style.display = 'inline-block';
+                return;
+            }
+
+            completed = true;
             barEl.style.width = '100%';
             barEl.style.background = '#22c55e';
-            badgeEl.textContent = 'Done';
+            badgeEl.textContent = 'Complete';
             badgeEl.style.color = '#22c55e';
-            statusEl.textContent = `Synced ${totalSent} scripts! FactionOS DB total: ${lastServerTotal}.`;
-            btn.textContent = '✓ Sync Complete';
+            statusEl.textContent = `Synced ${totalFetched} scripts (+${totalAdded} new, ${totalUpdated} updated).`;
+            btn.style.background = '#16a34a';
+            btn.textContent = '✓ Open FactionOS Scripts Hub ↗';
+            resyncBtn.style.display = 'inline-block';
         } catch (err) {
             badgeEl.textContent = 'Error';
             badgeEl.style.color = '#ef4444';
+            barEl.style.background = '#ef4444';
             statusEl.textContent = `Stopped: ${err.message}`;
             btn.textContent = 'Retry Sync';
+            resyncBtn.style.display = 'inline-block';
         } finally {
             running = false;
             btn.disabled = false;
         }
+    }
+
+    btn.addEventListener('click', () => {
+        if (completed) {
+            window.open(SCRIPTS_HUB_URL, '_blank', 'noopener,noreferrer');
+            return;
+        }
+        runSync();
+    });
+
+    resyncBtn.addEventListener('click', () => {
+        runSync();
     });
 })();

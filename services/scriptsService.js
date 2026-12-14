@@ -956,11 +956,24 @@ function initScriptsService() {
 }
 
 function ingestGreasyForkBatch(rawList) {
-    if (!Array.isArray(rawList) || rawList.length === 0) {
+    const list = Array.isArray(rawList) ? rawList : [];
+    const received = list.length;
+    if (received === 0) {
         updateSyncCounts();
-        return { ok: true, added: 0, updated: 0, ingested: 0, total_indexed: _syncStatus.total_indexed, counts_by_source: _syncStatus.counts_by_source };
+        return {
+            ok: true,
+            received: 0,
+            added: 0,
+            updated: 0,
+            skipped: 0,
+            skip_reasons: {},
+            ingested: 0,
+            total_indexed: _syncStatus.total_indexed,
+            counts_by_source: _syncStatus.counts_by_source
+        };
     }
     const existingGfIds = new Set(_cachedCommunityScripts.filter(s => s.gf_id).map(s => String(s.gf_id)));
+    const existingInstallUrls = new Set(_cachedCommunityScripts.filter(s => s.install_url).map(s => String(s.install_url)));
     const existingKeys = new Set(_cachedCommunityScripts.map(s => {
         const normName = String(s.name || '').toLowerCase().replace(/\bv?\d+(?:\.\d+)+\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
         const normAuthor = String(s.author || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -970,16 +983,36 @@ function ingestGreasyForkBatch(rawList) {
     const normalized = [];
     let added = 0;
     let updated = 0;
-    for (const item of rawList) {
-        if (!item || !item.id || !item.name) continue;
-        const norm = normalizeGreasyForkScript(item);
+    let skipped = 0;
+    const skip_reasons = {};
+    const addSkip = (reason) => {
+        skipped++;
+        skip_reasons[reason] = (skip_reasons[reason] || 0) + 1;
+    };
+
+    for (const item of list) {
+        if (!item || typeof item !== 'object') { addSkip('invalid_item'); continue; }
+        const itemId = item.id ?? item.gf_id ?? null;
+        if (!itemId && !item.code_url && !item.install_url) { addSkip('missing_id_and_url'); continue; }
+        if (!item.name) { addSkip('missing_name'); continue; }
+
+        const norm = normalizeGreasyForkScript({
+            ...item,
+            id: itemId || item.code_url || item.install_url,
+            code_url: item.code_url || item.install_url
+        });
         normalized.push(norm);
         const key = norm.gf_id ? `gf:${norm.gf_id}` : '';
-        if (existingGfIds.has(String(item.id)) || (key && existingKeys.has(key))) {
+        if (
+            (itemId && existingGfIds.has(String(itemId))) ||
+            (norm.install_url && existingInstallUrls.has(String(norm.install_url))) ||
+            (key && existingKeys.has(key))
+        ) {
             updated++;
         } else {
             added++;
-            existingGfIds.add(String(item.id));
+            if (itemId) existingGfIds.add(String(itemId));
+            if (norm.install_url) existingInstallUrls.add(String(norm.install_url));
             if (key) existingKeys.add(key);
         }
     }
@@ -993,10 +1026,14 @@ function ingestGreasyForkBatch(rawList) {
         }
         _syncStatus.last_completed_at = new Date().toISOString();
     }
+    console.log(`[ScriptsService] Ingest batch: received=${received}, added=${added}, updated=${updated}, skipped=${skipped}, total_indexed=${_syncStatus.total_indexed}, gf=${_syncStatus.counts_by_source.greasyfork || 0}`);
     return {
         ok: true,
+        received,
         added,
         updated,
+        skipped,
+        skip_reasons,
         ingested: normalized.length,
         total_indexed: _syncStatus.total_indexed,
         counts_by_source: _syncStatus.counts_by_source
