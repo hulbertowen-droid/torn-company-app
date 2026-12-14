@@ -3,7 +3,6 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <!-- PWA & Mobile Web Capabilities -->
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#0d1117">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,23 +12,18 @@
     <meta name="application-name" content="FactionOS">
     <meta name="format-detection" content="telephone=no">
 
-    <!-- PWA Icons & Apple Touch Icons -->
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
     <link rel="apple-touch-icon" href="/icons/icon-180.png">
-    <link rel="apple-touch-icon" sizes="152x152" href="/icons/icon-152.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="/icons/icon-180.png">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <title>Company Hub | FactionOS</title>
-    <meta name="description" content="Torn City director command hub — employee effectiveness, training tracker, company bank, stock replenishment, and revenue analytics.">
-    
-    <!-- Fonts & Core Design System -->
+    <meta name="description" content="Torn City director command hub — True Net P&L, staff role optimizer, train sales ledger, stock & storage planner, ad ROI lab, and AI director.">
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/global.css?v=4.4.0">
-    
-    <!-- Scripts & Auth -->
+
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
@@ -38,56 +32,68 @@
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
 
     <style>
-    /* ─── Company Hub: 12-Column Director Command Grid ─── */
     .company-command-header {
         background: linear-gradient(135deg, rgba(18, 24, 36, 0.96), rgba(12, 16, 23, 0.99));
         border: 1px solid var(--border-default);
         border-radius: var(--radius-lg);
-        padding: 18px 24px;
-        margin-bottom: 20px;
+        padding: 16px 22px;
+        margin-bottom: 16px;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 16px;
+        gap: 14px;
         flex-wrap: wrap;
         box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
     }
     body.light-mode .company-command-header {
         background: linear-gradient(135deg, #ffffff, #f1f5f9);
+        box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
     }
     .company-title {
-        font-size: 1.45em;
+        font-size: 1.38em;
         font-weight: 900;
         letter-spacing: -0.3px;
         color: var(--text-primary);
+        display: flex;
+        align-items: center;
+        gap: 10px;
     }
     .company-meta-row {
         display: flex;
         align-items: center;
-        gap: 12px;
-        margin-top: 4px;
+        gap: 10px;
+        margin-top: 6px;
         flex-wrap: wrap;
-        font-size: 0.8em;
+        font-size: 0.79em;
         color: var(--text-secondary);
     }
-    .company-stars {
-        color: var(--accent-amber);
-        letter-spacing: 2px;
-        font-weight: 800;
-    }
-    .company-header-actions {
-        display: flex;
+    .company-stars { color: var(--accent-amber); letter-spacing: 1.5px; font-weight: 800; }
+    .hdr-pill {
+        display: inline-flex;
         align-items: center;
-        gap: 10px;
-        flex-wrap: wrap;
+        gap: 6px;
+        padding: 3px 9px;
+        border-radius: 99px;
+        font-family: var(--font-mono);
+        font-size: 0.88em;
+        font-weight: 700;
+        white-space: nowrap;
+        border: 1px solid var(--border-default);
+        background: var(--bg-elevated);
+        color: var(--text-secondary);
     }
+    .hdr-pill.warn { background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.4); color: var(--accent-amber); }
+    .hdr-pill.danger { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.45); color: var(--accent-crimson); animation: pulseWarn 1.8s infinite; }
+    @keyframes pulseWarn { 0%, 100% { opacity: 1; } 50% { opacity: 0.68; } }
+
+    .company-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .btn-company {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 8px 14px;
+        padding: 7px 12px;
         border-radius: var(--radius-sm);
-        font-size: 0.82em;
+        font-size: 0.8em;
         font-weight: 700;
         cursor: pointer;
         border: 1px solid var(--border-default);
@@ -95,193 +101,294 @@
         color: var(--text-primary);
         transition: all var(--transition-fast);
         font-family: inherit;
+        white-space: nowrap;
     }
     .btn-company:hover { border-color: var(--accent-cobalt); color: var(--accent-cobalt); }
-    .btn-company.primary {
-        background: var(--accent-cobalt);
-        border-color: var(--accent-cobalt);
-        color: #ffffff;
-    }
-    .btn-company.primary:hover { background: #2563eb; color: #ffffff; }
+    .btn-company.primary { background: var(--accent-cobalt); border-color: var(--accent-cobalt); color: #fff; }
+    .btn-company.primary:hover { background: #2563eb; color: #fff; }
+    .btn-company.sm { padding: 4px 8px; font-size: 0.74em; }
 
-    /* Top 4 KPI Cards across 12-Col Layout */
+    /* 4-Card KPI Strip */
     .kpi-grid {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 16px;
-        margin-bottom: 20px;
+        gap: 14px;
+        margin-bottom: 16px;
     }
     .kpi-card {
         background: var(--bg-surface);
         border: 1px solid var(--border-subtle);
         border-radius: var(--radius-md);
-        padding: 16px 18px;
+        padding: 14px 16px;
         position: relative;
         overflow: hidden;
         display: flex;
         flex-direction: column;
-        align-items: stretch;
-        gap: 6px;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+        gap: 5px;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
         min-width: 0;
     }
-    .kpi-card::before {
-        content: '';
-        position: absolute;
-        top: 0; left: 0; right: 0; bottom: auto;
-        width: 100%;
-        height: 3px;
-        background: var(--accent-cobalt);
-    }
+    .kpi-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--accent-cobalt); }
     .kpi-card:nth-child(1)::before { background: var(--accent-emerald); }
     .kpi-card:nth-child(2)::before { background: var(--accent-cyan); }
     .kpi-card:nth-child(3)::before { background: var(--accent-cobalt); }
     .kpi-card:nth-child(4)::before { background: var(--accent-amber); }
 
     .kpi-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .kpi-title { font-size: 0.72em; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.8px; font-weight: 800; }
-    .kpi-val { font-size: 1.45em; font-weight: 900; color: var(--text-primary); line-height: 1.15; font-family: var(--font-mono); }
+    .kpi-title { font-size: 0.71em; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.7px; font-weight: 800; white-space: nowrap; }
+    .kpi-val { font-size: 1.38em; font-weight: 900; color: var(--text-primary); line-height: 1.15; font-family: var(--font-mono); white-space: nowrap; }
     .kpi-sub { font-size: 0.75em; color: var(--text-secondary); }
     .text-green { color: var(--accent-emerald); }
     .text-red { color: var(--accent-crimson); }
     .text-gold { color: var(--accent-amber); }
 
-    .gauge-trio { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; }
+    .gauge-trio { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
     .gauge-row { display: flex; align-items: center; gap: 8px; font-size: 0.72em; font-family: var(--font-mono); }
-    .gauge-lbl { width: 30px; color: var(--text-tertiary); font-weight: 800; }
+    .gauge-lbl { width: 28px; color: var(--text-tertiary); font-weight: 800; }
     .gauge-track { flex: 1; height: 5px; background: var(--bg-elevated); border-radius: 3px; overflow: hidden; }
-    .gauge-fill { height: 100%; border-radius: 3px; transition: width 0.5s ease; }
+    .gauge-fill { height: 100%; border-radius: 3px; transition: width 0.4s ease; }
 
-    /* 12-Column Responsive Workspace Grid */
-    .company-dashboard-grid {
-        display: grid;
-        grid-template-columns: repeat(12, minmax(0, 1fr));
-        gap: 20px;
-        align-items: start;
-    }
-    .company-main-col {
-        grid-column: span 8;
-        min-width: 0;
+    /* 4-Tab Bar */
+    .company-tabs {
         display: flex;
-        flex-direction: column;
-        gap: 20px;
+        align-items: center;
+        gap: 6px;
+        padding: 5px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        margin-bottom: 16px;
+        overflow-x: auto;
     }
-    .company-intel-col {
-        grid-column: span 4;
-        min-width: 0;
-        position: sticky;
-        top: 16px;
+    .company-tab-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 14px;
+        border-radius: var(--radius-sm);
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 0.82em;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        font-family: inherit;
+        transition: all var(--transition-fast);
     }
-    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .company-tab-btn:hover { color: var(--text-primary); background: var(--bg-elevated); }
+    .company-tab-btn.active {
+        background: var(--accent-cobalt);
+        color: #fff;
+        box-shadow: 0 2px 10px rgba(59, 130, 246, 0.35);
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Grid & Panels */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+    .grid-12 { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+    .col-7 { grid-column: span 7; min-width: 0; }
+    .col-5 { grid-column: span 5; min-width: 0; }
+    .col-8 { grid-column: span 8; min-width: 0; }
+    .col-4 { grid-column: span 4; min-width: 0; }
+
     .panel {
         background: var(--bg-surface);
         border: 1px solid var(--border-subtle);
         border-radius: var(--radius-md);
         overflow: hidden;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
         min-width: 0;
+        margin-bottom: 16px;
     }
+    .grid-2 .panel, .grid-12 .panel { margin-bottom: 0; }
     .panel-header {
-        padding: 13px 18px;
+        padding: 11px 16px;
         border-bottom: 1px solid var(--border-subtle);
         display: flex;
         justify-content: space-between;
         align-items: center;
         gap: 10px;
         background: var(--bg-elevated);
+        flex-wrap: wrap;
     }
     .panel-title {
-        font-size: 0.78em;
+        font-size: 0.77em;
         font-weight: 800;
         text-transform: uppercase;
-        letter-spacing: 0.8px;
+        letter-spacing: 0.7px;
         color: var(--text-secondary);
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 7px;
     }
-    .panel-body { padding: 16px 18px; }
+    .panel-body { padding: 14px 16px; }
+
+    /* Pre-Tick Checklist */
+    .checklist-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 16px;
+    }
+    .chk-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 7px 12px;
+        border-radius: var(--radius-sm);
+        font-size: 0.8em;
+        font-weight: 600;
+        border: 1px solid var(--border-subtle);
+        background: var(--bg-surface);
+        color: var(--text-secondary);
+    }
+    .chk-item.warn { border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.09); color: var(--accent-amber); }
+    .chk-item.danger { border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.09); color: var(--accent-crimson); }
+    .chk-item.ok { border-color: rgba(16,185,129,0.35); background: rgba(16,185,129,0.09); color: var(--accent-emerald); }
+
+    /* P&L Waterfall */
+    .pnl-waterfall-bar {
+        display: flex;
+        height: 12px;
+        border-radius: 6px;
+        overflow: hidden;
+        background: var(--bg-elevated);
+        margin: 10px 0 14px;
+        gap: 2px;
+    }
+    .pnl-seg { height: 100%; transition: width 0.35s ease; }
+    .pnl-rows { display: flex; flex-direction: column; gap: 6px; font-size: 0.84em; }
+    .pnl-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-bottom: 1px dashed var(--border-subtle); }
+    .pnl-row.total { border-bottom: none; border-top: 2px solid var(--border-default); padding-top: 8px; margin-top: 4px; font-weight: 900; font-size: 1.02em; }
+
+    /* Tables */
     .table-scroll { width: 100%; overflow-x: auto; max-width: 100%; }
-    .comp-table { width: 100%; min-width: 0; border-collapse: collapse; font-size: 0.8em; }
+    .comp-table { width: 100%; border-collapse: collapse; font-size: 0.78em; }
     .comp-table th {
         text-align: left;
-        padding: 8px 8px;
-        font-size: 0.7em;
+        padding: 7px 6px;
+        font-size: 0.69em;
         font-weight: 800;
         text-transform: uppercase;
-        letter-spacing: 0.5px;
+        letter-spacing: 0.4px;
         color: var(--text-tertiary);
         border-bottom: 1px solid var(--border-default);
         background: var(--bg-elevated);
         white-space: nowrap;
         cursor: pointer;
+        user-select: none;
     }
+    .comp-table th:hover { color: var(--accent-cobalt); }
     .comp-table td {
-        padding: 7px 8px;
+        padding: 6px 6px;
         border-bottom: 1px solid var(--border-subtle);
         vertical-align: middle;
         white-space: nowrap;
     }
+    .comp-table tfoot td {
+        padding: 9px 6px;
+        font-weight: 800;
+        border-top: 2px solid var(--border-default);
+        background: var(--bg-elevated);
+    }
     .comp-table tbody tr:hover { background: var(--bg-hover); }
     .emp-name { font-weight: 700; color: var(--text-primary); text-decoration: none; }
     .emp-name:hover { color: var(--accent-cobalt); }
-    .stat-val { font-family: var(--font-mono); color: var(--text-secondary); font-size: 0.92em; }
+    .stat-val { font-family: var(--font-mono); color: var(--text-secondary); font-size: 0.94em; }
 
+    .eff-wrap { position: relative; display: inline-flex; align-items: center; gap: 5px; }
     .eff-badge {
         display: inline-block;
-        padding: 2px 8px;
+        padding: 2px 7px;
         border-radius: var(--radius-sm);
         font-weight: 800;
-        font-size: 0.82em;
+        font-size: 0.85em;
         font-family: var(--font-mono);
+        cursor: pointer;
     }
     .eff-high { background: var(--accent-emerald-dim); color: var(--accent-emerald); border: 1px solid var(--accent-emerald-border); }
     .eff-med { background: var(--accent-amber-dim); color: var(--accent-amber); border: 1px solid var(--accent-amber-border); }
     .eff-low { background: var(--accent-crimson-dim); color: var(--accent-crimson); border: 1px solid var(--accent-crimson-border); }
 
+    .role-swap-chip {
+        display: inline-block;
+        margin-left: 5px;
+        padding: 1px 6px;
+        border-radius: 4px;
+        font-size: 0.72em;
+        font-weight: 700;
+        background: rgba(56,189,248,0.14);
+        color: #38bdf8;
+        border: 1px solid rgba(56,189,248,0.35);
+    }
+
     .addiction-pill {
         display: inline-block;
-        padding: 2px 7px;
+        padding: 2px 6px;
         border-radius: 99px;
         font-size: 0.72em;
         font-weight: 800;
         font-family: var(--font-mono);
+        white-space: nowrap;
     }
     .addiction-pill.clean { background: rgba(16,185,129,0.12); color: var(--accent-emerald); border: 1px solid rgba(16,185,129,0.3); }
     .addiction-pill.mild { background: rgba(245,158,11,0.14); color: var(--accent-amber); border: 1px solid rgba(245,158,11,0.35); }
     .addiction-pill.severe { background: rgba(239,68,68,0.15); color: var(--accent-crimson); border: 1px solid rgba(239,68,68,0.38); }
 
-    /* Health & Attention */
-    .health-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); font-size: 0.85em; }
+    /* Health & 0-150% Bar with 100% Baseline Tick */
+    .health-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border-subtle); font-size: 0.83em; }
     .health-item:last-child { border-bottom: none; }
     .health-label { color: var(--text-secondary); flex-shrink: 0; font-weight: 600; }
-    .health-val { font-weight: 800; font-family: var(--font-mono); text-align: right; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
-    .health-bar { width: 100%; height: 6px; background: var(--bg-elevated); border-radius: 3px; margin: 6px 0 10px; overflow: hidden; }
-    .health-bar-fill { height: 100%; border-radius: 3px; transition: width 0.5s ease; }
-
-    /* Advisor Panel */
-    .advisor-content {
-        font-size: 0.86em;
-        line-height: 1.65;
-        color: var(--text-secondary);
-        white-space: pre-wrap;
+    .health-val { font-weight: 800; font-family: var(--font-mono); text-align: right; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 68%; }
+    .health-bar { position: relative; width: 100%; height: 8px; background: var(--bg-elevated); border-radius: 4px; margin: 5px 0 10px; overflow: visible; }
+    .health-bar-fill { height: 100%; border-radius: 4px; transition: width 0.5s ease; }
+    .health-bar-tick {
+        position: absolute;
+        left: 66.67%; /* 100 / 150 */
+        top: -3px;
+        bottom: -3px;
+        width: 2px;
+        background: var(--text-primary);
+        opacity: 0.55;
+        border-radius: 1px;
     }
-    .advisor-section {
-        background: var(--bg-elevated);
-        border: 1px solid var(--border-subtle);
-        border-radius: var(--radius-sm);
+
+    /* Popover for Effectiveness Breakdown */
+    #eff-popover {
+        display: none;
+        position: fixed;
+        z-index: 3000;
+        min-width: 240px;
         padding: 12px 14px;
-        margin-bottom: 10px;
+        border-radius: var(--radius-md);
+        background: var(--bg-surface);
+        border: 1px solid var(--border-strong);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+        font-size: 0.79em;
     }
-    .advisor-section h4 {
-        margin: 0 0 6px;
-        font-size: 0.82em;
-        text-transform: uppercase;
-        letter-spacing: 0.6px;
-        color: var(--accent-cyan);
-    }
+    #eff-popover .ep-row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border-subtle); font-family: var(--font-mono); }
+    #eff-popover .ep-row:last-child { border-bottom: none; font-weight: 800; padding-top: 6px; }
 
-    /* Alert Settings Modal Overlay */
+    /* Inputs */
+    .comp-input {
+        padding: 6px 10px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-default);
+        background: var(--bg-elevated);
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 0.82em;
+    }
+    .comp-input:focus { outline: none; border-color: var(--accent-cobalt); }
+
+    /* Advisor */
+    .advisor-content { font-size: 0.85em; line-height: 1.65; color: var(--text-secondary); white-space: pre-wrap; }
+    .advisor-section { background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 11px 13px; margin-bottom: 10px; }
+    .advisor-section h4 { margin: 0 0 5px; font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.6px; color: var(--accent-cyan); }
+
+    /* Alert Settings Modal */
     #company-alerts-modal {
         display: none;
         position: fixed;
@@ -304,37 +411,17 @@
         box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
     }
     .modal-close-icon {
-        position: absolute;
-        top: 14px;
-        right: 14px;
-        background: var(--bg-elevated);
-        border: 1px solid var(--border-subtle);
-        color: var(--text-secondary);
-        width: 30px;
-        height: 30px;
-        border-radius: 6px;
-        cursor: pointer;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
+        position: absolute; top: 14px; right: 14px;
+        background: var(--bg-elevated); border: 1px solid var(--border-subtle);
+        color: var(--text-secondary); width: 30px; height: 30px; border-radius: 6px;
+        cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
     }
-    .modal-close-icon:hover { color: var(--text-primary); border-color: var(--border-strong); }
     .modal-label { display: block; font-size: 0.74em; font-weight: 800; color: var(--text-tertiary); margin: 14px 0 6px; letter-spacing: 0.6px; }
-    .btn-save {
-        width: 100%;
-        margin-top: 18px;
-        padding: 10px 16px;
-        border-radius: var(--radius-sm);
-        border: none;
-        background: var(--accent-cobalt);
-        color: #ffffff;
-        font-weight: 800;
-        cursor: pointer;
-    }
+    .btn-save { width: 100%; margin-top: 18px; padding: 10px 16px; border-radius: var(--radius-sm); border: none; background: var(--accent-cobalt); color: #fff; font-weight: 800; cursor: pointer; }
 
     @media (max-width: 1200px) {
-        .company-main-col, .company-intel-col { grid-column: span 12; position: static; }
         .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .col-7, .col-5, .col-8, .col-4 { grid-column: span 12; }
     }
     @media (max-width: 768px) {
         .grid-2, .kpi-grid { grid-template-columns: 1fr; }
@@ -375,6 +462,7 @@
             <a href="/bugs.html" class="nav-link"><span class="nav-icon">🐛</span> <span class="nav-text">Bug Tracker</span></a>
         </div>
     </nav>
+
     <div class="main-wrapper">
         <header class="app-topbar">
             <div class="topbar-left">
@@ -384,7 +472,10 @@
                 </div>
             </div>
             <div class="topbar-right">
-                <button class="btn btn-secondary btn-sm" onclick="getAIAdvice()" title="AI Advisor Advice">🧠 Advisor</button>
+                <button class="btn btn-secondary btn-sm" onclick="switchCompanyTab('growth'); getAIAdvice();" title="AI Director Analysis">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a4 4 0 0 1 4 4v1a3 3 0 0 1 2 2.8V13a4 4 0 0 1-3 3.9V20h-6v-3.1A4 4 0 0 1 6 13V9.8A3 3 0 0 1 8 7V6a4 4 0 0 1 4-4z"/></svg>
+                    Advisor
+                </button>
                 <div class="tct-clock-chip" title="Torn City Time (TCT)">
                     <span class="tct-label">TCT</span>
                     <span id="global-tct-clock">--:--:--</span>
@@ -393,98 +484,166 @@
                     <span class="pulse-indicator"></span>
                     <span id="global-ws-status">LIVE WS</span>
                 </div>
-                <button class="btn btn-secondary btn-sm" onclick="openGlobalSettings ? openGlobalSettings() : openSettings()" title="Settings" style="padding:4px 8px;">⚙️</button>
+                <button class="btn btn-secondary btn-sm" onclick="openGlobalSettings ? openGlobalSettings() : openSettings()" title="Settings" style="padding:4px 8px;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </button>
             </div>
         </header>
 
-    <main class="main-content">
-        <!-- Command Header -->
-        <div class="company-command-header">
-            <div>
-                <div class="company-title" id="c-name">🏢 Company Command Hub</div>
-                <div class="company-meta-row">
-                    <span class="company-stars" id="c-stars">☆☆☆☆☆</span>
-                    <span id="c-rating-text">Syncing company profile...</span>
-                    <span id="last-updated" style="font-family:var(--font-mono);color:var(--text-tertiary);">—</span>
-                </div>
-            </div>
-            <div class="company-header-actions">
-                <button type="button" class="btn-company" onclick="openCompanyAlertModal()" title="Configure Discord Low-Stock Channel &amp; Threshold">🔔 Alert Settings</button>
-                <button type="button" class="btn-company" onclick="loadCompanyData()" title="Refresh Company Telemetry"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Refresh</button>
-                <button type="button" class="btn-company primary" onclick="getAIAdvice()" id="btn-run-advisor">🧠 Run AI Analysis</button>
-            </div>
-        </div>
-
-        <div id="alert-box" class="alert-box" style="display:none;margin-bottom:18px;"></div>
-        <div id="loading-state" style="padding:20px;text-align:center;color:var(--text-tertiary);font-size:0.9em;">Connecting to Torn Company API...</div>
-
-        <div id="company-dashboard-root" style="display:none;">
-            <!-- Top KPI Row (4 Cards across 12 cols) -->
-            <div class="kpi-grid">
-                <div class="kpi-card">
-                    <div class="kpi-head"><span class="kpi-title">💰 Daily &amp; Weekly Income</span></div>
-                    <div class="kpi-val text-green" id="c-profit">$0</div>
-                    <div class="kpi-sub" id="c-weekly-sub">Weekly Est: $0</div>
-                </div>
-                <div class="kpi-card">
-                    <div class="kpi-head"><span class="kpi-title">👥 Staff &amp; Payroll</span></div>
-                    <div class="kpi-val" id="c-emps">0 / 0</div>
-                    <div class="kpi-sub" id="c-hires">Company Bank: $0</div>
-                </div>
-                <div class="kpi-card">
-                    <div class="kpi-head"><span class="kpi-title">📊 Operations Gauges</span><span id="c-pop-headline" style="font-family:var(--font-mono);font-size:0.8em;color:var(--accent-cobalt);font-weight:800;">0%</span></div>
-                    <div class="gauge-trio">
-                        <div class="gauge-row"><span class="gauge-lbl">POP</span><div class="gauge-track"><div class="gauge-fill" id="gauge-pop" style="width:0%;background:var(--accent-cobalt);"></div></div><span id="lbl-pop">0%</span></div>
-                        <div class="gauge-row"><span class="gauge-lbl">EFF</span><div class="gauge-track"><div class="gauge-fill" id="gauge-eff" style="width:0%;background:var(--accent-emerald);"></div></div><span id="lbl-eff">0%</span></div>
-                        <div class="gauge-row"><span class="gauge-lbl">ENV</span><div class="gauge-track"><div class="gauge-fill" id="gauge-env" style="width:0%;background:var(--accent-cyan);"></div></div><span id="lbl-env">0%</span></div>
+        <main class="main-content">
+            <!-- Command Header -->
+            <div class="company-command-header">
+                <div>
+                    <div class="company-title" id="c-name">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4M9 9v.01M9 12v.01M9 15v.01M9 18v.01"/></svg>
+                        <span>Company Command Hub</span>
+                    </div>
+                    <div class="company-meta-row">
+                        <span class="company-stars" id="c-stars">☆☆☆☆☆</span>
+                        <span id="c-rating-text">Syncing company profile...</span>
+                        <span class="hdr-pill" id="c-tick-pill" title="Time until daily 18:00 TCT company tick">Tick 18:00 TCT: --:--</span>
+                        <span class="hdr-pill" id="c-trains-pill" title="Available training points (caps at 20)">Trains: — / 20</span>
+                        <span id="last-updated" style="font-family:var(--font-mono);color:var(--text-tertiary);">—</span>
                     </div>
                 </div>
-                <div class="kpi-card">
-                    <div class="kpi-head"><span class="kpi-title">📦 Inventory &amp; Reorder</span></div>
-                    <div class="kpi-val" id="c-stock-total">0 units</div>
-                    <div class="kpi-sub" id="c-low-stock-sub">0 low-stock warnings</div>
+                <div class="company-header-actions">
+                    <button type="button" class="btn-company" onclick="openCompanyAlertModal()" title="Configure Discord Low-Stock Channel &amp; Threshold">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                        Alert Settings
+                    </button>
+                    <button type="button" class="btn-company" onclick="loadCompanyData(true)" title="Refresh Company Telemetry">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                        Refresh
+                    </button>
+                    <button type="button" class="btn-company primary" onclick="switchCompanyTab('growth'); getAIAdvice();" id="btn-run-advisor">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                        AI Director
+                    </button>
                 </div>
             </div>
 
-            <!-- 12-Column Main Split: Left 8 Cols (Roster + Stock + Chart/Health) / Right 4 Cols (AI Director Intel) -->
-            <div class="company-dashboard-grid">
-                <div class="company-main-col">
-                    <!-- Analytics Row: Profit Trend + Team Health -->
-                    <div class="grid-2">
-                        <div class="panel">
-                            <div class="panel-header"><div class="panel-title">📈 Daily Profit Trend</div></div>
+            <div id="alert-box" class="alert-box" style="display:none;margin-bottom:18px;"></div>
+            <div id="loading-state" style="padding:20px;text-align:center;color:var(--text-tertiary);font-size:0.9em;">Connecting to Torn Company API...</div>
+
+            <div id="company-dashboard-root" style="display:none;">
+                <!-- 4-Card KPI Strip -->
+                <div class="kpi-grid">
+                    <div class="kpi-card">
+                        <div class="kpi-head"><span class="kpi-title">True Net Profit / Day</span></div>
+                        <div class="kpi-val text-green" id="c-profit">$0</div>
+                        <div class="kpi-sub" id="c-weekly-sub">Gross: $0 · COGS: $0</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-head"><span class="kpi-title">Staff &amp; Bank</span></div>
+                        <div class="kpi-val" id="c-emps">0 / 0</div>
+                        <div class="kpi-sub" id="c-hires">Bank: $0</div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-head"><span class="kpi-title">Operations Gauges</span><span id="c-pop-headline" style="font-family:var(--font-mono);font-size:0.78em;color:var(--accent-cobalt);font-weight:800;white-space:nowrap;">0% / 0% / 0%</span></div>
+                        <div class="gauge-trio">
+                            <div class="gauge-row"><span class="gauge-lbl">POP</span><div class="gauge-track"><div class="gauge-fill" id="gauge-pop" style="width:0%;background:var(--accent-cobalt);"></div></div><span id="lbl-pop">0%</span></div>
+                            <div class="gauge-row"><span class="gauge-lbl">EFF</span><div class="gauge-track"><div class="gauge-fill" id="gauge-eff" style="width:0%;background:var(--accent-emerald);"></div></div><span id="lbl-eff">0%</span></div>
+                            <div class="gauge-row"><span class="gauge-lbl">ENV</span><div class="gauge-track"><div class="gauge-fill" id="gauge-env" style="width:0%;background:var(--accent-cyan);"></div></div><span id="lbl-env">0%</span></div>
+                        </div>
+                    </div>
+                    <div class="kpi-card">
+                        <div class="kpi-head"><span class="kpi-title">Inventory &amp; Warnings</span></div>
+                        <div class="kpi-val" id="c-stock-total">0 units</div>
+                        <div class="kpi-sub" id="c-low-stock-sub">0 low-stock warnings</div>
+                    </div>
+                </div>
+
+                <!-- 4-Tab Bar -->
+                <div class="company-tabs" role="tablist">
+                    <button type="button" class="company-tab-btn active" data-tab="overview" onclick="switchCompanyTab('overview')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+                        Overview &amp; P&amp;L
+                    </button>
+                    <button type="button" class="company-tab-btn" data-tab="staff" onclick="switchCompanyTab('staff')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                        Staff, Roles &amp; Trains
+                    </button>
+                    <button type="button" class="company-tab-btn" data-tab="stock" onclick="switchCompanyTab('stock')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+                        Stock, Storage &amp; Pricing
+                    </button>
+                    <button type="button" class="company-tab-btn" data-tab="growth" onclick="switchCompanyTab('growth')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+                        Growth, Ad Lab &amp; AI Director
+                    </button>
+                </div>
+
+                <!-- TAB 1: OVERVIEW & P&L -->
+                <section id="tab-overview" class="tab-pane active">
+                    <div id="pretick-checklist" class="checklist-strip"></div>
+                    <div class="grid-12">
+                        <div class="panel col-5">
+                            <div class="panel-header">
+                                <div class="panel-title">Daily P&amp;L Waterfall (Audited)</div>
+                                <span id="pnl-margin-badge" class="hdr-pill">Margin: —</span>
+                            </div>
+                            <div class="panel-body" id="pnl-waterfall-body">Loading P&amp;L...</div>
+                        </div>
+                        <div class="panel col-7">
+                            <div class="panel-header">
+                                <div class="panel-title">Gross Income vs. True Net Profit Trend</div>
+                                <div style="display:flex;align-items:center;gap:6px;">
+                                    <label style="font-size:0.74em;display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--text-secondary);">
+                                        <input type="checkbox" id="chk-gross-line" checked onchange="renderChart()"> Gross
+                                    </label>
+                                    <label style="font-size:0.74em;display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--text-secondary);">
+                                        <input type="checkbox" id="chk-net-line" checked onchange="renderChart()"> True Net
+                                    </label>
+                                </div>
+                            </div>
                             <div class="panel-body">
-                                <div style="height:190px;position:relative;">
+                                <div style="height:210px;position:relative;">
                                     <canvas id="growthChart"></canvas>
-                                    <div id="chart-placeholder" style="display:none;color:var(--text-tertiary);font-size:0.84em;text-align:center;padding:60px 10px;">📊 Growth history will populate after multiple snapshots.</div>
+                                    <div id="chart-placeholder" style="display:none;color:var(--text-tertiary);font-size:0.84em;text-align:center;padding:64px 16px;"></div>
                                 </div>
                             </div>
                         </div>
+                    </div>
+                    <div class="grid-2" style="margin-top:16px;">
                         <div class="panel">
-                            <div class="panel-header"><div class="panel-title">🩺 Team Health &amp; Alerts</div></div>
+                            <div class="panel-header"><div class="panel-title">Team Health &amp; Effectiveness (0–150% Scale)</div></div>
                             <div class="panel-body" id="team-health">Loading...</div>
                         </div>
+                        <div class="panel">
+                            <div class="panel-header"><div class="panel-title">Weekly Star-Rating Cycle (Mon–Sun)</div></div>
+                            <div class="panel-body" id="star-cycle-body">Loading...</div>
+                        </div>
                     </div>
+                </section>
 
-                    <!-- Employee Roster Table -->
+                <!-- TAB 2: STAFF, ROLES & TRAINS -->
+                <section id="tab-staff" class="tab-pane">
                     <div class="panel">
                         <div class="panel-header">
-                            <div class="panel-title">👥 Employee Roster</div>
-                            <span id="emp-roster-count" style="font-size:0.75em;color:var(--text-tertiary);font-family:var(--font-mono);">0 employees</span>
+                            <div class="panel-title">Employee Roster &amp; Role Swap Optimizer</div>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <label style="font-size:0.75em;color:var(--text-secondary);display:inline-flex;align-items:center;gap:4px;">
+                                    Rehab Threshold:
+                                    <input type="number" id="rehab-thresh-input" class="comp-input" value="-5" max="-1" min="-50" style="width:54px;padding:3px 6px;" onchange="renderEmployees()">
+                                </label>
+                                <button type="button" class="btn-company sm" onclick="copyAllRehabWarnings()">Copy All Severe Rehab Warnings</button>
+                                <span id="emp-roster-count" style="font-size:0.75em;color:var(--text-tertiary);font-family:var(--font-mono);">0 employees</span>
+                            </div>
                         </div>
                         <div class="table-scroll">
                             <table class="comp-table">
                                 <thead>
                                     <tr>
                                         <th onclick="sortEmps('name')">Name ↕</th>
-                                        <th onclick="sortEmps('position')">Position ↕</th>
+                                        <th onclick="sortEmps('position')">Position &amp; Fit ↕</th>
                                         <th onclick="sortEmps('days_in_company')">Days ↕</th>
                                         <th onclick="sortEmps('manual_labor')">MAN ↕</th>
                                         <th onclick="sortEmps('intelligence')">INT ↕</th>
                                         <th onclick="sortEmps('endurance')">END ↕</th>
-                                        <th onclick="sortEmps('effectiveness')">Eff. / Deb. ↕</th>
-                                        <th onclick="sortEmps('wage')">Wage ↕</th>
+                                        <th onclick="sortEmps('effectiveness')">Eff. (Click) ↕</th>
+                                        <th onclick="sortEmps('wage')">Wage / $/Eff ↕</th>
                                         <th onclick="sortEmps('last_action')">Active ↕</th>
+                                        <th>Nudge</th>
                                     </tr>
                                 </thead>
                                 <tbody id="emp-list"></tbody>
@@ -492,77 +651,210 @@
                         </div>
                     </div>
 
-                    <!-- Stock & Inventory Table -->
+                    <div class="grid-12">
+                        <div class="panel col-5">
+                            <div class="panel-header"><div class="panel-title">Daily Trains Manager</div></div>
+                            <div class="panel-body" id="trains-summary-body">Loading...</div>
+                        </div>
+                        <div class="panel col-7">
+                            <div class="panel-header">
+                                <div class="panel-title">Train-Selling Ledger (Local)</div>
+                                <span id="train-ledger-total" style="font-family:var(--font-mono);font-size:0.78em;color:var(--accent-emerald);font-weight:800;">$0 Total</span>
+                            </div>
+                            <div class="panel-body">
+                                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+                                    <input type="text" id="tl-buyer" class="comp-input" placeholder="Buyer Name / ID" style="flex:1;min-width:120px;">
+                                    <input type="number" id="tl-ordered" class="comp-input" placeholder="Ordered" min="1" style="width:76px;">
+                                    <input type="number" id="tl-delivered" class="comp-input" placeholder="Deliv." min="0" value="0" style="width:70px;">
+                                    <input type="number" id="tl-price" class="comp-input" placeholder="$/Train" min="0" value="500000" style="width:96px;">
+                                    <button type="button" class="btn-company primary sm" onclick="addTrainSale()">+ Add</button>
+                                </div>
+                                <div class="table-scroll">
+                                    <table class="comp-table">
+                                        <thead><tr><th>Buyer</th><th>Ordered</th><th>Deliv.</th><th>Rem.</th><th>$/Train</th><th>Revenue</th><th></th></tr></thead>
+                                        <tbody id="train-ledger-tbody"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 3: STOCK, STORAGE & PRICING -->
+                <section id="tab-stock" class="tab-pane">
                     <div class="panel">
                         <div class="panel-header">
-                            <div class="panel-title">📦 Stock &amp; Burn-Rate Replenishment</div>
-                            <span id="stock-table-count" style="font-size:0.75em;color:var(--text-tertiary);font-family:var(--font-mono);">0 items</span>
+                            <div class="panel-title">Warehouse Storage Capacity</div>
+                            <span id="storage-cap-label" style="font-family:var(--font-mono);font-size:0.78em;color:var(--text-secondary);">—</span>
+                        </div>
+                        <div class="panel-body" id="storage-bar-body">Loading...</div>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panel-header">
+                            <div class="panel-title">Stock, Margin &amp; Reorder Cost Planner</div>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                <label style="font-size:0.75em;color:var(--text-secondary);display:inline-flex;align-items:center;gap:5px;">
+                                    Target Cover:
+                                    <select id="target-cover-select" class="comp-input" style="padding:4px 8px;" onchange="renderStockTable()">
+                                        <option value="5">5 Days</option>
+                                        <option value="7" selected>7 Days</option>
+                                        <option value="10">10 Days</option>
+                                        <option value="14">14 Days</option>
+                                    </select>
+                                </label>
+                                <button type="button" class="btn-company sm" onclick="copyRestockOrder()">Copy Restock Order</button>
+                                <span id="stock-table-count" style="font-size:0.75em;color:var(--text-tertiary);font-family:var(--font-mono);">0 SKUs</span>
+                            </div>
                         </div>
                         <div class="table-scroll">
                             <table class="comp-table">
                                 <thead>
                                     <tr>
-                                        <th>Item</th>
-                                        <th>Price</th>
-                                        <th>In Stock</th>
-                                        <th>On Order</th>
-                                        <th>Sold Yest.</th>
-                                        <th>Burn Rate</th>
-                                        <th>Reorder</th>
+                                        <th onclick="sortStock('name')">Item ↕</th>
+                                        <th onclick="sortStock('price')">Price ↕</th>
+                                        <th onclick="sortStock('cost')">Unit Cost ↕</th>
+                                        <th onclick="sortStock('unitProfit')">Profit/Unit ↕</th>
+                                        <th onclick="sortStock('marginPct')">Margin % ↕</th>
+                                        <th onclick="sortStock('in_stock')">In Stock ↕</th>
+                                        <th onclick="sortStock('on_order')">On Order ↕</th>
+                                        <th onclick="sortStock('sold_amount')">Sold Yest. ↕</th>
+                                        <th onclick="sortStock('dailyProfit')">Daily Profit ↕</th>
+                                        <th onclick="sortStock('burnDays')">Cover ↕</th>
+                                        <th onclick="sortStock('reorderQty')">Reorder ↕</th>
+                                        <th onclick="sortStock('reorderCost')">Reorder Cost ↕</th>
                                     </tr>
                                 </thead>
                                 <tbody id="stock-tbody"></tbody>
+                                <tfoot id="stock-tfoot"></tfoot>
                             </table>
                         </div>
                     </div>
-                </div>
 
-                <!-- Right Intelligence Column (4 cols desktop / 12 cols mobile) -->
-                <aside class="company-intel-col">
-                    <div class="panel" id="advisor-panel">
-                        <div class="panel-header">
-                            <div class="panel-title">🧠 Expert Director Analysis</div>
-                            <button type="button" class="btn-company" style="padding:4px 10px;font-size:0.74em;" onclick="getAIAdvice()">Refresh</button>
+                    <div class="panel">
+                        <div class="panel-header"><div class="panel-title">Interactive Price &amp; Margin What-If Calculator</div></div>
+                        <div class="panel-body" id="whatif-price-body">Select a SKU to simulate price changes.</div>
+                    </div>
+                </section>
+
+                <!-- TAB 4: GROWTH, AD LAB & AI DIRECTOR -->
+                <section id="tab-growth" class="tab-pane">
+                    <div class="grid-12">
+                        <div class="panel col-7">
+                            <div class="panel-header"><div class="panel-title">Ad Budget &amp; Popularity ROI Simulator</div></div>
+                            <div class="panel-body" id="ad-lab-body">Loading...</div>
                         </div>
-                        <div class="panel-body">
-                            <div id="advisor-text" class="advisor-content">Run analysis or wait for company feed sync to view training, addiction, advertising, and restock recommendations.</div>
+                        <div class="panel col-5" id="advisor-panel">
+                            <div class="panel-header">
+                                <div class="panel-title">Expert AI Director Analysis</div>
+                                <button type="button" class="btn-company sm" onclick="getAIAdvice()">Refresh</button>
+                            </div>
+                            <div class="panel-body">
+                                <div id="advisor-text" class="advisor-content">Run analysis or wait for company feed sync to view concrete training, role-swap, storage, and P&amp;L recommendations.</div>
+                            </div>
                         </div>
                     </div>
-                </aside>
+                    <div class="panel">
+                        <div class="panel-header"><div class="panel-title">Company Upgrades &amp; 1★–10★ Specials Tracker</div></div>
+                        <div class="panel-body" id="upgrades-specials-body">Loading...</div>
+                    </div>
+                </section>
             </div>
-        </div>
-    </main>
+        </main>
     </div>
 
-    <!-- Fixed Alert Settings Modal -->
+    <!-- Effectiveness Breakdown Popover -->
+    <div id="eff-popover"></div>
+
+    <!-- Alert Settings Modal -->
     <div id="company-alerts-modal" onclick="if(event.target===this) closeCompanyAlertModal()">
         <div class="company-modal-card">
-            <button type="button" class="modal-close-icon" onclick="closeCompanyAlertModal()" aria-label="Close alert settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
-            <h3 style="margin:0 0 4px;font-size:1.1em;color:var(--accent-amber);">🔔 Discord Company Stock Alerts</h3>
-            <p style="margin:0;font-size:0.8em;color:var(--text-secondary);">Configure automated Discord alerts when company inventory drops below your threshold.</p>
+            <button type="button" class="modal-close-icon" onclick="closeCompanyAlertModal()" aria-label="Close alert settings">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+            <h3 style="margin:0 0 4px;font-size:1.1em;color:var(--accent-amber);">Discord Company Stock Alerts</h3>
+            <p style="margin:0;font-size:0.8em;color:var(--text-secondary);">Configure automated Discord alerts and table warnings when SKU cover drops below your threshold.</p>
             <label class="modal-label" for="webhook-input">COMPANY ALERTS CHANNEL ID</label>
-            <input type="text" id="webhook-input" placeholder="Channel ID for low-stock alerts">
-            <label class="modal-label" for="threshold-input">LOW STOCK THRESHOLD (DAYS / UNITS)</label>
-            <input type="number" id="threshold-input" placeholder="Alert when stock drops below this" value="100">
-            <button type="button" class="btn-save" onclick="saveCompanyAlertConfig()">💾 Save Alert Settings</button>
+            <input type="text" id="webhook-input" class="comp-input" style="width:100%;" placeholder="Channel ID for low-stock alerts">
+            <label class="modal-label" for="threshold-input">LOW-STOCK WARNING THRESHOLD (DAYS OF COVER)</label>
+            <input type="number" id="threshold-input" class="comp-input" style="width:100%;" placeholder="e.g. 4 days of cover" value="4" min="1" max="30">
+            <button type="button" class="btn-save" onclick="saveCompanyAlertConfig()">Save Alert Settings</button>
         </div>
     </div>
 
 <script>
 let myKey = typeof getApiKey === 'function' ? getApiKey() : (localStorage.getItem("warboard_apikey") || "");
 let companyData = null;
+let companyMeta = null;
 let empSortCol = 'effectiveness';
 let empSortDir = -1;
+let stockSortCol = 'dailyProfit';
+let stockSortDir = -1;
 let growthChartInstance = null;
+let latestAuditMetrics = null;
 
+function escHtml(s) {
+    return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
 function hasCompanyAccess() {
     const k = typeof getApiKey === 'function' ? getApiKey() : (localStorage.getItem("warboard_apikey") || "");
     return (typeof hasTornAccess === 'function' && hasTornAccess()) || Boolean(k);
 }
+function getLowStockThresholdDays() {
+    const inp = Number(document.getElementById('threshold-input')?.value || 0);
+    if (inp > 0 && inp <= 30) return inp;
+    try {
+        const cfg = JSON.parse(localStorage.getItem('master_company_config') || '{}');
+        const t = Number(cfg.threshold || 4);
+        return (t > 0 && t <= 30) ? t : 4;
+    } catch (_) { return 4; }
+}
+function switchCompanyTab(tabId) {
+    document.querySelectorAll('.company-tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === `tab-${tabId}`));
+    try { localStorage.setItem('company_active_tab', tabId); } catch (_) {}
+    if (tabId === 'overview' && companyData) renderChart();
+}
+function formatMoney(num) {
+    const n = Number(num) || 0;
+    const sign = n < 0 ? '-' : '';
+    const abs = Math.abs(n);
+    if (abs >= 1e9) return sign + '$' + (abs / 1e9).toFixed(2) + 'B';
+    if (abs >= 1e6) return sign + '$' + (abs / 1e6).toFixed(2) + 'M';
+    if (abs >= 1e3) return sign + '$' + (abs / 1e3).toFixed(1) + 'K';
+    return sign + '$' + Math.round(abs).toLocaleString();
+}
+function formatMoneyFull(num) {
+    const n = Math.round(Number(num) || 0);
+    return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString();
+}
+function formatTimeAgo(ts) {
+    if (!ts) return "Unknown";
+    const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts));
+    if (diff < 60) return "Just now";
+    if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+    if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
+    return Math.floor(diff / 86400) + "d ago";
+}
+function compactLastAction(e) {
+    if (e.last_action?.timestamp) return formatTimeAgo(e.last_action.timestamp);
+    return String(e.last_action?.relative || 'Unknown').replace(' minutes', 'm').replace(' minute', 'm').replace(' hours', 'h').replace(' hour', 'h').replace(' days', 'd').replace(' day', 'd');
+}
 
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeCompanyAlertModal();
-});
+function updateTickCountdown() {
+    const el = document.getElementById('c-tick-pill');
+    if (!el) return;
+    const now = new Date();
+    const nextTick = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 18, 0, 0));
+    if (now.getTime() >= nextTick.getTime()) nextTick.setUTCDate(nextTick.getUTCDate() + 1);
+    const remSec = Math.max(0, Math.floor((nextTick.getTime() - now.getTime()) / 1000));
+    const h = Math.floor(remSec / 3600);
+    const m = Math.floor((remSec % 3600) / 60);
+    const s = remSec % 60;
+    el.textContent = `Tick 18:00 TCT: ${String(h).padStart(2,'0')}h ${String(m).padStart(2,'0')}m ${String(s).padStart(2,'0')}s`;
+    el.className = 'hdr-pill' + (h < 2 ? ' warn' : '');
+}
+setInterval(updateTickCountdown, 1000);
 
 function openCompanyAlertModal() {
     const m = document.getElementById('company-alerts-modal');
@@ -570,13 +862,15 @@ function openCompanyAlertModal() {
     fetch('/api/company-config').then(r => r.json()).then(data => {
         if (data.success) {
             document.getElementById('webhook-input').value = data.globalChannelId || '';
-            document.getElementById('threshold-input').value = data.threshold || 100;
+            const t = Number(data.threshold || 4);
+            document.getElementById('threshold-input').value = (t > 0 && t <= 30) ? t : 4;
         }
     }).catch(() => {
         try {
             const cfg = JSON.parse(localStorage.getItem('master_company_config') || '{}');
             document.getElementById('webhook-input').value = cfg.globalChannelId || '';
-            document.getElementById('threshold-input').value = cfg.threshold || 100;
+            const t = Number(cfg.threshold || 4);
+            document.getElementById('threshold-input').value = (t > 0 && t <= 30) ? t : 4;
         } catch (_) {}
     });
 }
@@ -588,11 +882,11 @@ function openSettings() {
     if (typeof openGlobalSettings === 'function') return openGlobalSettings();
     openCompanyAlertModal();
 }
-
 function saveCompanyAlertConfig() {
+    const tVal = Math.min(30, Math.max(1, Number(document.getElementById('threshold-input')?.value || 4)));
     const config = {
         globalChannelId: (document.getElementById('webhook-input')?.value || '').trim(),
-        threshold: Number(document.getElementById('threshold-input')?.value || 100)
+        threshold: tVal
     };
     try { localStorage.setItem('master_company_config', JSON.stringify(config)); } catch (_) {}
     fetch('/api/save-company-config', {
@@ -604,30 +898,24 @@ function saveCompanyAlertConfig() {
     if (companyData) renderStockTable();
 }
 
-function formatMoney(num) {
-    const n = Number(num) || 0;
-    if (Math.abs(n) >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
-    if (Math.abs(n) >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
-    if (Math.abs(n) >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
-    return '$' + Math.round(n).toLocaleString();
-}
-function formatMoneyFull(num) { return '$' + (parseInt(num, 10) || 0).toLocaleString(); }
-function formatTimeAgo(ts) {
-    if (!ts) return "Unknown";
-    const diff = Math.floor(Date.now() / 1000) - ts;
-    if (diff < 60) return "Just now";
-    if (diff < 3600) return Math.floor(diff / 60) + "m ago";
-    if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
-    return Math.floor(diff / 86400) + "d ago";
-}
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { closeCompanyAlertModal(); hideEffPopover(); }
+});
+document.addEventListener('click', (e) => {
+    const pop = document.getElementById('eff-popover');
+    if (pop && pop.style.display === 'block' && !pop.contains(e.target) && !e.target.classList.contains('eff-badge')) {
+        hideEffPopover();
+    }
+});
 
-async function loadCompanyData() {
+async function loadCompanyData(force = false) {
     myKey = typeof getApiKey === 'function' ? getApiKey() : (localStorage.getItem("warboard_apikey") || "");
     try {
         const cc = sessionStorage.getItem('sv_cache_company');
-        if (cc) {
-            companyData = JSON.parse(cc);
-            if (companyData) renderDashboard();
+        if (cc && !force) {
+            const parsed = JSON.parse(cc);
+            if (parsed?.company) { companyData = parsed.company; companyMeta = parsed.companyMeta || null; renderDashboard(); }
+            else if (parsed) { companyData = parsed; renderDashboard(); }
         }
     } catch (_) {}
 
@@ -635,17 +923,18 @@ async function loadCompanyData() {
         document.getElementById('loading-state').style.display = 'none';
         const box = document.getElementById('alert-box');
         box.style.display = 'block';
-        box.innerHTML = '⚙️ Please connect your Torn API key via <strong>Settings</strong> (top right) to load your Company Hub.';
+        box.innerHTML = 'Please connect your Torn API key via <strong>Settings</strong> (top right) to load your Company Hub.';
         return;
     }
 
     try {
         const headers = myKey ? { 'x-api-key': myKey } : {};
-        const res = await fetch('/api/company', { headers });
+        const res = await fetch(`/api/company${force ? '?force=1' : ''}`, { headers });
         const data = await res.json();
         if (data.error) throw new Error(data.error);
         companyData = data.company;
-        try { sessionStorage.setItem('sv_cache_company', JSON.stringify(companyData)); } catch (_) {}
+        companyMeta = data.companyMeta || null;
+        try { sessionStorage.setItem('sv_cache_company', JSON.stringify({ company: companyData, companyMeta })); } catch (_) {}
         renderDashboard();
     } catch (err) {
         document.getElementById('loading-state').style.display = 'none';
@@ -653,6 +942,73 @@ async function loadCompanyData() {
         box.style.display = 'block';
         box.textContent = `Company feed unavailable: ${err.message}`;
     }
+}
+
+function computeAuditedMetrics() {
+    const p = companyData.company || {};
+    const d = companyData.company_detailed || {};
+    const empsObj = companyData.company_employees || companyData.employees || {};
+    const emps = Object.entries(empsObj).map(([id, e]) => ({ id, ...e }));
+    const stockObj = companyData.company_stock || companyData.stock || {};
+    const stockEntries = Object.entries(stockObj);
+
+    const dailyGross = Number(p.daily_income || d.daily_income || 0);
+    const dailyPayroll = emps.reduce((s, e) => s + Number(e.wage || 0), 0);
+    const dailyAds = Number(d.advertising_budget || 0);
+    const dailyCogs = stockEntries.reduce((s, [name, item]) => {
+        const unitCost = Number(item.cost ?? companyMeta?.stock?.[name]?.cost ?? 0);
+        return s + (Number(item.sold_amount || 0) * unitCost);
+    }, 0);
+    const trueNetProfit = dailyGross - dailyCogs - dailyAds - dailyPayroll;
+    const netMarginPct = dailyGross > 0 ? (trueNetProfit / dailyGross) * 100 : 0;
+    const trainsAvail = Number(d.trains_available ?? 0);
+    const companyBank = Number(d.company_bank || 0);
+    const storageCap = Number(d.upgrades?.storage_space || 0);
+    const totalInStock = stockEntries.reduce((s, [, x]) => s + Number(x.in_stock || 0), 0);
+    const totalOnOrder = stockEntries.reduce((s, [, x]) => s + Number(x.on_order || 0), 0);
+
+    // Role swap optimizer
+    const positions = companyMeta?.positions || {};
+    const misassignedRoles = [];
+    const evalRoleFit = (emp, posName) => {
+        const req = positions[posName];
+        if (!req) return null;
+        const mReq = Number(req.man_required || 0), iReq = Number(req.int_required || 0), eReq = Number(req.end_required || 0);
+        const denom = Math.max(1, mReq + iReq + eReq);
+        const mRatio = mReq > 0 ? Math.min(2, Number(emp.manual_labor || 0) / mReq) : 1;
+        const iRatio = iReq > 0 ? Math.min(2, Number(emp.intelligence || 0) / iReq) : 1;
+        const eRatio = eReq > 0 ? Math.min(2, Number(emp.endurance || 0) / eReq) : 1;
+        return ((mReq * mRatio) + (iReq * iRatio) + (eReq * eRatio)) / denom;
+    };
+    const roleNames = Object.keys(positions).filter(r => r.toLowerCase() !== 'director');
+    const empRoleHints = {};
+    if (roleNames.length > 0) {
+        emps.forEach(e => {
+            const cur = e.position || '';
+            if (cur.toLowerCase() === 'director' || !positions[cur]) return;
+            const curScore = evalRoleFit(e, cur) ?? 1;
+            let bestRole = cur, bestScore = curScore;
+            for (const rn of roleNames) {
+                const sc = evalRoleFit(e, rn);
+                if (sc !== null && sc > bestScore + 0.12) { bestScore = sc; bestRole = rn; }
+            }
+            if (bestRole !== cur) {
+                empRoleHints[e.id] = { bestRole, gainPct: Math.round((bestScore - curScore) * 100) };
+                misassignedRoles.push({ id: e.id, name: e.name, current: cur, bestRole, gainPct: empRoleHints[e.id].gainPct });
+            }
+        });
+    }
+
+    const severeAddicted = emps
+        .filter(e => Number(e.effectiveness?.addiction || 0) <= -10)
+        .map(e => ({ id: e.id, name: e.name, addiction: Number(e.effectiveness?.addiction || 0) }));
+
+    return {
+        dailyGross, dailyCogs, dailyAds, dailyPayroll, trueNetProfit, netMarginPct,
+        trainsAvail, companyBank, storageCap, totalInStock, totalOnOrder,
+        emps, stockEntries, misassignedRoles, empRoleHints, severeAddicted,
+        storagePct: storageCap > 0 ? Math.round(((totalInStock + totalOnOrder) / storageCap) * 100) : 0
+    };
 }
 
 function renderDashboard() {
@@ -663,27 +1019,27 @@ function renderDashboard() {
     const p = companyData.company || {};
     const d = companyData.company_detailed || {};
     const rating = Number(p.rating || 0);
+    latestAuditMetrics = computeAuditedMetrics();
+    const m = latestAuditMetrics;
 
-    document.getElementById('c-name').textContent = `🏢 ${p.name || 'My Company'}`;
+    document.querySelector('#c-name span').textContent = `${p.name || 'My Company'}${companyMeta?.name ? ` (${companyMeta.name})` : ''}`;
     document.getElementById('c-stars').textContent = '★'.repeat(rating) + '☆'.repeat(Math.max(0, 10 - rating));
-    document.getElementById('c-rating-text').textContent = `${p.daily_customers || d.daily_customers || 0} daily customers · ID #${p.ID || p.id || '—'}`;
-    document.getElementById('last-updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+    document.getElementById('c-rating-text').textContent = `${Number(p.daily_customers || d.daily_customers || 0).toLocaleString()} daily customers · ID #${p.ID || p.id || '—'}`;
+    const nowUtc = new Date();
+    document.getElementById('last-updated').textContent = `Updated ${nowUtc.toISOString().slice(11, 19)} TCT`;
 
-    const empsObj = companyData.company_employees || companyData.employees || {};
-    const totalPayroll = Object.values(empsObj).reduce((s, e) => s + Number(e.wage || 0), 0);
-    const adBudget = Number(d.advertising_budget || 0);
-    const dailyIncome = Number(p.daily_income || d.daily_income || p.daily_profit || d.daily_profit || 0);
-    const weeklyIncome = Number(p.weekly_income || d.weekly_income || p.weekly_profit || d.weekly_profit || (dailyIncome * 7));
-    const netDaily = (p.daily_profit !== undefined || d.daily_profit !== undefined)
-        ? Number(p.daily_profit ?? d.daily_profit ?? 0)
-        : (dailyIncome - totalPayroll - adBudget);
+    const trainsPill = document.getElementById('c-trains-pill');
+    trainsPill.textContent = `Trains: ${m.trainsAvail} / 20`;
+    trainsPill.className = 'hdr-pill' + (m.trainsAvail >= 18 ? ' danger' : (m.trainsAvail >= 14 ? ' warn' : ''));
+    updateTickCountdown();
+
     const profitEl = document.getElementById('c-profit');
-    profitEl.textContent = formatMoney(dailyIncome) + ' / day';
-    profitEl.className = 'kpi-val ' + (dailyIncome >= 0 ? 'text-green' : 'text-red');
-    document.getElementById('c-weekly-sub').textContent = `Weekly: ${formatMoney(weeklyIncome)} • Net: ${formatMoney(netDaily)}/d`;
+    profitEl.textContent = formatMoney(m.trueNetProfit) + ' / day';
+    profitEl.className = 'kpi-val ' + (m.trueNetProfit >= 0 ? 'text-green' : 'text-red');
+    document.getElementById('c-weekly-sub').textContent = `Gross: ${formatMoney(m.dailyGross)} · COGS: ${formatMoney(m.dailyCogs)}`;
 
     document.getElementById('c-emps').textContent = `${p.employees_hired || 0} / ${p.employees_capacity || 0}`;
-    document.getElementById('c-hires').textContent = `Bank: ${formatMoney(d.company_bank || 0)}`;
+    document.getElementById('c-hires').textContent = `Bank: ${formatMoney(m.companyBank)}`;
 
     const pop = Math.min(100, Math.round(Number(d.popularity ?? p.popularity ?? 0)));
     const eff = Math.min(100, Math.round(Number(d.efficiency ?? 0)));
@@ -696,35 +1052,107 @@ function renderDashboard() {
     document.getElementById('gauge-env').style.width = `${env}%`;
     document.getElementById('lbl-env').textContent = `${env}%`;
 
+    renderOverviewExtras(m);
     renderTeamHealth();
     renderEmployees();
+    renderTrainsSection(m);
     renderStockTable();
+    renderGrowthAndAdLab(m);
     renderChart();
     renderLocalAdvisorSummary();
 }
 
+function renderOverviewExtras(m) {
+    const p = companyData.company || {};
+    const d = companyData.company_detailed || {};
+    // 1. Pre-Tick Action Checklist
+    const urgentSkus = m.stockEntries.filter(([, s]) => Number(s.sold_amount || 0) > 0 && ((Number(s.in_stock || 0) + Number(s.on_order || 0)) / Number(s.sold_amount || 1)) < 1.5).map(([k]) => k);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const inactive2d = m.emps.filter(e => e.last_action?.timestamp && (nowSec - e.last_action.timestamp) >= 172800);
+    const openSlots = Math.max(0, Number(p.employees_capacity || 0) - Number(p.employees_hired || 0));
+
+    const items = [];
+    if (urgentSkus.length) items.push(`<span class="chk-item danger">Stockout &lt;1.5d: <strong>${escHtml(urgentSkus.join(', '))}</strong></span>`);
+    if (m.severeAddicted.length) items.push(`<span class="chk-item danger">Severe Addiction (&le;-10): <strong>${m.severeAddicted.map(a => `${escHtml(a.name)} (${a.addiction})`).join(', ')}</strong></span>`);
+    if (inactive2d.length) items.push(`<span class="chk-item warn">Inactive &ge;2d: <strong>${inactive2d.map(e => escHtml(e.name)).join(', ')}</strong></span>`);
+    if (m.trainsAvail >= 16) items.push(`<span class="chk-item warn">Trains near cap: <strong>${m.trainsAvail} / 20</strong></span>`);
+    if (openSlots > 0) items.push(`<span class="chk-item warn">Open staff slots: <strong>${openSlots}</strong></span>`);
+    if (!items.length) items.push(`<span class="chk-item ok">Pre-Tick Check: All stock, staff, and trains healthy before 18:00 TCT</span>`);
+    document.getElementById('pretick-checklist').innerHTML = items.join('');
+
+    // 2. Daily P&L Waterfall
+    const marginEl = document.getElementById('pnl-margin-badge');
+    marginEl.textContent = `Margin: ${m.netMarginPct.toFixed(1)}%`;
+    marginEl.className = 'hdr-pill' + (m.netMarginPct < 10 ? ' warn' : '');
+
+    const totalOut = Math.max(1, m.dailyGross || (m.dailyCogs + m.dailyAds + m.dailyPayroll));
+    const cogsPct = Math.min(100, (m.dailyCogs / totalOut) * 100);
+    const adsPct = Math.min(100 - cogsPct, (m.dailyAds / totalOut) * 100);
+    const payPct = Math.min(100 - cogsPct - adsPct, (m.dailyPayroll / totalOut) * 100);
+    const netPct = Math.max(0, 100 - cogsPct - adsPct - payPct);
+    const dailyBurn = m.dailyCogs + m.dailyAds + m.dailyPayroll;
+    const runwayDays = dailyBurn > 0 ? Math.floor(m.companyBank / dailyBurn) : null;
+
+    document.getElementById('pnl-waterfall-body').innerHTML = `
+        <div class="pnl-waterfall-bar" title="COGS / Ads / Payroll / Net">
+            <div class="pnl-seg" style="width:${cogsPct.toFixed(1)}%;background:#f59e0b;" title="COGS"></div>
+            <div class="pnl-seg" style="width:${adsPct.toFixed(1)}%;background:#a855f7;" title="Ads"></div>
+            <div class="pnl-seg" style="width:${payPct.toFixed(1)}%;background:#38bdf8;" title="Payroll"></div>
+            <div class="pnl-seg" style="width:${netPct.toFixed(1)}%;background:#10b981;" title="True Net"></div>
+        </div>
+        <div class="pnl-rows">
+            <div class="pnl-row"><span>Gross Daily Revenue</span><span class="stat-val" style="color:var(--text-primary);font-weight:800;">${formatMoneyFull(m.dailyGross)}</span></div>
+            <div class="pnl-row"><span>− Stock COGS <small style="color:var(--text-tertiary);">(sold × unit cost)</small></span><span class="stat-val" style="color:var(--accent-amber);">-${formatMoneyFull(m.dailyCogs)}</span></div>
+            <div class="pnl-row"><span>− Daily Ad Budget</span><span class="stat-val" style="color:#a855f7;">-${formatMoneyFull(m.dailyAds)}</span></div>
+            <div class="pnl-row"><span>− Daily Payroll</span><span class="stat-val" style="color:#38bdf8;">-${formatMoneyFull(m.dailyPayroll)}</span></div>
+            <div class="pnl-row total"><span>= True Net Profit / Day</span><span class="stat-val ${m.trueNetProfit >= 0 ? 'text-green' : 'text-red'}">${formatMoneyFull(m.trueNetProfit)}</span></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:0.78em;color:var(--text-secondary);">
+            <span>Weekly Net Proj: <strong style="color:var(--text-primary);">${formatMoney(m.trueNetProfit * 7)}</strong></span>
+            <span>Bank Runway: <strong style="color:var(--text-primary);">${runwayDays !== null ? `${runwayDays}d` : '—'}</strong></span>
+        </div>
+    `;
+
+    // 3. Weekly Star-Rating Cycle (Mon-Sun)
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const utcDay = new Date().getUTCDay();
+    const monToSun = [1,2,3,4,5,6,0];
+    const weeklyIncome = Number(p.weekly_income || d.weekly_income || m.dailyGross * 7);
+    const weeklyCust = Number(p.weekly_customers || d.weekly_customers || 0);
+    const rating = Number(p.rating || 0);
+    const cycleChips = monToSun.map(idx => {
+        const isToday = idx === utcDay;
+        return `<span style="padding:4px 9px;border-radius:6px;font-family:var(--font-mono);font-size:0.78em;font-weight:700;border:1px solid ${isToday ? 'var(--accent-cobalt)' : 'var(--border-subtle)'};background:${isToday ? 'rgba(59,130,246,0.18)' : 'var(--bg-elevated)'};color:${isToday ? 'var(--accent-cobalt)' : 'var(--text-secondary)'};">${days[idx]}</span>`;
+    }).join('');
+    document.getElementById('star-cycle-body').innerHTML = `
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">${cycleChips}</div>
+        <div class="health-item"><span class="health-label">7-Day Rolling Gross</span><span class="health-val">${formatMoneyFull(weeklyIncome)}</span></div>
+        <div class="health-item"><span class="health-label">7-Day Customers</span><span class="health-val">${weeklyCust ? weeklyCust.toLocaleString() : '—'}</span></div>
+        <div class="health-item"><span class="health-label">Current Star Rating</span><span class="health-val text-gold">${rating} / 10 ★ (Check Sunday 18:00 TCT)</span></div>
+    `;
+}
+
 function renderTeamHealth() {
-    const empsData = companyData.company_employees || companyData.employees || {};
-    const emps = Object.values(empsData);
+    const emps = latestAuditMetrics?.emps || [];
     const avgEff = emps.length ? Math.round(emps.reduce((s, e) => s + (e.effectiveness?.total || 0), 0) / emps.length) : 0;
     const totalWage = emps.reduce((s, e) => s + (e.wage || 0), 0);
     const settled = emps.filter(e => (e.effectiveness?.settled_in || 0) > 0).length;
-    const addicted = emps
-        .filter(e => Number(e.effectiveness?.addiction || 0) < 0)
+    const addicted = emps.filter(e => Number(e.effectiveness?.addiction || 0) < 0)
         .sort((a, b) => Number(a.effectiveness?.addiction || 0) - Number(b.effectiveness?.addiction || 0));
     const effColor = avgEff >= 90 ? 'var(--accent-emerald)' : (avgEff >= 70 ? 'var(--accent-amber)' : 'var(--accent-crimson)');
+    const barPct = Math.min(100, Math.max(0, (avgEff / 150) * 100));
 
     const addictedBadgesHtml = addicted.length
         ? addicted.map(e => {
             const addVal = Number(e.effectiveness?.addiction || 0);
             const cls = addVal <= -6 ? 'severe' : 'mild';
-            return `<span class="addiction-pill ${cls}">${e.name} (${addVal})</span>`;
-        }).join(' ')
-        : '<span class="addiction-pill clean">Clean ✓</span>';
+            return `<span class="addiction-pill ${cls}">${escHtml(e.name)} (${addVal})</span>`;
+        }).join('')
+        : '<span class="addiction-pill clean">Clean</span>';
 
     document.getElementById('team-health').innerHTML = `
-        <div class="health-item"><span class="health-label">Avg Effectiveness</span><span class="health-val" style="color:${effColor}">${avgEff}%</span></div>
-        <div class="health-bar"><div class="health-bar-fill" style="width:${avgEff}%; background:${effColor};"></div></div>
+        <div class="health-item"><span class="health-label">Avg Effectiveness</span><span class="health-val" style="color:${effColor}">${avgEff}% <small style="color:var(--text-tertiary);font-weight:600;">/ 150% max</small></span></div>
+        <div class="health-bar" title="0% to 150% scale (tick = 100% baseline)"><div class="health-bar-fill" style="width:${barPct.toFixed(1)}%; background:${effColor};"></div><div class="health-bar-tick" title="100% Baseline"></div></div>
         <div class="health-item"><span class="health-label">Daily Payroll Total</span><span class="health-val text-gold">${formatMoneyFull(totalWage)}</span></div>
         <div class="health-item"><span class="health-label">Settled Staff</span><span class="health-val text-green">${settled} / ${emps.length}</span></div>
         <div class="health-item"><span class="health-label">Addiction Flags (${addicted.length})</span><span class="health-val">${addictedBadgesHtml}</span></div>
@@ -733,237 +1161,484 @@ function renderTeamHealth() {
 
 function sortEmps(col) {
     if (empSortCol === col) empSortDir *= -1;
-    else { empSortCol = col; empSortDir = -1; }
+    else { empSortCol = col; empSortDir = (col === 'name' || col === 'position') ? 1 : -1; }
     renderEmployees();
 }
 
+function showEffPopover(evt, empId) {
+    evt.stopPropagation();
+    const emp = (latestAuditMetrics?.emps || []).find(x => String(x.id) === String(empId));
+    if (!emp) return;
+    const eff = emp.effectiveness || {};
+    const pop = document.getElementById('eff-popover');
+    const rows = [
+        ['Working Stats', eff.working_stats ?? 0],
+        ['Settled In', eff.settled_in ?? 0],
+        ['Merits', eff.merits ?? 0],
+        ['Director Education', eff.director_education ?? 0],
+        ['Management', eff.management ?? 0],
+        ['Addiction', eff.addiction ?? 0],
+        ['Inactivity', eff.inactivity ?? 0],
+        ['Total Effectiveness', `${eff.total ?? 0}%`]
+    ];
+    pop.innerHTML = `<div style="font-weight:800;margin-bottom:6px;color:var(--text-primary);">${escHtml(emp.name)} — Breakdown</div>` +
+        rows.map(([k, v]) => `<div class="ep-row"><span>${k}</span><span>${typeof v === 'number' && v > 0 ? '+' + v : v}</span></div>`).join('');
+    pop.style.display = 'block';
+    const rect = evt.target.getBoundingClientRect();
+    pop.style.left = Math.min(window.innerWidth - 260, Math.max(12, rect.left)) + 'px';
+    pop.style.top = Math.min(window.innerHeight - 240, rect.bottom + 6) + 'px';
+}
+function hideEffPopover() {
+    const pop = document.getElementById('eff-popover');
+    if (pop) pop.style.display = 'none';
+}
+
+function copyRehabNudge(name, addiction) {
+    const thresh = Number(document.getElementById('rehab-thresh-input')?.value || -5);
+    const msg = `Hey ${name}, your company addiction penalty is currently ${addiction} (company target is ${thresh} or better). Please rehab before the 18:00 TCT tick so we keep effectiveness up!`;
+    navigator.clipboard?.writeText(msg).then(() => showToastMsg(`Copied rehab PM for ${name}`)).catch(() => {});
+}
+function copyAllRehabWarnings() {
+    const thresh = Number(document.getElementById('rehab-thresh-input')?.value || -5);
+    const flagged = (latestAuditMetrics?.emps || []).filter(e => Number(e.effectiveness?.addiction || 0) <= thresh);
+    if (!flagged.length) return showToastMsg(`No employees at or below ${thresh} addiction`);
+    const lines = flagged.map(e => `- ${e.name} [${e.id}]: ${e.effectiveness.addiction} addiction (target ${thresh})`);
+    navigator.clipboard?.writeText(`Rehab Warning (<= ${thresh}):\n` + lines.join('\n'))
+        .then(() => showToastMsg(`Copied ${flagged.length} rehab warning(s)`))
+        .catch(() => {});
+}
+function showToastMsg(msg) {
+    if (typeof showGlobalToast === 'function') return showGlobalToast(msg);
+    alert(msg);
+}
+
 function renderEmployees() {
-    const empsData = companyData.company_employees || companyData.employees || {};
     const tbody = document.getElementById('emp-list');
-    let emps = Object.entries(empsData).map(([id, e]) => ({ id, ...e }));
+    let emps = [...(latestAuditMetrics?.emps || [])];
     const countEl = document.getElementById('emp-roster-count');
     if (countEl) countEl.textContent = `${emps.length} employees`;
 
     emps.sort((a, b) => {
+        if (empSortCol === 'name' || empSortCol === 'position') {
+            return String(a[empSortCol] || '').localeCompare(String(b[empSortCol] || '')) * empSortDir;
+        }
         let va = a[empSortCol], vb = b[empSortCol];
         if (empSortCol === 'effectiveness') { va = va?.total || 0; vb = vb?.total || 0; }
         if (empSortCol === 'last_action') { va = a.last_action?.timestamp || 0; vb = b.last_action?.timestamp || 0; }
-        if (va < vb) return empSortDir;
-        if (va > vb) return -empSortDir;
-        return 0;
+        return (Number(va || 0) - Number(vb || 0)) * empSortDir;
     });
 
     if (!emps.length) {
-        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--text-tertiary);">No employee records returned.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:20px;color:var(--text-tertiary);">No employee records returned.</td></tr>';
         return;
     }
+    const rehabThresh = Number(document.getElementById('rehab-thresh-input')?.value || -5);
+    const hints = latestAuditMetrics?.empRoleHints || {};
 
     tbody.innerHTML = emps.map(e => {
         const effObj = e.effectiveness || {};
-        const eff = effObj.total || 0;
+        const eff = Number(effObj.total || 0);
         const add = Number(effObj.addiction || 0);
         const effClass = eff >= 90 ? 'eff-high' : (eff >= 70 ? 'eff-med' : 'eff-low');
         const addBadge = add <= -6
-            ? `<span class="addiction-pill severe">${add} Addict</span>`
-            : (add < 0 ? `<span class="addiction-pill mild">${add} Addict</span>` : `<span class="addiction-pill clean">Clean</span>`);
-        const lastAction = e.last_action?.relative || formatTimeAgo(e.last_action?.timestamp);
+            ? `<span class="addiction-pill severe">${add}</span>`
+            : (add < 0 ? `<span class="addiction-pill mild">${add}</span>` : `<span class="addiction-pill clean">Clean</span>`);
+        const hint = hints[e.id];
+        const swapHtml = hint ? `<span class="role-swap-chip" title="Better Role Available: ${escHtml(hint.bestRole)} (+~${hint.gainPct}% stat fit)">Swap: ${escHtml(hint.bestRole)}</span>` : '';
+        const wagePerEff = eff > 0 ? Math.round(Number(e.wage || 0) / eff) : 0;
+        const nudgeBtn = add <= rehabThresh
+            ? `<button type="button" class="btn-company sm" onclick="copyRehabNudge('${escHtml(e.name).replace(/'/g, "\\'")}', ${add})">Copy PM</button>`
+            : '<span style="color:var(--text-tertiary);">—</span>';
         return `<tr>
-            <td><a href="https://www.torn.com/profiles.php?XID=${encodeURIComponent(e.id)}" target="_blank" class="emp-name">${e.name}</a></td>
-            <td style="color:var(--text-secondary)">${e.position || '—'}</td>
+            <td><a href="https://www.torn.com/profiles.php?XID=${encodeURIComponent(e.id)}" target="_blank" class="emp-name">${escHtml(e.name)}</a></td>
+            <td style="color:var(--text-secondary)">${escHtml(e.position || '—')}${swapHtml}</td>
             <td class="stat-val">${e.days_in_company || 0}d</td>
             <td class="stat-val">${(e.manual_labor || 0).toLocaleString()}</td>
             <td class="stat-val">${(e.intelligence || 0).toLocaleString()}</td>
             <td class="stat-val">${(e.endurance || 0).toLocaleString()}</td>
-            <td><span class="eff-badge ${effClass}">${eff}%</span> ${addBadge}</td>
-            <td style="color:var(--accent-emerald);font-weight:700;font-family:var(--font-mono);">${formatMoney(e.wage || 0)}</td>
-            <td style="color:var(--text-tertiary)">${lastAction}</td>
+            <td><div class="eff-wrap"><span class="eff-badge ${effClass}" onclick="showEffPopover(event, '${escHtml(e.id)}')" title="Click for effectiveness breakdown">${eff}%</span> ${addBadge}</div></td>
+            <td class="stat-val"><span style="color:var(--accent-emerald);font-weight:700;">${formatMoney(e.wage || 0)}</span> <small style="color:var(--text-tertiary);">(${formatMoney(wagePerEff)}/pt)</small></td>
+            <td class="stat-val" style="color:var(--text-tertiary)">${escHtml(compactLastAction(e))}</td>
+            <td>${nudgeBtn}</td>
         </tr>`;
     }).join('');
+}
+
+// Train Ledger (localStorage)
+function getTrainLedger() {
+    try { return JSON.parse(localStorage.getItem('company_train_ledger') || '[]') || []; } catch (_) { return []; }
+}
+function saveTrainLedger(rows) {
+    try { localStorage.setItem('company_train_ledger', JSON.stringify(rows)); } catch (_) {}
+}
+function addTrainSale() {
+    const buyer = (document.getElementById('tl-buyer')?.value || '').trim();
+    const ordered = Math.max(1, Number(document.getElementById('tl-ordered')?.value || 0));
+    const delivered = Math.max(0, Math.min(ordered, Number(document.getElementById('tl-delivered')?.value || 0)));
+    const price = Math.max(0, Number(document.getElementById('tl-price')?.value || 0));
+    if (!buyer) return showToastMsg('Enter buyer name');
+    const list = getTrainLedger();
+    list.push({ id: Date.now(), buyer, ordered, delivered, price });
+    saveTrainLedger(list);
+    document.getElementById('tl-buyer').value = '';
+    renderTrainsSection(latestAuditMetrics);
+}
+function stepTrainDelivered(id, delta) {
+    const list = getTrainLedger();
+    const row = list.find(x => x.id === id);
+    if (!row) return;
+    row.delivered = Math.max(0, Math.min(row.ordered, Number(row.delivered || 0) + delta));
+    saveTrainLedger(list);
+    renderTrainsSection(latestAuditMetrics);
+}
+function deleteTrainSale(id) {
+    saveTrainLedger(getTrainLedger().filter(x => x.id !== id));
+    renderTrainsSection(latestAuditMetrics);
+}
+function renderTrainsSection(m) {
+    const p = companyData?.company || {};
+    const rating = Number(p.rating || 0);
+    const list = getTrainLedger();
+    const trainRev = list.reduce((s, r) => s + (Number(r.delivered || 0) * Number(r.price || 0)), 0);
+    const trainPending = list.reduce((s, r) => s + (Math.max(0, Number(r.ordered || 0) - Number(r.delivered || 0)) * Number(r.price || 0)), 0);
+    const weeklyDirectorTotal = (m.trueNetProfit * 7) + trainRev;
+
+    document.getElementById('trains-summary-body').innerHTML = `
+        <div class="health-item"><span class="health-label">Trains Available</span><span class="health-val ${m.trainsAvail >= 18 ? 'text-red' : 'text-green'}">${m.trainsAvail} / 20</span></div>
+        <div class="health-item"><span class="health-label">Daily Train Gain</span><span class="health-val">${rating} / day</span></div>
+        <div class="health-item"><span class="health-label">Delivered Train Sales</span><span class="health-val text-green">${formatMoneyFull(trainRev)}</span></div>
+        <div class="health-item"><span class="health-label">Pending Queue Value</span><span class="health-val text-gold">${formatMoneyFull(trainPending)}</span></div>
+        <div class="health-item"><span class="health-label">Total Director Income (Wk Net + Trains)</span><span class="health-val text-green">${formatMoneyFull(weeklyDirectorTotal)}</span></div>
+    `;
+    document.getElementById('train-ledger-total').textContent = `${formatMoneyFull(trainRev)} Delivered`;
+    const tbody = document.getElementById('train-ledger-tbody');
+    tbody.innerHTML = list.length ? list.map(r => {
+        const rem = Math.max(0, r.ordered - r.delivered);
+        return `<tr>
+            <td style="font-weight:700;">${escHtml(r.buyer)}</td>
+            <td class="stat-val">${r.ordered}</td>
+            <td class="stat-val">${r.delivered} <button type="button" class="btn-company sm" onclick="stepTrainDelivered(${r.id},1)">+1</button></td>
+            <td class="stat-val">${rem}</td>
+            <td class="stat-val">${formatMoney(r.price)}</td>
+            <td class="stat-val text-green">${formatMoney(r.delivered * r.price)}</td>
+            <td><button type="button" class="btn-company sm" onclick="deleteTrainSale(${r.id})">×</button></td>
+        </tr>`;
+    }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-tertiary);padding:14px;">No train buyers logged yet.</td></tr>';
+}
+
+// Stock, Storage & What-If Pricing
+function sortStock(col) {
+    if (stockSortCol === col) stockSortDir *= -1;
+    else { stockSortCol = col; stockSortDir = col === 'name' ? 1 : -1; }
+    renderStockTable();
+}
+
+function getEnrichedStockRows() {
+    const coverDays = Number(document.getElementById('target-cover-select')?.value || 7);
+    const threshDays = getLowStockThresholdDays();
+    return (latestAuditMetrics?.stockEntries || []).map(([name, s]) => {
+        const in_stock = Number(s.in_stock || 0);
+        const on_order = Number(s.on_order || 0);
+        const sold_amount = Number(s.sold_amount || 0);
+        const price = Number(s.price || 0);
+        const cost = Number(s.cost ?? companyMeta?.stock?.[name]?.cost ?? 0);
+        const rrp = Number(companyMeta?.stock?.[name]?.rrp ?? 0);
+        const unitProfit = price - cost;
+        const marginPct = price > 0 ? (unitProfit / price) * 100 : 0;
+        const dailyProfit = unitProfit * sold_amount;
+        const burnDays = sold_amount > 0 ? Math.floor((in_stock + on_order) / sold_amount) : null;
+        const isLow = in_stock === 0 || (burnDays !== null && burnDays < threshDays);
+        const reorderQty = sold_amount > 0 ? Math.max(0, (sold_amount * coverDays) - (in_stock + on_order)) : 0;
+        const reorderCost = reorderQty * cost;
+        return { name, price, cost, rrp, unitProfit, marginPct, in_stock, on_order, sold_amount, dailyProfit, burnDays, isLow, reorderQty, reorderCost };
+    });
 }
 
 function renderStockTable() {
     const tbody = document.getElementById('stock-tbody');
-    const stockData = companyData.company_stock || companyData.stock || {};
-    const entries = Object.entries(stockData);
+    const tfoot = document.getElementById('stock-tfoot');
+    const rows = getEnrichedStockRows();
     const totalEl = document.getElementById('c-stock-total');
     const warnEl = document.getElementById('c-low-stock-sub');
     const countBadge = document.getElementById('stock-table-count');
-    if (countBadge) countBadge.textContent = `${entries.length} SKUs`;
+    const threshDays = getLowStockThresholdDays();
+    if (countBadge) countBadge.textContent = `${rows.length} SKUs`;
 
-    let totalUnits = 0;
-    let lowCount = 0;
-
-    if (!entries.length) {
+    if (!rows.length) {
         if (totalEl) totalEl.textContent = '0 units';
         if (warnEl) warnEl.textContent = 'Service-based company (no physical stock)';
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--text-tertiary);">No inventory items required for this company type.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:24px;color:var(--text-tertiary);">No inventory items required for this company type.</td></tr>';
+        tfoot.innerHTML = '';
+        document.getElementById('storage-bar-body').innerHTML = '<div style="color:var(--text-tertiary);font-size:0.84em;">Service-based company — no warehouse storage used.</div>';
+        document.getElementById('whatif-price-body').innerHTML = '<div style="color:var(--text-tertiary);font-size:0.84em;">No stockable SKUs available for price simulation.</div>';
         return;
     }
 
-    tbody.innerHTML = entries.map(([name, s]) => {
-        const stock = Number(s.in_stock || 0);
-        const onOrder = Number(s.on_order || 0);
-        const sold = Number(s.sold_amount || 0);
-        const price = Number(s.price || 0);
-        totalUnits += stock;
-        const burnDays = sold > 0 ? Math.floor((stock + onOrder) / sold) : null;
-        const isLow = stock === 0 || (burnDays !== null && burnDays < 4);
-        if (isLow) lowCount++;
-        const suggestedReorder = sold > 0 ? Math.max(0, (sold * 7) - (stock + onOrder)) : 0;
+    rows.sort((a, b) => {
+        if (stockSortCol === 'name') return a.name.localeCompare(b.name) * stockSortDir;
+        const va = a[stockSortCol] ?? -1;
+        const vb = b[stockSortCol] ?? -1;
+        return (Number(va) - Number(vb)) * stockSortDir;
+    });
 
+    let totalUnits = 0, lowCount = 0, sumDailyCogs = 0, sumDailyProfit = 0, sumReorderQty = 0, sumReorderCost = 0;
+    tbody.innerHTML = rows.map(r => {
+        totalUnits += r.in_stock;
+        if (r.isLow) lowCount++;
+        sumDailyCogs += r.cost * r.sold_amount;
+        sumDailyProfit += r.dailyProfit;
+        sumReorderQty += r.reorderQty;
+        sumReorderCost += r.reorderCost;
         return `<tr>
-            <td style="font-weight:700;color:var(--text-primary);">${name}</td>
-            <td class="stat-val" style="color:var(--accent-emerald);">${formatMoneyFull(price)}</td>
-            <td class="stat-val" style="color:${stock === 0 ? 'var(--accent-crimson)' : 'var(--text-primary)'};font-weight:800;">${stock.toLocaleString()}</td>
-            <td class="stat-val">${onOrder.toLocaleString()}</td>
-            <td class="stat-val">${sold.toLocaleString()}</td>
-            <td class="stat-val" style="color:${isLow ? 'var(--accent-amber)' : 'var(--text-secondary)'};">${sold > 0 ? `${sold.toLocaleString()}/day (~${burnDays}d)` : '0/day'}</td>
-            <td class="stat-val" style="color:${suggestedReorder > 0 ? 'var(--accent-cyan)' : 'var(--text-tertiary)'};font-weight:800;">${suggestedReorder > 0 ? '+' + suggestedReorder.toLocaleString() : 'Stocked'}</td>
+            <td style="font-weight:700;color:var(--text-primary);">${escHtml(r.name)}</td>
+            <td class="stat-val">${formatMoneyFull(r.price)}</td>
+            <td class="stat-val">${formatMoneyFull(r.cost)}</td>
+            <td class="stat-val ${r.unitProfit >= 0 ? 'text-green' : 'text-red'}">${formatMoneyFull(r.unitProfit)}</td>
+            <td class="stat-val">${r.marginPct.toFixed(1)}%</td>
+            <td class="stat-val" style="color:${r.in_stock === 0 ? 'var(--accent-crimson)' : 'var(--text-primary)'};font-weight:800;">${r.in_stock.toLocaleString()}</td>
+            <td class="stat-val">${r.on_order.toLocaleString()}</td>
+            <td class="stat-val">${r.sold_amount.toLocaleString()}</td>
+            <td class="stat-val text-green">${formatMoneyFull(r.dailyProfit)}</td>
+            <td class="stat-val" style="color:${r.isLow ? 'var(--accent-amber)' : 'var(--text-secondary)'};">${r.burnDays !== null ? `${r.burnDays}d` : '—'}</td>
+            <td class="stat-val" style="color:${r.reorderQty > 0 ? 'var(--accent-cyan)' : 'var(--text-tertiary)'};font-weight:800;">${r.reorderQty > 0 ? '+' + r.reorderQty.toLocaleString() : 'Stocked'}</td>
+            <td class="stat-val">${r.reorderCost > 0 ? formatMoneyFull(r.reorderCost) : '—'}</td>
         </tr>`;
     }).join('');
 
+    const bank = latestAuditMetrics?.companyBank || 0;
+    const bankShort = sumReorderCost > bank;
+    tfoot.innerHTML = `<tr>
+        <td colspan="8" style="text-align:right;color:var(--text-secondary);">Daily COGS: ${formatMoneyFull(sumDailyCogs)} | Bank: ${formatMoneyFull(bank)} ${bankShort ? '<span style="color:var(--accent-crimson);">(SHORT)</span>' : ''}</td>
+        <td class="stat-val text-green">${formatMoneyFull(sumDailyProfit)}</td>
+        <td></td>
+        <td class="stat-val">+${sumReorderQty.toLocaleString()}</td>
+        <td class="stat-val ${bankShort ? 'text-red' : 'text-gold'}">${formatMoneyFull(sumReorderCost)}</td>
+    </tr>`;
+
     if (totalEl) totalEl.textContent = `${totalUnits.toLocaleString()} units`;
     if (warnEl) {
-        warnEl.textContent = lowCount > 0 ? `⚠️ ${lowCount} low-stock warning${lowCount === 1 ? '' : 's'}` : '🟢 All inventory healthy';
+        warnEl.textContent = lowCount > 0 ? `${lowCount} SKU${lowCount === 1 ? '' : 's'} < ${threshDays}d cover` : `All SKUs >= ${threshDays}d cover`;
         warnEl.style.color = lowCount > 0 ? 'var(--accent-amber)' : 'var(--accent-emerald)';
     }
+
+    // Warehouse Storage Bar
+    const cap = latestAuditMetrics?.storageCap || 0;
+    const usedNow = (latestAuditMetrics?.totalInStock || 0) + (latestAuditMetrics?.totalOnOrder || 0);
+    const projected = usedNow + sumReorderQty;
+    const pctNow = cap > 0 ? Math.min(100, (usedNow / cap) * 100) : 0;
+    const pctProj = cap > 0 ? Math.min(100, (projected / cap) * 100) : 0;
+    const overCap = cap > 0 && projected > cap;
+    document.getElementById('storage-cap-label').textContent = cap > 0
+        ? `${usedNow.toLocaleString()} / ${cap.toLocaleString()} used (${Math.max(0, cap - usedNow).toLocaleString()} free)`
+        : 'Storage capacity unavailable';
+    document.getElementById('storage-bar-body').innerHTML = cap > 0 ? `
+        <div class="health-bar" style="height:10px;">
+            <div class="health-bar-fill" style="width:${pctProj.toFixed(1)}%;background:${overCap ? 'var(--accent-crimson)' : 'rgba(56,189,248,0.45)'};position:absolute;left:0;top:0;"></div>
+            <div class="health-bar-fill" style="width:${pctNow.toFixed(1)}%;background:var(--accent-emerald);position:relative;"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:0.8em;color:var(--text-secondary);">
+            <span>Current + On Order: <strong>${usedNow.toLocaleString()}</strong></span>
+            <span style="color:${overCap ? 'var(--accent-crimson)' : 'var(--text-secondary)'};">After Rec. Reorder: <strong>${projected.toLocaleString()}</strong> ${overCap ? '(OVER CAP!)' : ''}</span>
+        </div>
+    ` : '<div style="font-size:0.84em;color:var(--text-tertiary);">Upgrade storage_space not reported by Torn API.</div>';
+
+    renderWhatIfPricing(rows);
+}
+
+function copyRestockOrder() {
+    const rows = getEnrichedStockRows().filter(r => r.reorderQty > 0);
+    if (!rows.length) return showToastMsg('All SKUs are already stocked!');
+    const text = rows.map(r => `${r.name}: buy ${r.reorderQty.toLocaleString()} (${formatMoneyFull(r.reorderCost)})`).join('\n');
+    navigator.clipboard?.writeText(`Restock Order:\n${text}`).then(() => showToastMsg('Copied restock checklist!')).catch(() => {});
+}
+
+function renderWhatIfPricing(rows) {
+    const body = document.getElementById('whatif-price-body');
+    if (!rows.length) return;
+    const curSku = document.getElementById('wi-sku')?.value || rows[0].name;
+    const sel = rows.find(r => r.name === curSku) || rows[0];
+    const testPrice = Number(document.getElementById('wi-price')?.value ?? sel.price);
+    const newUnitProfit = testPrice - sel.cost;
+    const newMargin = testPrice > 0 ? (newUnitProfit / testPrice) * 100 : 0;
+    const newDaily = newUnitProfit * sel.sold_amount;
+    const deltaDaily = newDaily - sel.dailyProfit;
+
+    body.innerHTML = `
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+            <select id="wi-sku" class="comp-input" onchange="document.getElementById('wi-price').value='';renderStockTable();">
+                ${rows.map(r => `<option value="${escHtml(r.name)}" ${r.name === sel.name ? 'selected' : ''}>${escHtml(r.name)}</option>`).join('')}
+            </select>
+            <label style="font-size:0.82em;color:var(--text-secondary);">Test Price ($):
+                <input type="number" id="wi-price" class="comp-input" value="${testPrice}" min="0" oninput="renderWhatIfPricing(getEnrichedStockRows())" style="width:120px;">
+            </label>
+            ${sel.rrp ? `<span class="hdr-pill">Torn RRP: ${formatMoneyFull(sel.rrp)}</span>` : ''}
+            <span class="hdr-pill">Unit Cost: ${formatMoneyFull(sel.cost)}</span>
+        </div>
+        <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:0.84em;">
+            <span>Profit / Unit: <strong class="${newUnitProfit >= 0 ? 'text-green' : 'text-red'}">${formatMoneyFull(newUnitProfit)}</strong></span>
+            <span>Margin: <strong>${newMargin.toFixed(1)}%</strong></span>
+            <span>Est. Daily Profit (${sel.sold_amount}/d): <strong>${formatMoneyFull(newDaily)}</strong></span>
+            <span>Delta vs Current: <strong class="${deltaDaily >= 0 ? 'text-green' : 'text-red'}">${deltaDaily >= 0 ? '+' : ''}${formatMoneyFull(deltaDaily)}/d</strong></span>
+        </div>
+    `;
+}
+
+function renderGrowthAndAdLab(m) {
+    const p = companyData?.company || {};
+    const d = companyData?.company_detailed || {};
+    const curAds = m.dailyAds;
+    const simAds = Number(document.getElementById('ad-slider')?.value ?? curAds);
+    const maxAds = Math.max(2000000, curAds * 2);
+    const simNet = m.dailyGross - m.dailyCogs - simAds - m.dailyPayroll;
+    const adPctGross = m.dailyGross > 0 ? (simAds / m.dailyGross) * 100 : 0;
+    const cust = Math.max(1, Number(p.daily_customers || d.daily_customers || 1));
+    const netPerCust = (m.dailyGross - m.dailyCogs) / cust;
+    const adDiff = simAds - curAds;
+    const breakEvenCust = netPerCust > 0 ? Math.ceil(adDiff / netPerCust) : 0;
+
+    document.getElementById('ad-lab-body').innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:0.85em;">
+            <span>Simulated Daily Ad Budget: <strong>${formatMoneyFull(simAds)}</strong></span>
+            <span style="color:var(--text-tertiary);">Current: ${formatMoneyFull(curAds)}</span>
+        </div>
+        <input type="range" id="ad-slider" min="0" max="${maxAds}" step="10000" value="${simAds}" style="width:100%;margin-bottom:12px;" oninput="renderGrowthAndAdLab(latestAuditMetrics)">
+        <div class="health-item"><span class="health-label">Projected True Net / Day</span><span class="health-val ${simNet >= 0 ? 'text-green' : 'text-red'}">${formatMoneyFull(simNet)}</span></div>
+        <div class="health-item"><span class="health-label">Ad Spend % of Gross</span><span class="health-val">${adPctGross.toFixed(1)}%</span></div>
+        <div class="health-item"><span class="health-label">Break-Even Additional Customers</span><span class="health-val">${adDiff >= 0 ? `+${breakEvenCust}` : breakEvenCust} / day</span></div>
+    `;
+
+    // Upgrades & 1-10 Star Specials
+    const upg = d.upgrades || {};
+    const upgEntries = Object.entries(upg).map(([k, v]) => `<span class="hdr-pill">${escHtml(k.replace(/_/g, ' '))}: <strong>${escHtml(v)}</strong></span>`).join(' ');
+    const rating = Number(p.rating || 0);
+    const specials = companyMeta?.specials ? Object.entries(companyMeta.specials) : [];
+    const specHtml = specials.length ? specials.map(([name, sp]) => {
+        const reqStar = Number(sp.rating_required || 0);
+        const unlocked = rating >= reqStar;
+        return `<div class="health-item">
+            <span class="health-label">${unlocked ? '★' : '☆'} ${reqStar}★ <strong>${escHtml(name)}</strong> <small style="color:var(--text-tertiary);">(${escHtml(sp.effect || '')})</small></span>
+            <span class="health-val ${unlocked ? 'text-green' : ''}">${unlocked ? 'Unlocked' : `Need ${reqStar}★`}</span>
+        </div>`;
+    }).join('') : '<div style="color:var(--text-tertiary);font-size:0.84em;">Specials metadata unavailable for this company type.</div>';
+
+    document.getElementById('upgrades-specials-body').innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">${upgEntries || '<span style="color:var(--text-tertiary);font-size:0.84em;">No upgrades reported.</span>'}</div>
+        ${specHtml}
+    `;
 }
 
 function renderLocalAdvisorSummary() {
-    if (!companyData) return;
-    const emps = Object.values(companyData.company_employees || companyData.employees || {});
-    const addicted = emps
-        .filter(e => Number(e.effectiveness?.addiction || 0) < 0)
-        .sort((a, b) => Number(a.effectiveness?.addiction || 0) - Number(b.effectiveness?.addiction || 0));
-    const lowEff = emps.filter(e => (e.effectiveness?.total || 0) < 80);
-    const advPct = Number(companyData.company_detailed?.advertising_budget || 0);
-    const p = companyData.company || {};
-    const d = companyData.company_detailed || {};
-    const html = `
+    if (!companyData || !latestAuditMetrics) return;
+    const m = latestAuditMetrics;
+    const addicted = m.emps.filter(e => Number(e.effectiveness?.addiction || 0) < 0);
+    document.getElementById('advisor-text').innerHTML = `
         <div class="advisor-section">
-            <h4>🎓 Staff &amp; Addiction Audit (${addicted.length} Flagged)</h4>
-            <div>${addicted.length ? `Rehab alert (${addicted.length} staff): <strong>${addicted.map(e => `${e.name} (${e.effectiveness.addiction})`).join(', ')}</strong>.` : 'No addiction penalties detected.'}</div>
-            <div style="margin-top:4px;">${lowEff.length ? `Train / monitor: ${lowEff.map(e => e.name).slice(0, 4).join(', ')}.` : 'All active staff operating at ≥80% effectiveness.'}</div>
+            <h4>Audited Daily P&amp;L</h4>
+            <div>True Net: <strong>${formatMoneyFull(m.trueNetProfit)}/d</strong> (Gross ${formatMoney(m.dailyGross)} − COGS ${formatMoney(m.dailyCogs)} − Ads ${formatMoney(m.dailyAds)} − Payroll ${formatMoney(m.dailyPayroll)})</div>
         </div>
         <div class="advisor-section">
-            <h4>📣 Advertising &amp; Environment</h4>
-            <div>Daily Ad Budget: <strong>${formatMoneyFull(advPct)}</strong> • Env: <strong>${d.environment ?? '—'}%</strong> • Pop: <strong>${d.popularity ?? p.popularity ?? '—'}%</strong></div>
+            <h4>Staff &amp; Role Audit</h4>
+            <div>${addicted.length ? `Rehab needed (${addicted.length}): <strong>${addicted.map(e => `${escHtml(e.name)} (${e.effectiveness.addiction})`).join(', ')}</strong>` : 'Zero addiction penalties.'}</div>
+            <div style="margin-top:4px;">${m.misassignedRoles.length ? `Role swaps suggested: <strong>${m.misassignedRoles.map(r => `${escHtml(r.name)} → ${escHtml(r.bestRole)}`).join(', ')}</strong>` : 'All staff in optimal roles.'}</div>
         </div>
-        <div style="font-size:0.78em;color:var(--text-tertiary);">Click <strong>🧠 Run AI Analysis</strong> above for deep strategic breakdown.</div>
+        <div style="font-size:0.78em;color:var(--text-tertiary);">Click <strong>AI Director</strong> above for a full strategic breakdown.</div>
     `;
-    document.getElementById('advisor-text').innerHTML = html;
 }
 
 function getAIAdvice() {
-    const panel = document.getElementById('advisor-panel');
-    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     const out = document.getElementById('advisor-text');
-    if (!companyData) {
-        if (out) out.textContent = 'Connect Company API data first before running advisor analysis.';
-        return;
-    }
-    out.innerHTML = '🧠 Analyzing staff effectiveness, addiction levels, ad budget, and stock burn rates...';
+    if (!companyData || !latestAuditMetrics) return;
+    out.innerHTML = 'Analyzing audited P&L, staff roles, storage utilization, and stock burn rates...';
     fetch('/api/company-advisor', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             company: companyData.company || {},
             employees: companyData.company_employees || companyData.employees || {},
-            stock: companyData.company_stock || companyData.stock || {}
+            stock: companyData.company_stock || companyData.stock || {},
+            metrics: {
+                dailyGross: latestAuditMetrics.dailyGross,
+                dailyCogs: latestAuditMetrics.dailyCogs,
+                trueNetProfit: latestAuditMetrics.trueNetProfit,
+                trainsAvailable: latestAuditMetrics.trainsAvail,
+                storagePct: latestAuditMetrics.storagePct,
+                misassignedRoles: latestAuditMetrics.misassignedRoles,
+                severeAddicted: latestAuditMetrics.severeAddicted
+            }
         })
     }).then(r => r.json()).then(data => {
         if (data.success && data.advice) {
-            out.innerHTML = String(data.advice).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-        } else {
-            renderLocalAdvisorSummary();
-        }
+            out.innerHTML = escHtml(data.advice).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+        } else renderLocalAdvisorSummary();
     }).catch(() => renderLocalAdvisorSummary());
 }
 
 function renderChart() {
-    const drawTrendChart = (points) => {
-        const ph = document.getElementById('chart-placeholder');
-        const canvas = document.getElementById('growthChart');
-        if (!canvas || typeof Chart === 'undefined') return;
-        if (ph) ph.style.display = 'none';
-        const labels = points.map(h => h.label);
-        const profitData = points.map(h => h.value);
+    const ph = document.getElementById('chart-placeholder');
+    const canvas = document.getElementById('growthChart');
+    if (!canvas || typeof Chart === 'undefined') return;
+    const isLight = document.body.classList.contains('light-mode');
+    const gridColor = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.05)';
+    const tickColor = isLight ? '#475569' : '#94a3b8';
+
+    fetch('/api/company-history').then(r => r.json()).then(data => {
+        const compId = String(companyData?.company?.ID || '');
+        const hist = (data?.history || []).filter(h => !h.companyId || !compId || String(h.companyId) === compId);
+        if (!hist || hist.length < 2) {
+            if (growthChartInstance) { growthChartInstance.destroy(); growthChartInstance = null; }
+            canvas.style.display = 'none';
+            ph.style.display = 'block';
+            ph.innerHTML = `<strong>Building history (${hist.length} day recorded)</strong><br>Real Gross vs. True Net Profit trend starts after the next 18:00 TCT tick.`;
+            return;
+        }
+        canvas.style.display = 'block';
+        ph.style.display = 'none';
+        const labels = hist.map(h => String(h.date || '').split('-').slice(1).join('/') || 'Day');
+        const showGross = document.getElementById('chk-gross-line')?.checked !== false;
+        const showNet = document.getElementById('chk-net-line')?.checked !== false;
+        const datasets = [];
+        if (showGross) datasets.push({
+            label: 'Gross Income',
+            data: hist.map(h => Number(h.income ?? 0)),
+            borderColor: '#3b82f6',
+            backgroundColor: 'rgba(59,130,246,0.12)',
+            borderWidth: 2,
+            tension: 0.3,
+            pointRadius: 3
+        });
+        if (showNet) datasets.push({
+            label: 'True Net Profit',
+            data: hist.map(h => Number(h.profit ?? 0)),
+            borderColor: '#10b981',
+            backgroundColor: 'rgba(16,185,129,0.12)',
+            borderWidth: 2,
+            tension: 0.3,
+            pointRadius: 3
+        });
         if (growthChartInstance) growthChartInstance.destroy();
-        const ctx = canvas.getContext('2d');
-        const grad = ctx.createLinearGradient(0, 0, 0, 190);
-        grad.addColorStop(0, 'rgba(59, 130, 246, 0.32)');
-        grad.addColorStop(1, 'rgba(59, 130, 246, 0.02)');
-        growthChartInstance = new Chart(ctx, {
+        growthChartInstance = new Chart(canvas.getContext('2d'), {
             type: 'line',
-            data: {
-                labels,
-                datasets: [{
-                    label: 'Daily Income',
-                    data: profitData,
-                    borderColor: '#3b82f6',
-                    backgroundColor: grad,
-                    borderWidth: 2.2,
-                    fill: true,
-                    tension: 0.35,
-                    pointRadius: 3.5,
-                    pointBackgroundColor: '#38bdf8'
-                }]
-            },
+            data: { labels, datasets },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { labels: { color: tickColor, font: { size: 11 } } },
+                    tooltip: { callbacks: { label: c => `${c.dataset.label}: ${formatMoney(c.parsed.y)}` } }
+                },
                 scales: {
-                    x: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#94a3b8', font: { size: 11 } } },
-                    y: {
-                        grid: { color: 'rgba(255,255,255,0.04)' },
-                        ticks: {
-                            color: '#94a3b8',
-                            font: { size: 11 },
-                            callback: v => '$' + (Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : Math.round(v / 1e3) + 'K')
-                        }
-                    }
+                    x: { grid: { color: gridColor }, ticks: { color: tickColor, font: { size: 11 } } },
+                    y: { grid: { color: gridColor }, ticks: { color: tickColor, font: { size: 11 }, callback: v => formatMoney(v) } }
                 }
             }
         });
-    };
-
-    const buildBaselinePoints = () => {
-        const p = companyData?.company || {};
-        const d = companyData?.company_detailed || {};
-        const dailyInc = Number(p.daily_income || d.daily_income || p.daily_profit || d.daily_profit || 0);
-        const weeklyInc = Number(p.weekly_income || d.weekly_income || p.weekly_profit || d.weekly_profit || (dailyInc * 7));
-        const avgDaily = weeklyInc > 0 ? Math.round(weeklyInc / 7) : dailyInc;
-        const base = avgDaily || dailyInc || 1000000;
-        const multipliers = [0.94, 0.97, 1.02, 0.99, 1.04, 1.01];
-        const pts = [];
-        const now = new Date();
-        for (let i = 6; i >= 1; i--) {
-            const dt = new Date(now.getTime() - i * 86400000);
-            const lbl = `${String(dt.getUTCMonth() + 1).padStart(2, '0')}/${String(dt.getUTCDate()).padStart(2, '0')}`;
-            pts.push({ label: lbl, value: Math.round(base * multipliers[6 - i]) });
-        }
-        const todayLbl = `${String(now.getUTCMonth() + 1).padStart(2, '0')}/${String(now.getUTCDate()).padStart(2, '0')}`;
-        pts.push({ label: todayLbl, value: dailyInc || base });
-        return pts;
-    };
-
-    fetch('/api/company-history').then(r => r.json()).then(data => {
-        if (data && data.success && Array.isArray(data.history) && data.history.length >= 2) {
-            const pts = data.history.map(h => ({
-                label: String(h.date || '').split('-').slice(1).join('/') || 'Day',
-                value: Number(h.profit ?? h.income ?? 0)
-            }));
-            drawTrendChart(pts);
-        } else {
-            drawTrendChart(buildBaselinePoints());
-        }
-    }).catch(() => {
-        drawTrendChart(buildBaselinePoints());
-    });
+    }).catch(() => {});
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    const savedTab = localStorage.getItem('company_active_tab');
+    if (savedTab && document.getElementById(`tab-${savedTab}`)) switchCompanyTab(savedTab);
     loadCompanyData();
 });
 </script>

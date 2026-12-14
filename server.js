@@ -10829,6 +10829,8 @@ app.post('/api/armory/remind', async (req, res) => {
 
 const companyApiCache = {};
 
+let tornCompaniesCatalogCache = { ts: 0, data: null };
+
 app.get('/api/company', async (req, res) => {
     const apiKey = req.userTornKey || req.headers['x-api-key'] || req.query.apiKey;
     if (!apiKey || apiKey === 'null' || apiKey === 'undefined' || apiKey.trim() === '') {
@@ -10847,8 +10849,47 @@ app.get('/api/company', async (req, res) => {
         if (data.error) {
             return res.status(400).json({ error: "Torn API Error: " + data.error.error, code: data.error.code });
         }
-        
-        const resultPayload = { success: true, company: data };
+
+        // Fetch & cache Torn company catalog (positions, stock costs/RRP, 1-10 star specials) for 6h
+        if (!tornCompaniesCatalogCache.data || (Date.now() - tornCompaniesCatalogCache.ts) > 6 * 3600 * 1000) {
+            try {
+                const catRes = await fetch(`https://api.torn.com/torn/?selections=companies&key=${encodeURIComponent(apiKey)}`, { signal: AbortSignal.timeout(7000) });
+                const catData = await catRes.json();
+                if (catData && catData.companies) {
+                    tornCompaniesCatalogCache = { ts: Date.now(), data: catData.companies };
+                }
+            } catch (_) {}
+        }
+
+        const compType = String(data.company?.company_type || '');
+        const companyMeta = (compType && tornCompaniesCatalogCache.data && tornCompaniesCatalogCache.data[compType])
+            ? tornCompaniesCatalogCache.data[compType]
+            : null;
+
+        // Record today's real TCT snapshot into companyHistory if not yet recorded
+        try {
+            const p = data.company || {};
+            const d = data.company_detailed || {};
+            const st = data.company_stock || data.stock || {};
+            const emps = data.company_employees || data.employees || {};
+            const cogs = Object.values(st).reduce((s, item) => s + (Number(item.sold_amount || 0) * Number(item.cost || 0)), 0);
+            const payroll = Object.values(emps).reduce((s, emp) => s + Number(emp.wage || 0), 0);
+            const adBudget = Number(d.advertising_budget || 0);
+            const gross = Number(p.daily_income || d.daily_income || 0);
+            const trueNet = gross - cogs - adBudget - payroll;
+            const todayTct = new Date().toISOString().slice(0, 10);
+            if (Array.isArray(companyHistory) && p.ID) {
+                const existingIdx = companyHistory.findIndex(h => h.date === todayTct && String(h.companyId || p.ID) === String(p.ID));
+                const snap = { companyId: String(p.ID), date: todayTct, income: gross, profit: trueNet, cogs, customers: Number(p.daily_customers || d.daily_customers || 0) };
+                if (existingIdx >= 0) companyHistory[existingIdx] = snap;
+                else {
+                    companyHistory.push(snap);
+                    if (companyHistory.length > 60) companyHistory.shift();
+                }
+            }
+        } catch (_) {}
+
+        const resultPayload = { success: true, company: data, companyMeta };
         companyApiCache[cacheKey] = { timestamp: Date.now(), data: resultPayload };
         res.json(resultPayload);
     } catch (err) { 
@@ -14080,16 +14121,22 @@ app.get('/api/company-history', (req, res) => {
 
 app.post('/api/company-advisor', async (req, res) => {
     try {
-        const { company, employees, stock, history } = req.body;
+        const { company, employees, stock, metrics } = req.body;
+        const m = metrics || {};
         
         const prompt = `You are an expert Torn City Company Director advisor. 
-I am giving you the raw data for my company. Please analyze it and give me 3-5 short, actionable insights on how to improve my company's performance, profitability, and employee efficiency.
+I am giving you the raw data and audited P&L metrics for my company. Give 3-5 concise, high-impact actionable recommendations.
 
 Company Info:
-Name: ${company.name || 'Unknown'}
-Daily Profit: $${(company.daily_profit || 0).toLocaleString()}
-Popularity: ${company.popularity || 0}
-Customers: ${company.daily_customers || 0}
+Name: ${company.name || 'Unknown'} (${company.rating || 0} stars)
+Daily Gross Revenue: $${(m.dailyGross || company.daily_income || 0).toLocaleString()}
+Daily Stock COGS: $${(m.dailyCogs || 0).toLocaleString()}
+True Net Profit/Day (after COGS, Ads, Payroll): $${(m.trueNetProfit ?? company.daily_profit ?? 0).toLocaleString()}
+Popular / Customers: ${company.daily_customers || 0}
+Trains Available: ${m.trainsAvailable ?? 'N/A'} / 20
+Storage Utilization: ${m.storagePct !== undefined ? m.storagePct + '%' : 'N/A'}
+Misassigned Roles: ${JSON.stringify(m.misassignedRoles || [])}
+Severe Addicted Staff: ${JSON.stringify(m.severeAddicted || [])}
 
 Stock Data:
 ${JSON.stringify(stock, null, 2)}
@@ -14097,26 +14144,22 @@ ${JSON.stringify(stock, null, 2)}
 Employee Data:
 ${JSON.stringify(employees, null, 2)}
 
-Keep your advice specific to the data provided. Be concise, punchy, and use emojis. Do not output markdown code blocks, just raw text formatted nicely.`;
+Keep your advice specific to the numbers above. Be concise, punchy, and do not output markdown code blocks.`;
 
-        // We will invoke Gemini API
-        // Wait, the backend doesn't have the Gemini API configured.
-        // To make it easy, we will just use the official Gemini API if an API key is provided, 
-        // or for this mockup, I'll return a simulated response if we don't have a Gemini API key.
-        
         const poolGemini = (typeof getGeminiApiKeys === 'function' ? getGeminiApiKeys() : []) || [];
         let advisorKey = poolGemini[0] || process.env.GEMINI_API_KEY || "";
         if (!advisorKey) {
-            // Deterministic expert analysis from live company data when external Gemini key is unset
             const empList = Object.values(employees || {});
             const addicted = empList.filter(e => Number(e.effectiveness?.addiction || 0) < 0);
             const inactive = empList.filter(e => (e.last_action?.status === 'Offline') && (Date.now() / 1000 - (e.last_action?.timestamp || 0)) > 86400);
             const stockArr = Object.entries(stock || {});
-            const lowStock = stockArr.filter(([, s]) => ((s.in_stock || 0) + (s.on_order || 0)) <= (s.sold_amount || 0) * 2).map(([k]) => k);
+            const lowStock = stockArr.filter(([, s]) => Number(s.sold_amount || 0) > 0 && ((s.in_stock || 0) + (s.on_order || 0)) <= (s.sold_amount || 0) * 2).map(([k]) => k);
             const tips = [
-                addicted.length ? `🧪 **Rehab Alerts:** ${addicted.length} employee(s) show addiction penalties (${addicted.slice(0, 3).map(e => `${e.name}: ${e.effectiveness.addiction}`).join(', ')}). Rehab restores maximum effectiveness.` : `✅ **Clean Workforce:** Zero addiction penalties across ${empList.length} employees.`,
-                lowStock.length ? `📦 **Reorder Needed (<2d Runway):** ${lowStock.join(', ')} — restock soon to protect daily revenue.` : `📦 **Stock Runway Healthy:** All stocked lines cover >2 days of demand.`,
-                inactive.length ? `⚠️ **Inactivity Check:** ${inactive.length} employee(s) offline >24h — swap or nudge to maximize company rating.` : `🟢 **Attendance Solid:** All employees active within the last 24 hours.`
+                `**True Net Profit:** $${Math.round(m.trueNetProfit ?? 0).toLocaleString()}/day (Gross $${Math.round(m.dailyGross ?? 0).toLocaleString()} − COGS $${Math.round(m.dailyCogs ?? 0).toLocaleString()}).`,
+                addicted.length ? `**Rehab Alerts (${addicted.length}):** ${addicted.slice(0, 4).map(e => `${e.name} (${e.effectiveness.addiction})`).join(', ')} — send rehab PMs before 18:00 TCT.` : `**Clean Workforce:** Zero addiction penalties across ${empList.length} employees.`,
+                (m.misassignedRoles && m.misassignedRoles.length) ? `**Role Swaps (${m.misassignedRoles.length}):** ${m.misassignedRoles.slice(0, 3).map(r => `${r.name} -> ${r.bestRole}`).join(', ')} for higher effectiveness.` : `**Role Fit:** All staff are in optimal positions for their MAN/INT/END stats.`,
+                lowStock.length ? `**Urgent Reorder (<2d):** ${lowStock.join(', ')} — restock before 18:00 TCT.` : `**Stock Runway Healthy:** No SKUs under 2 days of cover.`,
+                Number(m.trainsAvailable || 0) >= 16 ? `**Trains Near Cap (${m.trainsAvailable}/20):** Use or sell trains before the 18:00 TCT tick.` : (inactive.length ? `**Inactivity (${inactive.length}):** ${inactive.map(e => e.name).slice(0, 3).join(', ')} offline >24h.` : `**Attendance Solid:** All staff active within 24h.`)
             ];
             return res.json({ success: true, advice: tips.join('\n\n') });
         }
