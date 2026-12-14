@@ -1431,12 +1431,6 @@ async function pollSyncStatus() {
     try {
         const res = await fetch('/api/scripts/sync-status');
         const st = await res.json();
-        const gfCount = Number(st.counts_by_source?.greasyfork || 0);
-        if (gfCount < 300 && !sessionStorage.getItem('fos_gf_autosync_ran')) {
-            sessionStorage.setItem('fos_gf_autosync_ran', '1');
-            runBrowserJsonpSync(true);
-            return;
-        }
         const banner = document.getElementById('sync-progress-banner');
         if (st.state === 'syncing' && !browserSyncActive) {
             wasSyncing = true;
