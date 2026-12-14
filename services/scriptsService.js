@@ -419,7 +419,7 @@ function rebuildIdf(scripts) {
     const df = new Map();
     const n = Math.max(1, scripts.length);
     for (const s of scripts) {
-        const toks = new Set(tokenize(`${s.name} ${s.description} ${(s.tags || []).join(' ')} ${s.semantic_notes || ''}`, true));
+        const toks = new Set(tokenize(`${s.name} ${s.author || ''} ${s.description} ${(s.tags || []).join(' ')} ${s.semantic_notes || ''}`, true));
         for (const t of toks) df.set(t, (df.get(t) || 0) + 1);
     }
     const idf = new Map();
@@ -862,9 +862,10 @@ function searchScriptsWithMeta(query, opts = {}) {
 
         for (const s of filtered) {
             const titleLower = String(s.name || '').toLowerCase();
+            const authorLower = String(s.author || '').toLowerCase();
             const descLower = String(s.description || '').toLowerCase();
             const semLower = String(s.semantic_notes || '').toLowerCase();
-            const fullText = `${titleLower} ${descLower} ${(s.tags || []).join(' ').toLowerCase()} ${semLower}`;
+            const fullText = `${titleLower} ${authorLower} ${descLower} ${(s.tags || []).join(' ').toLowerCase()} ${semLower}`;
             const docTokens = tokenize(fullText, true);
             const docTokenSet = new Set(docTokens);
 
@@ -872,6 +873,15 @@ function searchScriptsWithMeta(query, opts = {}) {
             if (titleLower.includes(qLower)) {
                 exactScore += 40;
                 hasExactTitleMatch = true;
+            }
+            if (authorLower && qLower.length >= 2) {
+                if (authorLower === qLower) {
+                    exactScore += 45;
+                    hasExactTitleMatch = true;
+                } else if (authorLower.includes(qLower)) {
+                    exactScore += 32;
+                    hasExactTitleMatch = true;
+                }
             }
             if (descLower.includes(qLower)) exactScore += 14;
 
@@ -899,7 +909,7 @@ function searchScriptsWithMeta(query, opts = {}) {
                 }
             }
 
-            const titleFuzz = trigramSim(qLower, titleLower) * 12;
+            const titleFuzz = Math.max(trigramSim(qLower, titleLower), trigramSim(qLower, authorLower)) * 12;
             const totalRel = exactScore + tfidfScore + intentScore + titleFuzz;
             if (totalRel < 2.8) continue;
 
