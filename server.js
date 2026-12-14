@@ -991,7 +991,7 @@ app.use(express.static('public', {
         } else if (p.endsWith('.user.js') || p.endsWith('.html') || p.endsWith('.js') || p.endsWith('.css')) {
             // Immediate fresh delivery for scripts, pages, and styles — never stale
             if (p.endsWith('.user.js')) {
-                res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+                res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
             }
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
             res.setHeader('Pragma', 'no-cache');

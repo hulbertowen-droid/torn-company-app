@@ -1082,7 +1082,7 @@ function buildCardHtml(s) {
             <div class="script-desc" onclick="this.classList.toggle('expanded')" title="Click to expand">${escHtml(s.description || 'No description provided.')}</div>
             <div class="script-tags">${tagsHtml}</div>
             <div class="script-actions">
-                <a href="${escHtml(s.install_url)}" target="_blank" rel="noopener" class="btn-install" onclick="trackInstallClick('${escHtml(s.id)}')" title="Install .user.js in Tampermonkey / Violentmonkey">
+                <a href="${escHtml(s.install_url)}" target="_blank" rel="noopener noreferrer" class="btn-install" onclick="trackInstallClick('${escHtml(s.id)}')" title="Install .user.js in Tampermonkey / Violentmonkey">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                     Install
                 </a>
@@ -1388,6 +1388,7 @@ async function deleteCommunityScript(id) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    try { navigator.serviceWorker?.getRegistrations().then(regs => regs.forEach(r => r.update().catch(() => {}))); } catch (_) {}
     renderCategoryPills();
     updateSavedPillCount();
     const inp = document.getElementById('scripts-search-input');
