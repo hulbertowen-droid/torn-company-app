@@ -43,7 +43,7 @@ async function fetchAvatarDataUri(avatarUrl, timeoutMs = 2500) {
 }
 
 function approxTextWidth(text, fontSize, mono = false) {
-    return String(text || '').length * fontSize * (mono ? 0.62 : 0.56);
+    return String(text || '').length * fontSize * (mono ? 0.62 : 0.54);
 }
 
 function buildSpiderWebSvg({
@@ -54,6 +54,10 @@ function buildSpiderWebSvg({
     def,
     spd,
     dex,
+    diffStr = 0,
+    diffDef = 0,
+    diffSpd = 0,
+    diffDex = 0,
     total,
     archetype,
     diffTotal,
@@ -61,15 +65,16 @@ function buildSpiderWebSvg({
     prevStats,
     lastUpdateText
 }) {
-    const W = 780;
-    const H = 435;
+    const W = 820;
+    const H = 455;
+    const LEFT_MAX_X = 405;
 
     const safeName = stripEmojis(playerName || 'Member').slice(0, 16) || 'Member';
     const initial = (safeName.trim()[0] || 'M').toUpperCase();
     const totalFmt = Number(total || 0).toLocaleString('en-US');
-    const heroFontSize = totalFmt.length >= 13 ? 38 : (totalFmt.length >= 11 ? 42 : 46);
+    const heroFontSize = totalFmt.length >= 13 ? 36 : (totalFmt.length >= 11 ? 40 : 44);
 
-    // Delta pill formatting
+    // Total Gain Pill (placed on the same line as TOTAL BATTLE STATS, right-aligned to LEFT_MAX_X)
     let deltaText = 'Baseline';
     let deltaFg = '#8B949E';
     let deltaBg = '#1E222B';
@@ -90,48 +95,88 @@ function buildSpiderWebSvg({
         }
     }
 
-    const buildLabel = stripEmojis(archetype) || 'Balanced Build';
-    const buildPillW = Math.max(96, Math.round(approxTextWidth(buildLabel, 14) + 28));
-    const deltaPillW = Math.max(60, Math.round(approxTextWidth(deltaText, 14, true) + 26));
-    const deltaPillX = 26 + buildPillW + 8;
+    const deltaPillW = Math.max(58, Math.round(approxTextWidth(deltaText, 12.5, true) + 22));
+    const deltaPillX = LEFT_MAX_X - deltaPillW;
+
+    // Build Pill on its own row beneath hero total (constrained to <= 377px)
+    let buildLabel = stripEmojis(archetype) || 'Balanced Build';
+    let buildFontSize = 13.5;
+    if (approxTextWidth(buildLabel, buildFontSize) + 28 > 377) {
+        buildFontSize = 12.5;
+        while (buildLabel.length > 10 && approxTextWidth(buildLabel + '...', buildFontSize) + 28 > 377) {
+            buildLabel = buildLabel.slice(0, -1).trim();
+        }
+        if (approxTextWidth(buildLabel, buildFontSize) + 28 > 377) {
+            buildLabel += '...';
+        }
+    }
+    const buildPillW = Math.min(377, Math.max(96, Math.round(approxTextWidth(buildLabel, buildFontSize) + 28)));
 
     const pct = (v) => (total > 0 ? ((v / total) * 100).toFixed(1) + '%' : '0.0%');
     const statRows = [
-        { code: 'STR', val: str, share: pct(str), color: '#EF4444' },
-        { code: 'DEF', val: def, share: pct(def), color: '#3B82F6' },
-        { code: 'SPD', val: spd, share: pct(spd), color: '#F59E0B' },
-        { code: 'DEX', val: dex, share: pct(dex), color: '#22C55E' }
+        { code: 'STR', val: str, delta: hasPrevious ? Number(diffStr || 0) : 0, share: pct(str), color: '#EF4444' },
+        { code: 'DEF', val: def, delta: hasPrevious ? Number(diffDef || 0) : 0, share: pct(def), color: '#3B82F6' },
+        { code: 'SPD', val: spd, delta: hasPrevious ? Number(diffSpd || 0) : 0, share: pct(spd), color: '#F59E0B' },
+        { code: 'DEX', val: dex, delta: hasPrevious ? Number(diffDex || 0) : 0, share: pct(dex), color: '#22C55E' }
     ];
 
+    let curY = 214;
     const rowsSvg = statRows.map((r, i) => {
-        const y = 242 + i * 38;
+        const hasDelta = r.delta !== 0;
+        const rowH = hasDelta ? 48 : 37;
+        const baseY = curY + 21;
         const valFmt = Number(r.val || 0).toLocaleString('en-US');
-        const valFontSize = valFmt.length >= 13 ? 17.5 : 20;
+        const valFontSize = valFmt.length >= 13 ? 17 : 19.5;
+
+        let rowHighlight = '';
+        let gainSvg = '';
+        if (hasDelta) {
+            const isGain = r.delta > 0;
+            const gainColor = isGain ? '#22C55E' : '#EF4444';
+            const gainBg = isGain ? 'rgba(34, 197, 94, 0.06)' : 'rgba(239, 68, 68, 0.06)';
+            const gainStr = `${isGain ? '+' : '-'}${Math.abs(r.delta).toLocaleString('en-US')}`;
+            const gainW = approxTextWidth(gainStr, 13, true);
+            const triX = 336 - gainW - 11;
+            const triY = baseY + 13;
+            const triSvg = isGain
+                ? `<polygon points="${triX},${triY + 4} ${triX + 4},${triY - 3} ${triX + 8},${triY + 4}" fill="${gainColor}"/>`
+                : `<polygon points="${triX},${triY - 3} ${triX + 4},${triY + 4} ${triX + 8},${triY - 3}" fill="${gainColor}"/>`;
+            rowHighlight = `<rect x="24" y="${curY}" width="385" height="${rowH - 2}" rx="6" fill="${gainBg}"/>`;
+            gainSvg = `
+                ${triSvg}
+                <text x="336" y="${baseY + 17}" text-anchor="end" fill="${gainColor}" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">${escXml(gainStr)}</text>
+            `;
+        }
+
         const divider = i < statRows.length - 1
-            ? `<line x1="26" y1="${y + 13}" x2="356" y2="${y + 13}" stroke="#1E222B" stroke-width="1"/>`
+            ? `<line x1="28" y1="${curY + rowH - 1}" x2="405" y2="${curY + rowH - 1}" stroke="#1E222B" stroke-width="1"/>`
             : '';
-        return `
-            <circle cx="32" cy="${y - 6}" r="4.5" fill="${r.color}"/>
-            <text x="46" y="${y}" fill="${r.color}" font-family="Inter, sans-serif" font-size="20" font-weight="700">${r.code}</text>
-            <text x="292" y="${y}" text-anchor="end" fill="#F3F4F6" font-family="JetBrains Mono, monospace" font-size="${valFontSize}" font-weight="700">${escXml(valFmt)}</text>
-            <text x="356" y="${y}" text-anchor="end" fill="#9CA3AF" font-family="JetBrains Mono, monospace" font-size="16" font-weight="500">${escXml(r.share)}</text>
+
+        const svgOut = `
+            ${rowHighlight}
+            <circle cx="34" cy="${baseY - 6}" r="4.5" fill="${r.color}"/>
+            <text x="48" y="${baseY}" fill="${r.color}" font-family="Inter, sans-serif" font-size="19" font-weight="700">${r.code}</text>
+            <text x="336" y="${baseY}" text-anchor="end" fill="#F3F4F6" font-family="JetBrains Mono, monospace" font-size="${valFontSize}" font-weight="700">${escXml(valFmt)}</text>
+            <text x="405" y="${baseY}" text-anchor="end" fill="#9CA3AF" font-family="JetBrains Mono, monospace" font-size="15.5" font-weight="500">${escXml(r.share)}</text>
+            ${gainSvg}
             ${divider}
         `;
+        curY += rowH;
+        return svgOut;
     }).join('');
 
-    // Avatar SVG (50x50 at x=26, y=26 -> cx=51, cy=51, r=25)
+    // Avatar SVG (50x50 at x=28, y=26 -> cx=53, cy=51, r=25)
     const avatarSvg = avatarDataUri
-        ? `<image href="${avatarDataUri}" x="26" y="26" width="50" height="50" clip-path="url(#avatarClip)" preserveAspectRatio="xMidYMid slice"/>`
-        : `<circle cx="51" cy="51" r="25" fill="#1E222B"/><text x="51" y="59" text-anchor="middle" fill="#38BDF8" font-family="Inter, sans-serif" font-size="21" font-weight="700">${escXml(initial)}</text>`;
+        ? `<image href="${avatarDataUri}" x="28" y="26" width="50" height="50" clip-path="url(#avatarClip)" preserveAspectRatio="xMidYMid slice"/>`
+        : `<circle cx="53" cy="51" r="25" fill="#1E222B"/><text x="53" y="59" text-anchor="middle" fill="#38BDF8" font-family="Inter, sans-serif" font-size="21" font-weight="700">${escXml(initial)}</text>`;
 
-    // Right Column: Orb-Weaver Spider-Web Radar
-    const cx = 562;
-    const cy = 216;
-    const R = 146;
+    // Right Column: Orb-Weaver Spider-Web Radar (x: 430..792)
+    const cx = 616;
+    const cy = 228;
+    const R = 136;
     const toRad = (deg) => (deg * Math.PI) / 180;
     const pt = (deg, rad) => [cx + rad * Math.cos(toRad(deg)), cy + rad * Math.sin(toRad(deg))];
 
-    // 8 spokes: 0=DEF(right), 90=SPD(bottom), 180=DEX(left), 270=STR(top)
     const spokeAngles = [0, 45, 90, 135, 180, 225, 270, 315];
     const spokesSvg = spokeAngles.map((deg) => {
         const isCardinal = deg % 90 === 0;
@@ -140,7 +185,6 @@ function buildSpiderWebSvg({
         return `<line x1="${cx}" y1="${cy}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${isCardinal ? '#4B5563' : '#333B4A'}" stroke-width="${isCardinal ? '1.6' : '1.2'}" stroke-linecap="round"/>`;
     }).join('');
 
-    // 4 Concentric Scalloped Silk Rings (0.25R, 0.50R, 0.75R, 1.00R)
     const ringFracs = [0.25, 0.50, 0.75, 1.00];
     const ringsSvg = ringFracs.map((frac, idx) => {
         const rRing = R * frac;
@@ -161,15 +205,14 @@ function buildSpiderWebSvg({
         return `<path d="${d}" fill="none" stroke="${isOuter ? '#3E4656' : '#2B313E'}" stroke-width="1.2"/>`;
     }).join('');
 
-    // Data Polygon
     const calcPoly = (sObj) => {
         const m = Math.max(sObj.str, sObj.def, sObj.spd, sObj.dex, 0);
         const norm = (v) => (m > 0 ? Math.max(0.14, v / m) : 0.14) * 0.92 * R;
         return [
-            { code: 'STR', deg: 270, color: '#EF4444', xy: pt(270, norm(sObj.str)) },
-            { code: 'DEF', deg: 0, color: '#3B82F6', xy: pt(0, norm(sObj.def)) },
-            { code: 'SPD', deg: 90, color: '#F59E0B', xy: pt(90, norm(sObj.spd)) },
-            { code: 'DEX', deg: 180, color: '#22C55E', xy: pt(180, norm(sObj.dex)) }
+            { code: 'STR', delta: Number(diffStr || 0), color: '#EF4444', xy: pt(270, norm(sObj.str)) },
+            { code: 'DEF', delta: Number(diffDef || 0), color: '#3B82F6', xy: pt(0, norm(sObj.def)) },
+            { code: 'SPD', delta: Number(diffSpd || 0), color: '#F59E0B', xy: pt(90, norm(sObj.spd)) },
+            { code: 'DEX', delta: Number(diffDex || 0), color: '#22C55E', xy: pt(180, norm(sObj.dex)) }
         ];
     };
 
@@ -188,30 +231,34 @@ function buildSpiderWebSvg({
     const activePts = calcPoly({ str, def, spd, dex });
     const polyPointsAttr = activePts.map((p) => `${p.xy[0].toFixed(2)},${p.xy[1].toFixed(2)}`).join(' ');
 
-    const nodesSvg = activePts.map((p) => `
-        <circle cx="${p.xy[0].toFixed(2)}" cy="${p.xy[1].toFixed(2)}" r="6" fill="${p.color}" stroke="#14161B" stroke-width="1.6"/>
-    `).join('');
+    const nodesSvg = activePts.map((p) => {
+        const halo = (hasPrevious && p.delta > 0)
+            ? `<circle cx="${p.xy[0].toFixed(2)}" cy="${p.xy[1].toFixed(2)}" r="9.5" fill="none" stroke="${p.color}" stroke-opacity="0.5" stroke-width="2"/>`
+            : '';
+        return `
+            ${halo}
+            <circle cx="${p.xy[0].toFixed(2)}" cy="${p.xy[1].toFixed(2)}" r="6" fill="${p.color}" stroke="#14161B" stroke-width="1.6"/>
+        `;
+    }).join('');
 
-    // Axis Tip Labels (Code 16px bold + % 14px medium)
     const tipLabelsSvg = `
         <!-- Top: STR -->
-        <text x="${cx}" y="${cy - R - 30}" text-anchor="middle" fill="#EF4444" font-family="Inter, sans-serif" font-size="16" font-weight="700">STR</text>
-        <text x="${cx}" y="${cy - R - 13}" text-anchor="middle" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(str)}</text>
+        <text x="${cx}" y="${cy - R - 28}" text-anchor="middle" fill="#EF4444" font-family="Inter, sans-serif" font-size="16" font-weight="700">STR</text>
+        <text x="${cx}" y="${cy - R - 11}" text-anchor="middle" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(str)}</text>
 
         <!-- Right: DEF -->
-        <text x="${cx + R + 16}" y="${cy - 3}" text-anchor="start" fill="#3B82F6" font-family="Inter, sans-serif" font-size="16" font-weight="700">DEF</text>
-        <text x="${cx + R + 16}" y="${cy + 14}" text-anchor="start" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(def)}</text>
+        <text x="${cx + R + 15}" y="${cy - 3}" text-anchor="start" fill="#3B82F6" font-family="Inter, sans-serif" font-size="16" font-weight="700">DEF</text>
+        <text x="${cx + R + 15}" y="${cy + 14}" text-anchor="start" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(def)}</text>
 
         <!-- Bottom: SPD -->
         <text x="${cx}" y="${cy + R + 27}" text-anchor="middle" fill="#F59E0B" font-family="Inter, sans-serif" font-size="16" font-weight="700">SPD</text>
         <text x="${cx}" y="${cy + R + 44}" text-anchor="middle" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(spd)}</text>
 
         <!-- Left: DEX -->
-        <text x="${cx - R - 16}" y="${cy - 3}" text-anchor="end" fill="#22C55E" font-family="Inter, sans-serif" font-size="16" font-weight="700">DEX</text>
-        <text x="${cx - R - 16}" y="${cy + 14}" text-anchor="end" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(dex)}</text>
+        <text x="${cx - R - 15}" y="${cy - 3}" text-anchor="end" fill="#22C55E" font-family="Inter, sans-serif" font-size="16" font-weight="700">DEX</text>
+        <text x="${cx - R - 15}" y="${cy + 14}" text-anchor="end" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(dex)}</text>
     `;
 
-    // Subtle top-right corner spider-silk accent (0.05 opacity)
     const cornerWebSvg = `
         <g opacity="0.05" stroke="#CBD5E1" stroke-width="1" fill="none">
             <line x1="${W}" y1="0" x2="${W - 125}" y2="52"/>
@@ -229,7 +276,7 @@ function buildSpiderWebSvg({
             <rect x="0.75" y="0.75" width="${W - 1.5}" height="${H - 1.5}" rx="20"/>
         </clipPath>
         <clipPath id="avatarClip">
-            <circle cx="51" cy="51" r="25"/>
+            <circle cx="53" cy="51" r="25"/>
         </clipPath>
         <radialGradient id="topRightGlow" cx="85%" cy="15%" r="55%">
             <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.07"/>
@@ -251,28 +298,29 @@ function buildSpiderWebSvg({
 
         <!-- Left Column: Header -->
         ${avatarSvg}
-        <circle cx="51" cy="51" r="25" fill="none" stroke="#2E3440" stroke-width="1.5"/>
-        <text x="88" y="59" font-family="Inter, sans-serif">
-            <tspan fill="#F3F4F6" font-size="25" font-weight="700">${escXml(safeName)}</tspan>
-            <tspan fill="#9CA3AF" font-size="19" font-weight="500"> [${escXml(playerId)}]</tspan>
+        <circle cx="53" cy="51" r="25" fill="none" stroke="#2E3440" stroke-width="1.5"/>
+        <text x="90" y="59" font-family="Inter, sans-serif">
+            <tspan fill="#F3F4F6" font-size="24" font-weight="700">${escXml(safeName)}</tspan>
+            <tspan fill="#9CA3AF" font-size="18" font-weight="500"> [${escXml(playerId)}]</tspan>
         </text>
 
-        <!-- Hero Total & Badges -->
-        <text x="26" y="106" fill="#8B949E" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">TOTAL BATTLE STATS</text>
-        <text x="26" y="152" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="${heroFontSize}" font-weight="800">${escXml(totalFmt)}</text>
+        <!-- Total Battle Stats + Total Gain Pill on same line -->
+        <text x="28" y="106" fill="#8B949E" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">TOTAL BATTLE STATS</text>
+        <rect x="${deltaPillX}" y="88" width="${deltaPillW}" height="26" rx="13" fill="${deltaBg}" stroke="${deltaBorder}" stroke-width="1"/>
+        <text x="${deltaPillX + deltaPillW / 2}" y="105" text-anchor="middle" fill="${deltaFg}" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="700">${escXml(deltaText)}</text>
 
-        <!-- Pills -->
-        <rect x="26" y="168" width="${buildPillW}" height="30" rx="15" fill="#1E222B" stroke="#3A4150" stroke-width="1"/>
-        <text x="${26 + buildPillW / 2}" y="188" text-anchor="middle" fill="#E5E7EB" font-family="Inter, sans-serif" font-size="14" font-weight="500">${escXml(buildLabel)}</text>
+        <!-- Hero Total -->
+        <text x="28" y="150" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="${heroFontSize}" font-weight="800">${escXml(totalFmt)}</text>
 
-        <rect x="${deltaPillX}" y="168" width="${deltaPillW}" height="30" rx="15" fill="${deltaBg}" stroke="${deltaBorder}" stroke-width="1"/>
-        <text x="${deltaPillX + deltaPillW / 2}" y="188" text-anchor="middle" fill="${deltaFg}" font-family="JetBrains Mono, monospace" font-size="14" font-weight="600">${escXml(deltaText)}</text>
+        <!-- Build Pill on its own full-width row -->
+        <rect x="28" y="164" width="${buildPillW}" height="28" rx="14" fill="#1E222B" stroke="#3A4150" stroke-width="1"/>
+        <text x="${28 + buildPillW / 2}" y="182" text-anchor="middle" fill="#E5E7EB" font-family="Inter, sans-serif" font-size="${buildFontSize}" font-weight="500">${escXml(buildLabel)}</text>
 
         <!-- 4-Row Stat Breakdown -->
         ${rowsSvg}
 
         <!-- Compact Footer -->
-        <text x="26" y="406" fill="#8B949E" font-family="Inter, sans-serif" font-size="13" font-weight="500">
+        <text x="28" y="431" fill="#8B949E" font-family="Inter, sans-serif" font-size="12.5" font-weight="500">
             F.R.I.D.A.Y. • Spider-Verse Security Sentinel • ${escXml(lastUpdateText)}
         </text>
 
@@ -295,7 +343,7 @@ async function renderBattleStatsRadarCard(opts) {
     const avatarDataUri = await fetchAvatarDataUri(opts.avatarUrl, 2500);
     const svg = buildSpiderWebSvg({ ...opts, avatarDataUri });
     const resvg = new Resvg(svg, {
-        fitTo: { mode: 'width', value: 1560 },
+        fitTo: { mode: 'width', value: 1640 },
         font: {
             fontFiles: FONT_FILES,
             loadSystemFonts: false,
