@@ -40,6 +40,7 @@ if (!process.env.MONGODB_URI) {
 const UI = require('./friday-ui');
 const userKeys = require('./user-keys');
 const { renderBattleStatsRadarCard } = require('./utils/battleStatsCard');
+const { renderVaultWithdrawalCard } = require('./utils/vaultWithdrawalCard');
 const userAlerts = require('./user-alerts');
 const bugManager = require('./bug-manager');
 const { buildSlashCommands } = require('./discord-slash-builder');
@@ -26894,11 +26895,7 @@ function checkExpiredBankRequests() {
                         if (chan) {
                             const msg = await chan.messages.fetch(req.messageId).catch(() => null);
                             if (msg) {
-                                await msg.edit({
-                                    content: buildBankRequestMessageContent(req),
-                                    embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                                    components: buildBankRequestButtons(req)
-                                }).catch(() => {});
+                                await msg.edit(await buildBankRequestMessagePayload(req, { isEdit: true })).catch(() => {});
                             }
                         }
                     } catch(e) {}
@@ -26922,11 +26919,7 @@ function checkExpiredBankRequests() {
                         if (chan) {
                             const msg = await chan.messages.fetch(req.messageId).catch(() => null);
                             if (msg) {
-                                await msg.edit({
-                                    content: buildBankRequestMessageContent(req),
-                                    embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                                    components: buildBankRequestButtons(req)
-                                }).catch(() => {});
+                                await msg.edit(await buildBankRequestMessagePayload(req, { isEdit: true })).catch(() => {});
                             }
                         }
                     } catch(e) {}
@@ -27186,6 +27179,31 @@ function buildBankRequestEmbed(req) {
     };
 }
 
+async function buildBankRequestMessagePayload(req, { includeComponents = true, isEdit = false, contentOverride = undefined } = {}) {
+    const content = contentOverride !== undefined ? contentOverride : (buildBankRequestMessageContent(req) || '');
+    const components = includeComponents ? buildBankRequestButtons(req) : undefined;
+    try {
+        const pngBuffer = await renderVaultWithdrawalCard(req);
+        const payload = {
+            content,
+            embeds: [],
+            files: [{ attachment: pngBuffer, name: 'vault-withdrawal.png' }]
+        };
+        if (isEdit) payload.attachments = [];
+        if (components !== undefined) payload.components = components;
+        return payload;
+    } catch (err) {
+        console.warn('[Vault Card] PNG render failed, falling back to embed:', err.message);
+        const payload = {
+            content,
+            embeds: [sanitizeEmbed(buildBankRequestEmbed(req))]
+        };
+        if (isEdit) payload.attachments = [];
+        if (components !== undefined) payload.components = components;
+        return payload;
+    }
+}
+
 function getPreFilledVaultUrl(tornId, amount) {
     const id = String(tornId || '').trim();
     const amt = parseInt(amount, 10) || 0;
@@ -27304,9 +27322,7 @@ async function createAndSendWithdrawalRequest({
     bankRequests[withdrawalId] = withdrawal;
     saveBankRequests();
 
-    const reqEmbed = buildBankRequestEmbed(withdrawal);
-    const reqButtons = buildBankRequestButtons(withdrawal);
-    const pingContent = buildBankRequestMessageContent(withdrawal);
+    const initialPayload = await buildBankRequestMessagePayload(withdrawal);
 
     const bankingChanId = discordConfig.bankingChannelId;
     let bankingChan = null;
@@ -27332,11 +27348,7 @@ async function createAndSendWithdrawalRequest({
     // 1. Try dedicated banking channel
     if (bankingChan) {
         try {
-            chanMsg = await bankingChan.send({
-                content: pingContent,
-                embeds: [sanitizeEmbed(reqEmbed)],
-                components: reqButtons
-            });
+            chanMsg = await bankingChan.send(initialPayload);
             postedChan = bankingChan;
         } catch(err) {
             console.warn(`[Bank Request] Could not send to bankingChannel (${bankingChanId}):`, err.message);
@@ -27346,11 +27358,7 @@ async function createAndSendWithdrawalRequest({
     // 2. Try interaction channel
     if (!chanMsg && interaction.channel) {
         try {
-            chanMsg = await interaction.channel.send({
-                content: pingContent,
-                embeds: [sanitizeEmbed(reqEmbed)],
-                components: reqButtons
-            });
+            chanMsg = await interaction.channel.send(initialPayload);
             postedChan = interaction.channel;
         } catch(err) {
             console.warn(`[Bank Request] Could not send to interaction channel:`, err.message);
@@ -27360,11 +27368,7 @@ async function createAndSendWithdrawalRequest({
     // 3. Try global channel
     if (!chanMsg && globalChan) {
         try {
-            chanMsg = await globalChan.send({
-                content: pingContent,
-                embeds: [sanitizeEmbed(reqEmbed)],
-                components: reqButtons
-            });
+            chanMsg = await globalChan.send(initialPayload);
             postedChan = globalChan;
         } catch(err) {
             console.warn(`[Bank Request] Could not send to globalChannel:`, err.message);
@@ -27375,9 +27379,7 @@ async function createAndSendWithdrawalRequest({
     if (!chanMsg) {
         try {
             chanMsg = await interaction.followUp({
-                content: pingContent,
-                embeds: [sanitizeEmbed(reqEmbed)],
-                components: reqButtons,
+                ...initialPayload,
                 ephemeral: false
             });
             postedChan = interaction.channel;
@@ -27975,11 +27977,7 @@ async function notifyBankRequestFulfilled(req, botClient) {
             if (chan) {
                 const msg = await chan.messages.fetch(req.messageId).catch(() => null);
                 if (msg) {
-                    await msg.edit({
-                        content: buildBankRequestMessageContent(req),
-                        embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                        components: buildBankRequestButtons(req)
-                    }).catch(() => {});
+                    await msg.edit(await buildBankRequestMessagePayload(req, { isEdit: true })).catch(() => {});
                 }
             }
         } catch (_) {}
@@ -28091,11 +28089,7 @@ async function verifyBankPayment(req, apiKey, botClient) {
                     if (chan) {
                         const msg = await chan.messages.fetch(req.messageId).catch(() => null);
                         if (msg) {
-                            await msg.edit({
-                                content: buildBankRequestMessageContent(req),
-                                embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                                components: buildBankRequestButtons(req)
-                            }).catch(() => {});
+                            await msg.edit(await buildBankRequestMessagePayload(req, { isEdit: true })).catch(() => {});
                         }
                     }
                 } catch (_) {}
@@ -28977,11 +28971,7 @@ async function executeFulfillRequest(reqId, interaction) {
                         || await client?.channels?.fetch(req.channelId).catch(() => null);
                     const targetMsg = targetChan && await targetChan.messages.fetch(req.messageId).catch(() => null);
                     if (targetMsg) {
-                        await targetMsg.edit({
-                            content: buildBankRequestMessageContent(req),
-                            embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                            components: buildBankRequestButtons(req)
-                        }).catch(() => {});
+                        await targetMsg.edit(await buildBankRequestMessagePayload(req, { isEdit: true })).catch(() => {});
                     }
                 } catch(e) {}
             }
@@ -29010,11 +29000,7 @@ async function executeFulfillRequest(reqId, interaction) {
                     || await client?.channels?.fetch(req.channelId).catch(() => null);
                 const targetMsg = targetChan && await targetChan.messages.fetch(req.messageId).catch(() => null);
                 if (targetMsg) {
-                    await targetMsg.edit({
-                        content: buildBankRequestMessageContent(req),
-                        embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                        components: buildBankRequestButtons(req)
-                    }).catch(() => {});
+                    await targetMsg.edit(await buildBankRequestMessagePayload(req, { isEdit: true })).catch(() => {});
                 }
             } catch(e) {}
         }
@@ -29086,11 +29072,7 @@ async function executeUnclaimFulfillment(reqId, interaction) {
                 if (targetChan) {
                     const targetMsg = await targetChan.messages.fetch(req.messageId).catch(() => null);
                     if (targetMsg) {
-                        await targetMsg.edit({
-                            content: buildBankRequestMessageContent(req),
-                            embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                            components: buildBankRequestButtons(req)
-                        }).catch(() => {});
+                        await targetMsg.edit(await buildBankRequestMessagePayload(req, { isEdit: true })).catch(() => {});
                     }
                 }
             } catch(e) {}
@@ -29137,9 +29119,6 @@ async function executeCancelRequest(reqId, interaction = null) {
         req.cancelledAt = Date.now();
         saveBankRequests();
 
-        const updatedEmbed = buildBankRequestEmbed(req);
-        const updatedButtons = buildBankRequestButtons(req);
-
         if ((!interaction || !interaction.message) && req.channelId && req.messageId) {
             try {
                 const client = interaction?.client || slashCommandBot;
@@ -29148,11 +29127,7 @@ async function executeCancelRequest(reqId, interaction = null) {
                         || await client.channels.fetch(req.channelId).catch(() => null);
                     const targetMsg = targetChan && await targetChan.messages.fetch(req.messageId).catch(() => null);
                     if (targetMsg) {
-                        await targetMsg.edit({
-                            content: buildBankRequestMessageContent(req),
-                            embeds: [sanitizeEmbed(updatedEmbed)],
-                            components: updatedButtons
-                        }).catch(() => {});
+                        await targetMsg.edit(await buildBankRequestMessagePayload(req, { isEdit: true })).catch(() => {});
                     }
                 }
             } catch(e) {}
@@ -29460,11 +29435,7 @@ app.get(['/fulfill/:id', '/api/bank/pay/:id'], async (req, res) => {
                 if (targetChan) {
                     const targetMsg = await targetChan.messages.fetch(bankReq.messageId).catch(() => null);
                     if (targetMsg) {
-                        await targetMsg.edit({
-                            content: buildBankRequestMessageContent(bankReq),
-                            embeds: [sanitizeEmbed(buildBankRequestEmbed(bankReq))],
-                            components: buildBankRequestButtons(bankReq)
-                        }).catch(err => console.error('[Bank] Error updating Discord message on fulfill claim:', err));
+                        await targetMsg.edit(await buildBankRequestMessagePayload(bankReq, { isEdit: true })).catch(err => console.error('[Bank] Error updating Discord message on fulfill claim:', err));
                     }
                 }
             } catch(e) {
@@ -32646,11 +32617,7 @@ function setupSlashBotEvents(bot, token) {
                                 if (ch) {
                                     const m = await ch.messages.fetch(req.messageId).catch(() => null);
                                     if (m) {
-                                        await m.edit({
-                                            content: buildBankRequestMessageContent(req),
-                                            embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                                            components: buildBankRequestButtons(req)
-                                        }).catch(() => {});
+                                        await m.edit(await buildBankRequestMessagePayload(req, { isEdit: true })).catch(() => {});
                                     }
                                 }
                             } catch(e) {}
@@ -34306,12 +34273,7 @@ function setupSlashBotEvents(bot, token) {
                     saveBankRequests();
 
                     // Step 3: Update public message immediately via interaction.update (Claimed + Unclaim + Cancel)
-                    const updatedPublicEmbed = buildBankRequestEmbed(withdrawal);
-                    await interaction.update({
-                        content: buildBankRequestMessageContent(withdrawal),
-                        embeds: [sanitizeEmbed(updatedPublicEmbed)],
-                        components: buildBankRequestButtons(withdrawal)
-                    }).catch(err => console.error('[Bank] Error updating public button on claim:', err));
+                    await interaction.update(await buildBankRequestMessagePayload(withdrawal, { isEdit: true })).catch(err => console.error('[Bank] Error updating public button on claim:', err));
 
                     // Step 4: Send the Torn City Link Privately via Ephemeral Follow-Up (No manual Mark Fulfilled button — auto-detected!)
                     const tornUrl = withdrawal.tornUrl || getPreFilledVaultUrl(withdrawal.tornUserId || withdrawal.tornId, withdrawal.amount);
@@ -34504,9 +34466,7 @@ function setupSlashBotEvents(bot, token) {
                     withdrawal.fulfilledAt = null;
                     saveBankRequests();
 
-                    const updatedContent = buildBankRequestMessageContent(withdrawal);
-                    const updatedEmbed = sanitizeEmbed(buildBankRequestEmbed(withdrawal));
-                    const updatedButtons = buildBankRequestButtons(withdrawal);
+                    const updatedPayload = await buildBankRequestMessagePayload(withdrawal, { isEdit: true });
 
                     // Check if clicked from ephemeral message vs public message
                     const isEphemeralClick = (interaction.message?.id !== withdrawal.messageId);
@@ -34520,11 +34480,7 @@ function setupSlashBotEvents(bot, token) {
                             if (channel) {
                                 const publicMsg = await channel.messages.fetch(withdrawal.messageId).catch(() => null);
                                 if (publicMsg) {
-                                    await publicMsg.edit({
-                                        content: updatedContent,
-                                        embeds: [updatedEmbed],
-                                        components: updatedButtons
-                                    }).catch(() => {});
+                                    await publicMsg.edit(updatedPayload).catch(() => {});
                                 }
                             }
                         } catch(e) {}
@@ -34573,11 +34529,7 @@ function setupSlashBotEvents(bot, token) {
                     const res = await executeFulfillRequest(reqId, interaction);
                     const updatedReq = bankRequests[reqId];
                     if (updatedReq) {
-                        await interaction.editReply({
-                            content: buildBankRequestMessageContent(updatedReq),
-                            embeds: [sanitizeEmbed(buildBankRequestEmbed(updatedReq))],
-                            components: buildBankRequestButtons(updatedReq)
-                        }).catch(() => {});
+                        await interaction.editReply(await buildBankRequestMessagePayload(updatedReq, { isEdit: true })).catch(() => {});
                     }
                     if (res && res.message) {
                         await interaction.followUp({ content: res.message, flags: MessageFlags.Ephemeral }).catch(() => {});
@@ -34636,11 +34588,7 @@ function setupSlashBotEvents(bot, token) {
                     }
                     const updatedReq = bankRequests[reqId];
                     if (updatedReq) {
-                        await interaction.editReply({
-                            content: buildBankRequestMessageContent(updatedReq),
-                            embeds: [sanitizeEmbed(buildBankRequestEmbed(updatedReq))],
-                            components: buildBankRequestButtons(updatedReq)
-                        }).catch(() => {});
+                        await interaction.editReply(await buildBankRequestMessagePayload(updatedReq, { isEdit: true })).catch(() => {});
                     }
                     if (res.message) {
                         await interaction.followUp({ content: res.message, flags: MessageFlags.Ephemeral }).catch(() => {});
@@ -36728,13 +36676,9 @@ function setupSlashBotEvents(bot, token) {
                         try {
                             const chan = interaction.client.channels.cache.get(oldReq.channelId);
                             if (chan) {
-                                chan.messages.fetch(oldReq.messageId).then(m => {
+                                chan.messages.fetch(oldReq.messageId).then(async (m) => {
                                     if (m) {
-                                        m.edit({
-                                            content: buildBankRequestMessageContent(oldReq),
-                                            embeds: [sanitizeEmbed(buildBankRequestEmbed(oldReq))],
-                                            components: buildBankRequestButtons(oldReq)
-                                        }).catch(() => {});
+                                        m.edit(await buildBankRequestMessagePayload(oldReq, { isEdit: true })).catch(() => {});
                                     }
                                 }).catch(() => {});
                             }
@@ -36762,16 +36706,16 @@ function setupSlashBotEvents(bot, token) {
                     : `below`;
 
                 return safeReply({
-                    content: `✅ Your withdrawal request **#${req.id}** for **$${amount.toLocaleString()}** has been posted ${locationNote}!${replacedNote}`,
-                    embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
+                    ...(await buildBankRequestMessagePayload(req, {
+                        includeComponents: false,
+                        contentOverride: `✅ Your withdrawal request **#${req.id}** for **$${amount.toLocaleString()}** has been posted ${locationNote}!${replacedNote}`
+                    })),
                     flags: MessageFlags.Ephemeral
                 });
             }
 
             return safeReply({
-                content: buildBankRequestMessageContent(req),
-                embeds: [sanitizeEmbed(buildBankRequestEmbed(req))],
-                components: buildBankRequestButtons(req),
+                ...(await buildBankRequestMessagePayload(req)),
                 flags: MessageFlags.Ephemeral
             });
         }
