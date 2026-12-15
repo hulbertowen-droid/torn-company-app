@@ -39,6 +39,7 @@ if (!process.env.MONGODB_URI) {
 // All user-facing Discord responses should use UI.success(), UI.error(), etc.
 const UI = require('./friday-ui');
 const userKeys = require('./user-keys');
+const { renderBattleStatsRadarCard } = require('./utils/battleStatsCard');
 const userAlerts = require('./user-alerts');
 const bugManager = require('./bug-manager');
 const { buildSlashCommands } = require('./discord-slash-builder');
@@ -32198,30 +32199,46 @@ async function handleBattleStatsUpdate(interaction, options = {}) {
             const lastManual = getLastManualRecord(prevRecord);
             const lastUpdatedTime = lastManual?.timestamp ? formatTimeSince(Date.now() - lastManual.timestamp) : null;
             const archetype = getStatArchetype(str, def, spd, dex);
-            const updateHint = lastUpdatedTime ? `Updated ${lastUpdatedTime} · Run /bs update to track gains.` : 'No baseline recorded yet — run /bs update to track gains.';
-            const userAvatarUrl = interaction.user?.displayAvatarURL?.({ extension: 'png', size: 64 }) || null;
+            const updateHint = lastUpdatedTime ? `Updated ${lastUpdatedTime}` : 'First snapshot';
+            const userAvatarUrl = interaction.user?.displayAvatarURL?.({ extension: 'png', size: 128 }) || (playerId ? `https://profileimages.torn.com/${playerId}` : null);
 
-            const embed = UI.sleekCard({
-                color: UI.COLORS.BLUE,
-                authorName: `${playerName} [${playerId}]`,
-                authorIcon: userAvatarUrl,
-                authorUrl: `https://www.torn.com/profiles.php?XID=${playerId}`,
-                title: '📊 Battle stats',
-                heroValue: total.toLocaleString('en-US'),
-                subtitle: `⚖️ ${archetype}`,
-                ansiBlock: UI.generateBattleStatsAnsi({ str, def, spd, dex, total }),
-                note: updateHint
-            });
-
-            const buttonRows = UI.buttonLayout(
-                [],
-                [
-                    UI.linkBtn(`https://www.torn.com/profiles.php?XID=${playerId}`, 'Profile ↗', '👤'),
-                    UI.linkBtn('https://www.torn.com/gym.php', 'Gym ↗', '🏋️')
-                ]
-            );
-
-            return await interaction.editReply({ embeds: [sanitizeEmbed(embed)], components: buttonRows });
+            try {
+                const pngBuffer = await renderBattleStatsRadarCard({
+                    playerName,
+                    playerId,
+                    avatarUrl: userAvatarUrl,
+                    str,
+                    def,
+                    spd,
+                    dex,
+                    total,
+                    archetype,
+                    diffTotal: 0,
+                    hasPrevious: Boolean(lastManual),
+                    prevStats: null,
+                    lastUpdateText: updateHint
+                });
+                return await interaction.editReply({
+                    content: '',
+                    embeds: [],
+                    components: [],
+                    files: [{ attachment: pngBuffer, name: 'battle-stats.png' }]
+                });
+            } catch (renderErr) {
+                console.warn('[BS Radar Card] View PNG render failed, falling back to embed:', renderErr.message);
+                const embed = UI.sleekCard({
+                    color: UI.COLORS.BLUE,
+                    authorName: `${playerName} [${playerId}]`,
+                    authorIcon: userAvatarUrl,
+                    authorUrl: `https://www.torn.com/profiles.php?XID=${playerId}`,
+                    title: '📊 Battle stats',
+                    heroValue: total.toLocaleString('en-US'),
+                    subtitle: `⚖️ ${archetype}`,
+                    ansiBlock: UI.generateBattleStatsAnsi({ str, def, spd, dex, total }),
+                    note: lastUpdatedTime ? `Updated ${lastUpdatedTime} · Run /bs update to track gains.` : 'No baseline recorded yet — run /bs update to track gains.'
+                });
+                return await interaction.editReply({ embeds: [sanitizeEmbed(embed)], components: [] });
+            }
         }
 
         // 5. Update Mode: Calculate gains against previous manual baseline record (isolated from automated snapshots)
@@ -32331,45 +32348,58 @@ async function handleBattleStatsUpdate(interaction, options = {}) {
 
         saveBattleStatsHistory();
 
-        // 7. Render response embed (Sleek & Calm Reference Design)
+        // 7. Render Spider-Web Radar PNG Card (standalone attachment, no embed/link buttons)
         const archetype = getStatArchetype(str, def, spd, dex);
-        let subtitleText = '';
-        if (diffTotal > 0) {
-            subtitleText = `\`+${diffTotal.toLocaleString('en-US')}\`  ⚖️ ${archetype}`;
-        } else if (diffTotal < 0) {
-            subtitleText = `\`-${Math.abs(diffTotal).toLocaleString('en-US')}\`  ⚖️ ${archetype}`;
-        } else if (hasPrevious) {
-            subtitleText = `\`+0\`  ⚖️ ${archetype}`;
-        } else {
-            subtitleText = `\`Baseline\`  ⚖️ ${archetype}`;
+        const userAvatarUrl = interaction.user?.displayAvatarURL?.({ extension: 'png', size: 128 }) || (playerId ? `https://profileimages.torn.com/${playerId}` : null);
+        const lastUpdateText = hasPrevious ? `Last update ${timeAgo}` : 'First snapshot';
+
+        let replyPayload;
+        try {
+            const pngBuffer = await renderBattleStatsRadarCard({
+                playerName,
+                playerId,
+                avatarUrl: userAvatarUrl,
+                str,
+                def,
+                spd,
+                dex,
+                total,
+                archetype,
+                diffTotal,
+                hasPrevious,
+                prevStats: lastManual?.stats || null,
+                lastUpdateText
+            });
+            replyPayload = {
+                content: '',
+                embeds: [],
+                components: [],
+                files: [{ attachment: pngBuffer, name: 'battle-stats.png' }]
+            };
+        } catch (renderErr) {
+            console.warn('[BS Radar Card] PNG render failed, falling back to embed:', renderErr.message);
+            let subtitleText = '';
+            if (diffTotal > 0) subtitleText = `\`+${diffTotal.toLocaleString('en-US')}\`  ⚖️ ${archetype}`;
+            else if (diffTotal < 0) subtitleText = `\`-${Math.abs(diffTotal).toLocaleString('en-US')}\`  ⚖️ ${archetype}`;
+            else if (hasPrevious) subtitleText = `\`+0\`  ⚖️ ${archetype}`;
+            else subtitleText = `\`Baseline\`  ⚖️ ${archetype}`;
+
+            const embed = UI.sleekCard({
+                color: (diffTotal > 0 || !hasPrevious) ? UI.COLORS.SUCCESS : (diffTotal < 0 ? UI.COLORS.ERROR : UI.COLORS.BLUE),
+                authorName: `${playerName} [${playerId}]`,
+                authorIcon: userAvatarUrl,
+                authorUrl: `https://www.torn.com/profiles.php?XID=${playerId}`,
+                title: '📊 Battle stats updated',
+                heroValue: total.toLocaleString('en-US'),
+                subtitle: subtitleText,
+                ansiBlock: UI.generateBattleStatsAnsi({ str, def, spd, dex, total }),
+                note: calmNote
+            });
+            replyPayload = {
+                embeds: [sanitizeEmbed(embed)],
+                components: []
+            };
         }
-
-        const userAvatarUrl = interaction.user?.displayAvatarURL?.({ extension: 'png', size: 64 }) || null;
-
-        const embed = UI.sleekCard({
-            color: (diffTotal > 0 || !hasPrevious) ? UI.COLORS.SUCCESS : (diffTotal < 0 ? UI.COLORS.ERROR : UI.COLORS.BLUE),
-            authorName: `${playerName} [${playerId}]`,
-            authorIcon: userAvatarUrl,
-            authorUrl: `https://www.torn.com/profiles.php?XID=${playerId}`,
-            title: '📊 Battle stats updated',
-            heroValue: total.toLocaleString('en-US'),
-            subtitle: subtitleText,
-            ansiBlock: UI.generateBattleStatsAnsi({ str, def, spd, dex, total }),
-            note: calmNote
-        });
-
-        const buttonRows = UI.buttonLayout(
-            [],
-            [
-                UI.linkBtn(`https://www.torn.com/profiles.php?XID=${playerId}`, 'Profile ↗', '👤'),
-                UI.linkBtn('https://www.torn.com/gym.php', 'Gym ↗', '🏋️')
-            ]
-        );
-
-        const replyPayload = {
-            embeds: [sanitizeEmbed(embed)],
-            components: buttonRows
-        };
         if (interaction.deferred || interaction.replied) {
             return await interaction.editReply(replyPayload);
         } else {
