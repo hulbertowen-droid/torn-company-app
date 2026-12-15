@@ -20,6 +20,13 @@ function escXml(str) {
     }[c]));
 }
 
+function stripEmojis(str) {
+    return String(str || '')
+        .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}\u{200D}]/gu, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
 async function fetchAvatarDataUri(avatarUrl, timeoutMs = 2500) {
     if (!avatarUrl) return null;
     try {
@@ -54,38 +61,39 @@ function buildSpiderWebSvg({
     prevStats,
     lastUpdateText
 }) {
-    const W = 900;
-    const H = 440;
+    const W = 780;
+    const H = 435;
 
-    const safeName = String(playerName || 'Member').slice(0, 18);
+    const safeName = stripEmojis(playerName || 'Member').slice(0, 16) || 'Member';
     const initial = (safeName.trim()[0] || 'M').toUpperCase();
     const totalFmt = Number(total || 0).toLocaleString('en-US');
+    const heroFontSize = totalFmt.length >= 13 ? 38 : (totalFmt.length >= 11 ? 42 : 46);
 
     // Delta pill formatting
     let deltaText = 'Baseline';
     let deltaFg = '#8B949E';
     let deltaBg = '#1E222B';
-    let deltaBorder = '#303643';
+    let deltaBorder = '#3A4150';
     if (hasPrevious) {
         if (diffTotal > 0) {
             deltaText = `+${Number(diffTotal).toLocaleString('en-US')}`;
             deltaFg = '#22C55E';
-            deltaBg = 'rgba(34, 197, 94, 0.12)';
-            deltaBorder = 'rgba(34, 197, 94, 0.35)';
+            deltaBg = 'rgba(34, 197, 94, 0.14)';
+            deltaBorder = 'rgba(34, 197, 94, 0.42)';
         } else if (diffTotal < 0) {
             deltaText = `-${Math.abs(Number(diffTotal)).toLocaleString('en-US')}`;
             deltaFg = '#EF4444';
-            deltaBg = 'rgba(239, 68, 68, 0.12)';
-            deltaBorder = 'rgba(239, 68, 68, 0.35)';
+            deltaBg = 'rgba(239, 68, 68, 0.14)';
+            deltaBorder = 'rgba(239, 68, 68, 0.42)';
         } else {
             deltaText = '+0';
         }
     }
 
-    const buildLabel = String(archetype || 'Balanced Build');
-    const buildPillW = Math.max(88, Math.round(approxTextWidth(buildLabel, 12) + 24));
-    const deltaPillW = Math.max(56, Math.round(approxTextWidth(deltaText, 12, true) + 22));
-    const deltaPillX = 32 + buildPillW + 8;
+    const buildLabel = stripEmojis(archetype) || 'Balanced Build';
+    const buildPillW = Math.max(96, Math.round(approxTextWidth(buildLabel, 14) + 28));
+    const deltaPillW = Math.max(60, Math.round(approxTextWidth(deltaText, 14, true) + 26));
+    const deltaPillX = 26 + buildPillW + 8;
 
     const pct = (v) => (total > 0 ? ((v / total) * 100).toFixed(1) + '%' : '0.0%');
     const statRows = [
@@ -96,29 +104,30 @@ function buildSpiderWebSvg({
     ];
 
     const rowsSvg = statRows.map((r, i) => {
-        const y = 248 + i * 36;
+        const y = 242 + i * 38;
         const valFmt = Number(r.val || 0).toLocaleString('en-US');
+        const valFontSize = valFmt.length >= 13 ? 17.5 : 20;
         const divider = i < statRows.length - 1
-            ? `<line x1="32" y1="${y + 13}" x2="412" y2="${y + 13}" stroke="#1E222B" stroke-width="1"/>`
+            ? `<line x1="26" y1="${y + 13}" x2="356" y2="${y + 13}" stroke="#1E222B" stroke-width="1"/>`
             : '';
         return `
-            <circle cx="38" cy="${y - 5}" r="4.5" fill="${r.color}"/>
-            <text x="52" y="${y}" fill="${r.color}" font-family="Inter, sans-serif" font-size="14" font-weight="700">${r.code}</text>
-            <text x="342" y="${y}" text-anchor="end" fill="#F3F4F6" font-family="JetBrains Mono, monospace" font-size="15.5" font-weight="700">${escXml(valFmt)}</text>
-            <text x="412" y="${y}" text-anchor="end" fill="#8B949E" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="500">${escXml(r.share)}</text>
+            <circle cx="32" cy="${y - 6}" r="4.5" fill="${r.color}"/>
+            <text x="46" y="${y}" fill="${r.color}" font-family="Inter, sans-serif" font-size="20" font-weight="700">${r.code}</text>
+            <text x="292" y="${y}" text-anchor="end" fill="#F3F4F6" font-family="JetBrains Mono, monospace" font-size="${valFontSize}" font-weight="700">${escXml(valFmt)}</text>
+            <text x="356" y="${y}" text-anchor="end" fill="#9CA3AF" font-family="JetBrains Mono, monospace" font-size="16" font-weight="500">${escXml(r.share)}</text>
             ${divider}
         `;
     }).join('');
 
-    // Avatar SVG
+    // Avatar SVG (50x50 at x=26, y=26 -> cx=51, cy=51, r=25)
     const avatarSvg = avatarDataUri
-        ? `<image href="${avatarDataUri}" x="32" y="32" width="42" height="42" clip-path="url(#avatarClip)" preserveAspectRatio="xMidYMid slice"/>`
-        : `<circle cx="53" cy="53" r="21" fill="#1E222B"/><text x="53" y="60" text-anchor="middle" fill="#38BDF8" font-family="Inter, sans-serif" font-size="18" font-weight="700">${escXml(initial)}</text>`;
+        ? `<image href="${avatarDataUri}" x="26" y="26" width="50" height="50" clip-path="url(#avatarClip)" preserveAspectRatio="xMidYMid slice"/>`
+        : `<circle cx="51" cy="51" r="25" fill="#1E222B"/><text x="51" y="59" text-anchor="middle" fill="#38BDF8" font-family="Inter, sans-serif" font-size="21" font-weight="700">${escXml(initial)}</text>`;
 
     // Right Column: Orb-Weaver Spider-Web Radar
-    const cx = 665;
-    const cy = 220;
-    const R = 132;
+    const cx = 562;
+    const cy = 216;
+    const R = 146;
     const toRad = (deg) => (deg * Math.PI) / 180;
     const pt = (deg, rad) => [cx + rad * Math.cos(toRad(deg)), cy + rad * Math.sin(toRad(deg))];
 
@@ -126,16 +135,16 @@ function buildSpiderWebSvg({
     const spokeAngles = [0, 45, 90, 135, 180, 225, 270, 315];
     const spokesSvg = spokeAngles.map((deg) => {
         const isCardinal = deg % 90 === 0;
-        const len = isCardinal ? R * 1.06 : R * 1.02;
+        const len = isCardinal ? R * 1.05 : R * 1.01;
         const [x2, y2] = pt(deg, len);
-        return `<line x1="${cx}" y1="${cy}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${isCardinal ? '#3B4252' : '#262B36'}" stroke-width="${isCardinal ? '1.4' : '1.0'}" stroke-linecap="round"/>`;
+        return `<line x1="${cx}" y1="${cy}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${isCardinal ? '#4B5563' : '#333B4A'}" stroke-width="${isCardinal ? '1.6' : '1.2'}" stroke-linecap="round"/>`;
     }).join('');
 
     // 4 Concentric Scalloped Silk Rings (0.25R, 0.50R, 0.75R, 1.00R)
     const ringFracs = [0.25, 0.50, 0.75, 1.00];
     const ringsSvg = ringFracs.map((frac, idx) => {
         const rRing = R * frac;
-        const rCtrl = rRing * 0.84; // 16% inward pull for orb-weaver scallop
+        const rCtrl = rRing * 0.84;
         let d = '';
         for (let i = 0; i < 8; i++) {
             const a1 = spokeAngles[i];
@@ -149,15 +158,13 @@ function buildSpiderWebSvg({
         }
         d += 'Z';
         const isOuter = idx >= 2;
-        return `<path d="${d}" fill="none" stroke="${isOuter ? '#323846' : '#232833'}" stroke-width="${isOuter ? '1.1' : '0.9'}"/>`;
+        return `<path d="${d}" fill="none" stroke="${isOuter ? '#3E4656' : '#2B313E'}" stroke-width="1.2"/>`;
     }).join('');
 
-    // Data Polygon (normalized to player's highest stat)
-    const maxStat = Math.max(str, def, spd, dex, 0);
+    // Data Polygon
     const calcPoly = (sObj) => {
         const m = Math.max(sObj.str, sObj.def, sObj.spd, sObj.dex, 0);
         const norm = (v) => (m > 0 ? Math.max(0.14, v / m) : 0.14) * 0.92 * R;
-        // Order: STR(270), DEF(0), SPD(90), DEX(180)
         return [
             { code: 'STR', deg: 270, color: '#EF4444', xy: pt(270, norm(sObj.str)) },
             { code: 'DEF', deg: 0, color: '#3B82F6', xy: pt(0, norm(sObj.def)) },
@@ -182,36 +189,36 @@ function buildSpiderWebSvg({
     const polyPointsAttr = activePts.map((p) => `${p.xy[0].toFixed(2)},${p.xy[1].toFixed(2)}`).join(' ');
 
     const nodesSvg = activePts.map((p) => `
-        <circle cx="${p.xy[0].toFixed(2)}" cy="${p.xy[1].toFixed(2)}" r="5" fill="${p.color}" stroke="#14161B" stroke-width="1.6"/>
+        <circle cx="${p.xy[0].toFixed(2)}" cy="${p.xy[1].toFixed(2)}" r="6" fill="${p.color}" stroke="#14161B" stroke-width="1.6"/>
     `).join('');
 
-    // Axis Tip Labels (Code + % only)
+    // Axis Tip Labels (Code 16px bold + % 14px medium)
     const tipLabelsSvg = `
         <!-- Top: STR -->
-        <text x="${cx}" y="${cy - R - 26}" text-anchor="middle" fill="#EF4444" font-family="Inter, sans-serif" font-size="13" font-weight="700">STR</text>
-        <text x="${cx}" y="${cy - R - 12}" text-anchor="middle" fill="#9CA3AF" font-family="JetBrains Mono, monospace" font-size="11" font-weight="500">${pct(str)}</text>
+        <text x="${cx}" y="${cy - R - 30}" text-anchor="middle" fill="#EF4444" font-family="Inter, sans-serif" font-size="16" font-weight="700">STR</text>
+        <text x="${cx}" y="${cy - R - 13}" text-anchor="middle" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(str)}</text>
 
         <!-- Right: DEF -->
-        <text x="${cx + R + 16}" y="${cy - 2}" text-anchor="start" fill="#3B82F6" font-family="Inter, sans-serif" font-size="13" font-weight="700">DEF</text>
-        <text x="${cx + R + 16}" y="${cy + 13}" text-anchor="start" fill="#9CA3AF" font-family="JetBrains Mono, monospace" font-size="11" font-weight="500">${pct(def)}</text>
+        <text x="${cx + R + 16}" y="${cy - 3}" text-anchor="start" fill="#3B82F6" font-family="Inter, sans-serif" font-size="16" font-weight="700">DEF</text>
+        <text x="${cx + R + 16}" y="${cy + 14}" text-anchor="start" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(def)}</text>
 
         <!-- Bottom: SPD -->
-        <text x="${cx}" y="${cy + R + 24}" text-anchor="middle" fill="#F59E0B" font-family="Inter, sans-serif" font-size="13" font-weight="700">SPD</text>
-        <text x="${cx}" y="${cy + R + 38}" text-anchor="middle" fill="#9CA3AF" font-family="JetBrains Mono, monospace" font-size="11" font-weight="500">${pct(spd)}</text>
+        <text x="${cx}" y="${cy + R + 27}" text-anchor="middle" fill="#F59E0B" font-family="Inter, sans-serif" font-size="16" font-weight="700">SPD</text>
+        <text x="${cx}" y="${cy + R + 44}" text-anchor="middle" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(spd)}</text>
 
         <!-- Left: DEX -->
-        <text x="${cx - R - 16}" y="${cy - 2}" text-anchor="end" fill="#22C55E" font-family="Inter, sans-serif" font-size="13" font-weight="700">DEX</text>
-        <text x="${cx - R - 16}" y="${cy + 13}" text-anchor="end" fill="#9CA3AF" font-family="JetBrains Mono, monospace" font-size="11" font-weight="500">${pct(dex)}</text>
+        <text x="${cx - R - 16}" y="${cy - 3}" text-anchor="end" fill="#22C55E" font-family="Inter, sans-serif" font-size="16" font-weight="700">DEX</text>
+        <text x="${cx - R - 16}" y="${cy + 14}" text-anchor="end" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(dex)}</text>
     `;
 
     // Subtle top-right corner spider-silk accent (0.05 opacity)
     const cornerWebSvg = `
         <g opacity="0.05" stroke="#CBD5E1" stroke-width="1" fill="none">
-            <line x1="900" y1="0" x2="770" y2="55"/>
-            <line x1="900" y1="0" x2="800" y2="105"/>
-            <line x1="900" y1="0" x2="855" y2="140"/>
-            <path d="M 835 0 Q 845 25 818 35 Q 848 52 845 78 Q 875 78 900 95"/>
-            <path d="M 785 0 Q 802 42 770 55 Q 815 78 800 105 Q 852 108 855 140"/>
+            <line x1="${W}" y1="0" x2="${W - 125}" y2="52"/>
+            <line x1="${W}" y1="0" x2="${W - 95}" y2="100"/>
+            <line x1="${W}" y1="0" x2="${W - 42}" y2="135"/>
+            <path d="M ${W - 62} 0 Q ${W - 52} 24 ${W - 78} 34 Q ${W - 50} 50 ${W - 52} 75 Q ${W - 24} 75 ${W} 92"/>
+            <path d="M ${W - 110} 0 Q ${W - 94} 40 ${W - 125} 52 Q ${W - 82} 75 ${W - 95} 100 Q ${W - 46} 104 ${W - 42} 135"/>
         </g>
     `;
 
@@ -222,7 +229,7 @@ function buildSpiderWebSvg({
             <rect x="0.75" y="0.75" width="${W - 1.5}" height="${H - 1.5}" rx="20"/>
         </clipPath>
         <clipPath id="avatarClip">
-            <circle cx="53" cy="53" r="21"/>
+            <circle cx="51" cy="51" r="25"/>
         </clipPath>
         <radialGradient id="topRightGlow" cx="85%" cy="15%" r="55%">
             <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.07"/>
@@ -244,28 +251,28 @@ function buildSpiderWebSvg({
 
         <!-- Left Column: Header -->
         ${avatarSvg}
-        <circle cx="53" cy="53" r="21" fill="none" stroke="#2E3440" stroke-width="1.5"/>
-        <text x="86" y="60" font-family="Inter, sans-serif">
-            <tspan fill="#F3F4F6" font-size="21" font-weight="700">${escXml(safeName)}</tspan>
-            <tspan fill="#8B949E" font-size="16" font-weight="500"> [${escXml(playerId)}]</tspan>
+        <circle cx="51" cy="51" r="25" fill="none" stroke="#2E3440" stroke-width="1.5"/>
+        <text x="88" y="59" font-family="Inter, sans-serif">
+            <tspan fill="#F3F4F6" font-size="25" font-weight="700">${escXml(safeName)}</tspan>
+            <tspan fill="#9CA3AF" font-size="19" font-weight="500"> [${escXml(playerId)}]</tspan>
         </text>
 
         <!-- Hero Total & Badges -->
-        <text x="32" y="114" fill="#6E7681" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="1.4">TOTAL BATTLE STATS</text>
-        <text x="32" y="156" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="36" font-weight="800">${escXml(totalFmt)}</text>
+        <text x="26" y="106" fill="#8B949E" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">TOTAL BATTLE STATS</text>
+        <text x="26" y="152" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="${heroFontSize}" font-weight="800">${escXml(totalFmt)}</text>
 
         <!-- Pills -->
-        <rect x="32" y="172" width="${buildPillW}" height="26" rx="13" fill="#1E222B" stroke="#303643" stroke-width="1"/>
-        <text x="${32 + buildPillW / 2}" y="189" text-anchor="middle" fill="#E5E7EB" font-family="Inter, sans-serif" font-size="12" font-weight="500">${escXml(buildLabel)}</text>
+        <rect x="26" y="168" width="${buildPillW}" height="30" rx="15" fill="#1E222B" stroke="#3A4150" stroke-width="1"/>
+        <text x="${26 + buildPillW / 2}" y="188" text-anchor="middle" fill="#E5E7EB" font-family="Inter, sans-serif" font-size="14" font-weight="500">${escXml(buildLabel)}</text>
 
-        <rect x="${deltaPillX}" y="172" width="${deltaPillW}" height="26" rx="13" fill="${deltaBg}" stroke="${deltaBorder}" stroke-width="1"/>
-        <text x="${deltaPillX + deltaPillW / 2}" y="189" text-anchor="middle" fill="${deltaFg}" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600">${escXml(deltaText)}</text>
+        <rect x="${deltaPillX}" y="168" width="${deltaPillW}" height="30" rx="15" fill="${deltaBg}" stroke="${deltaBorder}" stroke-width="1"/>
+        <text x="${deltaPillX + deltaPillW / 2}" y="188" text-anchor="middle" fill="${deltaFg}" font-family="JetBrains Mono, monospace" font-size="14" font-weight="600">${escXml(deltaText)}</text>
 
         <!-- 4-Row Stat Breakdown -->
         ${rowsSvg}
 
         <!-- Compact Footer -->
-        <text x="32" y="408" fill="#6E7681" font-family="Inter, sans-serif" font-size="11" font-weight="500">
+        <text x="26" y="406" fill="#8B949E" font-family="Inter, sans-serif" font-size="13" font-weight="500">
             F.R.I.D.A.Y. • Spider-Verse Security Sentinel • ${escXml(lastUpdateText)}
         </text>
 
@@ -288,7 +295,7 @@ async function renderBattleStatsRadarCard(opts) {
     const avatarDataUri = await fetchAvatarDataUri(opts.avatarUrl, 2500);
     const svg = buildSpiderWebSvg({ ...opts, avatarDataUri });
     const resvg = new Resvg(svg, {
-        fitTo: { mode: 'width', value: 1800 },
+        fitTo: { mode: 'width', value: 1560 },
         font: {
             fontFiles: FONT_FILES,
             loadSystemFonts: false,
