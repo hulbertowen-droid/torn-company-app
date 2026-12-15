@@ -26962,25 +26962,40 @@ function formatTimeAgo(timestamp) {
 }
 
 function buildBankRequestMessageContent(req) {
-    const name = req.tornName || req.userName || 'Member';
-    const formattedAmount = `$${Number(req.amount || 0).toLocaleString('en-US')}`;
     const bankerPing = discordConfig.bankerRoleId ? `<@&${discordConfig.bankerRoleId}>` : 'Bankers';
-    const fulfiller = req.fulfillerName || (req.claimedBy ? `<@${req.claimedBy}>` : (req.fulfilledBy ? `<@${req.fulfilledBy}>` : 'Banker'));
-
     const st = String(req.status || '').toLowerCase();
     if (st === 'fulfilled' || st === 'completed') {
-        return `✅ **Vault Withdrawal #${req.id} Disbursed** — **${formattedAmount}** sent to **${name}** by **${fulfiller}**`;
-    } else if (st === 'cancelled') {
-        return `🚫 **Vault Withdrawal #${req.id} Cancelled** — Request from **${name}** (${formattedAmount}) was voided`;
-    } else if (st === 'expired') {
-        return `⏱️ **Vault Withdrawal #${req.id} Expired** — Request from **${name}** (${formattedAmount}) timed out`;
+        return '';
+    } else if (st === 'cancelled' || st === 'expired') {
+        return '';
     } else if (st === 'verifying' || st === 'claimed') {
         const payer = (req.claimedBy || req.fulfilledBy) ? `<@${req.claimedBy || req.fulfilledBy}>` : (req.fulfillerName || 'Banker');
-        return `⏳ **Vault Withdrawal #${req.id} In Progress** — Claimed by **${payer}** (${formattedAmount})`;
+        return `Vault #${req.id} claimed by ${payer}`;
     } else {
-        // Pending
-        return `🔔 ${bankerPing} — **Incoming Vault Withdrawal** • **${name}** requested **${formattedAmount}**`;
+        // Pending — retain banker role ping for push notifications
+        return `🔔 ${bankerPing} — Incoming Vault Withdrawal`;
     }
+}
+
+function formatAnsiLedger(rows, minWidth = 34) {
+    let width = minWidth;
+    for (const row of rows) {
+        if (row.divider) continue;
+        const needed = String(row.label || '').length + 2 + String(row.value || '').length;
+        if (needed > width) width = needed;
+    }
+    const lines = rows.map((row) => {
+        if (row.divider) {
+            return `\u001b[0;30m${'─'.repeat(width)}\u001b[0m`;
+        }
+        const label = String(row.label || '');
+        const value = String(row.value || '');
+        const gap = ' '.repeat(Math.max(2, width - label.length - value.length));
+        const lAnsi = row.labelAnsi || '\u001b[0;37m';
+        const vAnsi = row.valueAnsi || '\u001b[0;37m';
+        return `${lAnsi}${label}\u001b[0m${gap}${vAnsi}${value}\u001b[0m`;
+    });
+    return '```ansi\n' + lines.join('\n') + '\n```';
 }
 
 function formatMemberLiveStatus(memberStatus) {
@@ -27012,20 +27027,20 @@ function buildBankRequestEmbed(req) {
     const isVerifying = st === 'verifying' || st === 'claimed';
 
     let color = 0xF59E0B; // #F59E0B (Amber Gold)
-    let title = `🏦 VAULT WITHDRAWAL #${req.id}  •  ⏳ PENDING`;
+    let title = `🏛️ VAULT WITHDRAWAL #${req.id} • PENDING`;
 
     if (isFulfilled) {
-        color = 0x10B981; // #10B981 (Emerald Green)
-        title = `🏦 VAULT WITHDRAWAL #${req.id}  •  ✅ DISBURSED`;
+        color = 0x2ECC71; // #2ECC71 (Emerald Green)
+        title = `🏛️ VAULT WITHDRAWAL #${req.id} • DISBURSED`;
     } else if (st === 'cancelled') {
         color = 0xEF4444; // #EF4444 (Crimson Red)
-        title = `🏦 VAULT WITHDRAWAL #${req.id}  •  🚫 CANCELLED`;
+        title = `🏛️ VAULT WITHDRAWAL #${req.id} • CANCELLED`;
     } else if (st === 'expired') {
         color = 0xEF4444; // #EF4444 (Crimson Red)
-        title = `🏦 VAULT WITHDRAWAL #${req.id}  •  ⏱️ EXPIRED`;
+        title = `🏛️ VAULT WITHDRAWAL #${req.id} • EXPIRED`;
     } else if (isVerifying) {
         color = 0xF59E0B; // #F59E0B (Amber Gold)
-        title = `🏦 VAULT WITHDRAWAL #${req.id}  •  🔄 IN PROGRESS`;
+        title = `🏛️ VAULT WITHDRAWAL #${req.id} • IN PROGRESS`;
     }
 
     const hasPersonalBalance = (req.balanceBefore !== undefined && req.balanceBefore !== null && !isNaN(req.balanceBefore))
@@ -27043,79 +27058,66 @@ function buildBankRequestEmbed(req) {
     const priorStr = hasPersonalBalance ? `$${memberPriorBalance.toLocaleString('en-US')}` : '';
     const remStr = hasPersonalBalance ? `$${memberRemainingBalance.toLocaleString('en-US')}` : '';
 
-    const SEP = '────────────────────────────────────';
-
-    let receiptLines = [];
+    let description = '';
     if (isFulfilled) {
+        const rows = [
+            { label: 'AMOUNT SENT', value: amtStr, labelAnsi: '\u001b[1;32m', valueAnsi: '\u001b[1;32m' }
+        ];
         if (hasPersonalBalance) {
-            receiptLines = [
-                `\u001b[1;32m✅ AMOUNT SENT:         ${amtStr}\u001b[0m`,
-                SEP,
-                `\u001b[0;36mPRIOR BALANCE    \u001b[0;37m${priorStr}\u001b[0m`,
-                `\u001b[0;32mSENT TO MEMBER   \u001b[1;32m- ${amtStr}\u001b[0m`,
-                `\u001b[0;37mNEW MEMBER BAL   \u001b[1;37m${remStr}\u001b[0m`
-            ];
-        } else {
-            receiptLines = [
-                `\u001b[1;32m✅ AMOUNT SENT:         ${amtStr}\u001b[0m`
-            ];
+            rows.push(
+                { divider: true },
+                { label: 'PRIOR BALANCE', value: priorStr, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;37m' },
+                { label: 'SENT TO MEMBER', value: `- ${amtStr}`, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;31m' },
+                { label: 'NEW MEMBER BAL', value: remStr, labelAnsi: '\u001b[0;37m', valueAnsi: '\u001b[1;37m' }
+            );
         }
+        description = formatAnsiLedger(rows);
     } else if (isCancelled) {
-        if (req.status === 'expired') {
-            receiptLines = [
-                `\u001b[1;31m⏱️ EXPIRED:\u001b[0m \u001b[0;37mRequest for \u001b[1;37m${amtStr}\u001b[0;37m timed out • No funds deducted.\u001b[0m`
-            ];
-        } else {
-            receiptLines = [
-                `\u001b[1;31m🚫 VOIDED:\u001b[0m \u001b[0;37mRequest for \u001b[1;37m${amtStr}\u001b[0;37m was cancelled • No funds deducted.\u001b[0m`
-            ];
-        }
+        const statusWord = req.status === 'expired' ? 'EXPIRED' : 'VOIDED';
+        const reasonText = req.status === 'expired' ? 'Request timed out' : 'Request cancelled';
+        description = formatAnsiLedger([
+            { label: statusWord, value: amtStr, labelAnsi: '\u001b[1;31m', valueAnsi: '\u001b[0;37m' },
+            { divider: true },
+            { label: reasonText, value: 'No funds deducted', labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;37m' }
+        ]);
     } else if (isVerifying) {
+        const rows = [
+            { label: 'IN PROGRESS', value: amtStr, labelAnsi: '\u001b[1;33m', valueAnsi: '\u001b[1;33m' }
+        ];
         if (hasPersonalBalance) {
-            const cashOutTag = memberRemainingBalance === 0 ? ' \u001b[0;90m(Full Cash-Out)\u001b[0m' : '';
-            receiptLines = [
-                `\u001b[1;33m⏳ IN PROGRESS:         ${amtStr}\u001b[0m`,
-                SEP,
-                `\u001b[0;36mYOUR VAULT BAL   \u001b[1;37m${priorStr}\u001b[0m`,
-                `\u001b[0;33mCLAIMED AMOUNT   \u001b[1;33m- ${amtStr}\u001b[0m`,
-                `\u001b[0;32mBALANCE AFTER    \u001b[1;32m${remStr}\u001b[0m${cashOutTag}`
-            ];
-        } else {
-            receiptLines = [
-                `\u001b[1;33m⏳ IN PROGRESS:         ${amtStr}\u001b[0m`
-            ];
+            rows.push(
+                { divider: true },
+                { label: 'YOUR VAULT BAL', value: priorStr, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;37m' },
+                { label: 'CLAIMED AMOUNT', value: `- ${amtStr}`, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;33m' },
+                { label: 'BALANCE AFTER', value: remStr, labelAnsi: '\u001b[0;37m', valueAnsi: '\u001b[1;37m' }
+            );
         }
+        description = formatAnsiLedger(rows);
     } else {
         // Pending
+        const rows = [
+            { label: 'WITHDRAWAL REQ', value: amtStr, labelAnsi: '\u001b[1;33m', valueAnsi: '\u001b[1;33m' }
+        ];
         if (hasPersonalBalance) {
-            const cashOutTag = memberRemainingBalance === 0 ? ' \u001b[0;90m(Full Cash-Out)\u001b[0m' : '';
-            receiptLines = [
-                `\u001b[1;33m💸 WITHDRAWAL REQUEST:  ${amtStr}\u001b[0m`,
-                SEP,
-                `\u001b[0;36mYOUR VAULT BAL   \u001b[1;37m${priorStr}\u001b[0m`,
-                `\u001b[0;33mWITHDRAWING      \u001b[1;33m- ${amtStr}\u001b[0m`,
-                `\u001b[0;32mBALANCE AFTER    \u001b[1;32m${remStr}\u001b[0m${cashOutTag}`
-            ];
-        } else {
-            receiptLines = [
-                `\u001b[1;33m💸 WITHDRAWAL REQUEST:  ${amtStr}\u001b[0m`
-            ];
+            rows.push(
+                { divider: true },
+                { label: 'YOUR VAULT BAL', value: priorStr, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;37m' },
+                { label: 'WITHDRAWING', value: `- ${amtStr}`, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;33m' },
+                { label: 'BALANCE AFTER', value: remStr, labelAnsi: '\u001b[0;37m', valueAnsi: '\u001b[1;37m' }
+            );
         }
+        description = formatAnsiLedger(rows);
     }
-
-    const description = '```ansi\n' + receiptLines.join('\n') + '\n```';
 
     const requesterValue = tornId
         ? `[${name} [${tornId}]](https://www.torn.com/profiles.php?XID=${tornId})`
         : `**${name}**`;
 
-    const field1Name = isFulfilled ? '👤 Recipient' : '👤 Requester';
-
     let field2Name = '🩺 Member Status';
     let field2Value = formatMemberLiveStatus(req.memberStatus);
 
     if (isFulfilled) {
-        field2Name = '🏦 Sent By';
+        field2Name = '🏛️ Sent By';
         field2Value = (req.claimedBy || req.fulfilledBy) ? `<@${req.claimedBy || req.fulfilledBy}>` : `**${req.fulfillerName || 'Banker'}**`;
     } else if (isCancelled) {
         field2Name = '🚫 Voided By';
@@ -27142,17 +27144,25 @@ function buildBankRequestEmbed(req) {
         field3Value = `<t:${Math.floor(claimRef / 1000)}:R>`;
     }
 
-    const fields = [
-        { name: field1Name, value: requesterValue, inline: true },
-        { name: field2Name, value: field2Value, inline: true },
-        { name: field3Name, value: field3Value, inline: true }
-    ];
+    const fields = isFulfilled
+        ? [
+            { name: field2Name, value: field2Value, inline: true },
+            { name: field3Name, value: field3Value, inline: true }
+        ]
+        : [
+            { name: '👤 Requester', value: requesterValue, inline: true },
+            { name: field2Name, value: field2Value, inline: true },
+            { name: field3Name, value: field3Value, inline: true }
+        ];
 
     const authorName = tornId
         ? `${name} [${tornId}]`
         : name;
     const authorIcon = req.authorIcon || (tornId ? `https://profileimages.torn.com/${tornId}` : null);
     const authorUrl = tornId ? `https://www.torn.com/profiles.php?XID=${tornId}` : null;
+    const embedTimestamp = isFulfilled
+        ? new Date(req.fulfilledAt || req.verifiedAt || Date.now()).toISOString()
+        : new Date().toISOString();
 
     return {
         color,
@@ -27165,9 +27175,9 @@ function buildBankRequestEmbed(req) {
         description,
         fields,
         footer: {
-            text: `F.R.I.D.A.Y. • Spider-Verse Vault #${req.id}`
+            text: `F.R.I.D.A.Y. • Spider-Verse Vault`
         },
-        timestamp: new Date().toISOString()
+        timestamp: embedTimestamp
     };
 }
 
