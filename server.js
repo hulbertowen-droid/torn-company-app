@@ -27701,8 +27701,9 @@ async function getFactionVaultAndMember(apiKey, interaction = null, targetQuery 
             const matchesDiscord = interaction && (r.userId === interaction.user?.id);
             const matchesTorn = targetId && (r.tornId === targetId);
             if (matchesDiscord || matchesTorn) {
-                // If this pending request exceeds total balance, it is an impossible overdraft: auto-cancel it (unless allowOverdraw)!
-                if (!r.allowOverdraw && totalBalance > 0 && Number(r.amount || 0) > totalBalance) {
+                // If this pending request exceeds total balance (plus $3M overdraw cap if allowOverdraw), auto-cancel it
+                const effectiveMax = r.allowOverdraw ? (totalBalance + 3000000) : totalBalance;
+                if (effectiveMax > 0 && Number(r.amount || 0) > effectiveMax) {
                     r.status = 'cancelled';
                     r.cancelledBy = 'system';
                     r.cancellerName = 'System (Overdraft Purged)';
@@ -36654,6 +36655,27 @@ function setupSlashBotEvents(bot, token) {
                     note: `Please reduce your withdrawal request to $${totalBalance.toLocaleString()} or less.`
                 });
                 return safeReply({ embeds: [sanitizeEmbed(overdraftEmbed)], flags: MessageFlags.Ephemeral });
+            }
+
+            // ── OVERDRAW CAP CHECK ($3,000,000 max negative balance) ──
+            const OVERDRAW_CAP = 3_000_000;
+            if (allowOverdraw) {
+                const maxWithdrawable = Math.max(0, totalBalance + OVERDRAW_CAP);
+                if (amount > maxWithdrawable) {
+                    const capEmbed = UI.sleekCard({
+                        color: UI.COLORS.ERROR,
+                        authorName: `${tornName || interaction.user.username} [${targetId}]`,
+                        authorIcon: interaction.user?.displayAvatarURL?.({ extension: 'png', size: 64 }) || (targetId ? `https://profileimages.torn.com/${targetId}` : null),
+                        authorUrl: targetId ? `https://www.torn.com/profiles.php?XID=${targetId}` : null,
+                        title: '🏦 Overdraw Cap Exceeded — Request Denied',
+                        heroValue: `$${amount.toLocaleString()} Requested`,
+                        subtitle: `\`❌ Max Overdraw: -$3,000,000\`  ·  Available: $${maxWithdrawable.toLocaleString()}`,
+                        note: maxWithdrawable > 0
+                            ? `Overdraw is capped at -$3,000,000. You can withdraw up to $${maxWithdrawable.toLocaleString()}.`
+                            : `Your account is already at or below the -$3,000,000 overdraw limit.`
+                    });
+                    return safeReply({ embeds: [sanitizeEmbed(capEmbed)], flags: MessageFlags.Ephemeral });
+                }
             }
 
             // Build request object
