@@ -5005,28 +5005,29 @@ function handleLiveCommand(actorName = "Admin") {
 async function checkFactionMembersInactivity(members, expectedFactionId, factionName) {
     if (!members || typeof members !== 'object') return;
     if (global.isNotificationsKilled) return;
-    if (discordConfig.inactivityTracker === false) return;
-    if (!discordConfig.globalBotToken || !discordConfig.globalChannelId) return;
+    const facCfg = expectedFactionId ? getFactionDiscordConfig(expectedFactionId) : null;
+    if ((facCfg?.inactivityTracker ?? discordConfig.inactivityTracker) === false) return;
+    const targetInactivityChan = facCfg?.inactivityChannelId || discordConfig.inactivityChannelId || discordConfig.globalChannelId;
+    if (!discordConfig.globalBotToken || !targetInactivityChan) return;
 
-    const configuredFacId = String(discordConfig.factionId || dynamicFactionId || expectedFactionId || "");
-    if (configuredFacId && expectedFactionId && String(expectedFactionId) !== configuredFacId) {
-        return;
-    }
+    const myFacId = String(expectedFactionId || discordConfig.factionId || dynamicFactionId || "");
+    const myFacName = factionName || facCfg?.factionName || discordConfig.factionName || "Our Faction";
 
-    const myFacId = configuredFacId;
-    const myFacName = factionName || discordConfig.factionName || "Our Faction";
-
-    // 1. Purge any rogue/stale alerts for members not belonging to this faction
+    // 1. Purge any rogue/stale alerts for members not belonging to this faction (scoped by factionId)
     let pruned = false;
-    for (const alertId of Object.keys(inactivityAlertsMemory.alerts || {})) {
-        if (!members[alertId]) {
-            delete inactivityAlertsMemory.alerts[alertId];
+    for (const alertKey of Object.keys(inactivityAlertsMemory.alerts || {})) {
+        const entry = inactivityAlertsMemory.alerts[alertKey];
+        const entryFac = entry?.factionId ? String(entry.factionId) : '';
+        if (entryFac && myFacId && entryFac !== myFacId) continue;
+        const memberId = alertKey.includes(':') ? alertKey.split(':').slice(1).join(':') : alertKey;
+        if (!members[memberId]) {
+            delete inactivityAlertsMemory.alerts[alertKey];
             pruned = true;
         }
     }
     if (pruned) saveInactivityAlerts(inactivityAlertsMemory);
 
-    const thresholdDays = Math.max(1, Number(discordConfig.inactivityDays) || 1);
+    const thresholdDays = Math.max(1, Number(facCfg?.inactivityDays || discordConfig.inactivityDays) || 1);
     const thresholdSec = thresholdDays * 86400;
     const now = Math.floor(Date.now() / 1000);
 
@@ -5037,7 +5038,9 @@ async function checkFactionMembersInactivity(members, expectedFactionId, faction
         for (const [id, m] of Object.entries(members)) {
             const lastTs = m.last_action?.timestamp || 0;
             if (lastTs && (now - lastTs) >= thresholdSec) {
-                inactivityAlertsMemory.alerts[id] = {
+                const aKey = myFacId ? `${myFacId}:${id}` : id;
+                inactivityAlertsMemory.alerts[aKey] = {
+                    factionId: myFacId,
                     lastActionTs: lastTs,
                     alertedAt: now,
                     seeded: true
@@ -5049,8 +5052,9 @@ async function checkFactionMembersInactivity(members, expectedFactionId, faction
     }
 
     let roleMention = "";
-    if (discordConfig.inactivityRoleId && String(discordConfig.inactivityRoleId).trim()) {
-        const rawRole = String(discordConfig.inactivityRoleId).trim();
+    const rawRoleCfg = facCfg?.inactivityRoleId || discordConfig.inactivityRoleId;
+    if (rawRoleCfg && String(rawRoleCfg).trim()) {
+        const rawRole = String(rawRoleCfg).trim();
         const numOnly = rawRole.replace(/\D/g, '');
         if (numOnly.length >= 15 && numOnly.length <= 22) {
             roleMention = `<@&${numOnly}>`;
@@ -5066,10 +5070,12 @@ async function checkFactionMembersInactivity(members, expectedFactionId, faction
         if (!lastTs) continue;
 
         const inactiveSec = now - lastTs;
+        const aKey = myFacId ? `${myFacId}:${id}` : id;
 
         // If player is active (less than threshold), clear prior alert so future inactivity can alert
         if (inactiveSec < thresholdSec) {
-            if (inactivityAlertsMemory.alerts[id]) {
+            if (inactivityAlertsMemory.alerts[aKey] || inactivityAlertsMemory.alerts[id]) {
+                delete inactivityAlertsMemory.alerts[aKey];
                 delete inactivityAlertsMemory.alerts[id];
                 saveInactivityAlerts(inactivityAlertsMemory);
             }
@@ -5077,7 +5083,7 @@ async function checkFactionMembersInactivity(members, expectedFactionId, faction
         }
 
         // Check if already alerted for this specific last_action timestamp
-        const priorAlert = inactivityAlertsMemory.alerts[id];
+        const priorAlert = inactivityAlertsMemory.alerts[aKey] || inactivityAlertsMemory.alerts[id];
         if (priorAlert && priorAlert.lastActionTs === lastTs) {
             continue; // Already alerted for this inactivity streak
         }
@@ -5106,11 +5112,11 @@ async function checkFactionMembersInactivity(members, expectedFactionId, faction
             timestamp: new Date().toISOString()
         };
 
-        const targetInactivityChan = discordConfig.inactivityChannelId || discordConfig.globalChannelId;
         console.log(`[Inactivity Tracker] 💤 Sending alert for ${m.name} [${id}] in ${myFacName} (${timeDisplay} inactive) to channel ${targetInactivityChan} with mention: ${roleMention || 'none'}`);
         sendChannelMessage(discordConfig.globalBotToken, targetInactivityChan, embed, roleMention);
 
-        inactivityAlertsMemory.alerts[id] = {
+        inactivityAlertsMemory.alerts[aKey] = {
+            factionId: myFacId,
             lastActionTs: lastTs,
             alertedAt: now,
             name: m.name,
@@ -5300,10 +5306,20 @@ setInterval(async () => {
         if (watchFactionId && facData.ID && String(facData.ID) !== String(watchFactionId)) return;
         watchFactionId = String(facData.ID || watchFactionId);
 
-        // Check Friendly Member Inactivity Tracker
+        // Check Friendly Member Inactivity Tracker (primary faction + Spider-Verse 52355)
         const inactChan = discordConfig.inactivityChannelId || discordConfig.globalChannelId;
         if (facData.members && discordConfig.inactivityTracker !== false && inactChan) {
             checkFactionMembersInactivity(facData.members, watchFactionId, facData.name);
+        }
+        if (String(watchFactionId) !== '52355') {
+            try {
+                const svKey = getNextApiKey() || watchKey;
+                const svRes = await fetch(`https://api.torn.com/faction/52355?selections=basic&key=${svKey}`, { signal: AbortSignal.timeout(7000) });
+                const svData = await svRes.json();
+                if (svData && !svData.error && svData.members) {
+                    checkFactionMembersInactivity(svData.members, '52355', svData.name || 'Spider-Verse');
+                }
+            } catch (_) {}
         }
 
         // Check Friendly Member Drug Overdoses
