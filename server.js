@@ -27467,6 +27467,29 @@ async function getFactionVaultAndMember(apiKey, interaction = null, targetQuery 
                 lastError = e.message;
             }
         }
+        // Fallback to Spider-Verse (52355) if primary facId has no working AA vault key
+        if ((!data || data.error || !data.donations) && String(facId) !== '52355') {
+            const svFac = '52355';
+            const svCandidates = [
+                workingVaultKeyByFaction.get(svFac),
+                getFactionDiscordConfig(svFac)?.apiKey,
+                ...getLinkedMemberVaultKeys(svFac)
+            ].filter(k => k && typeof k === 'string' && k.trim().length >= 16);
+            for (const svKey of [...new Set(svCandidates)]) {
+                const cacheBuster = forceFresh ? `&timestamp=${Date.now()}` : '';
+                try {
+                    const res = await fetch(`https://api.torn.com/faction/${svFac}?selections=basic,donations${cacheBuster}&key=${svKey}`, { signal: AbortSignal.timeout(4500) });
+                    const json = await res.json();
+                    if (json && !json.error && json.donations) {
+                        data = json;
+                        facId = String(data.ID || svFac);
+                        workingVaultKeyByFaction.set(facId, svKey);
+                        cachedFactionVault = { facId, data, timestamp: Date.now() };
+                        break;
+                    }
+                } catch (_) {}
+            }
+        }
     }
 
     if (!data || data.error || !data.donations) {
@@ -28076,14 +28099,28 @@ async function autoCheckActiveBankRequests() {
 
     isAutoCheckingBank = true;
     try {
-        const facId = discordConfig.factionId || dynamicFactionId || "";
-        const { fundsnews } = await fetchFactionFundsNewsForBank(facId, discordConfig.apiKey || TORN_API_KEY || getNextApiKey());
-        if (!fundsnews) return;
+        const facIdsToCheck = new Set();
+        for (const r of activeReqs) {
+            if (r.factionId) facIdsToCheck.add(String(r.factionId).trim());
+        }
+        const primaryFacId = String(discordConfig.factionId || dynamicFactionId || '').trim();
+        if (primaryFacId) facIdsToCheck.add(primaryFacId);
+        facIdsToCheck.add('52355');
 
         const parsedLogs = [];
-        for (const [newsId, entry] of Object.entries(fundsnews)) {
-            const p = parseTornFundsNewsGiveEntry(newsId, entry);
-            if (p) parsedLogs.push(p);
+        const seenNewsIds = new Set();
+        for (const facId of facIdsToCheck) {
+            const { fundsnews } = await fetchFactionFundsNewsForBank(facId, discordConfig.apiKey || TORN_API_KEY || getNextApiKey());
+            if (!fundsnews) continue;
+            for (const [newsId, entry] of Object.entries(fundsnews)) {
+                if (seenNewsIds.has(newsId)) continue;
+                const p = parseTornFundsNewsGiveEntry(newsId, entry);
+                if (p) {
+                    p.factionId = facId;
+                    seenNewsIds.add(newsId);
+                    parsedLogs.push(p);
+                }
+            }
         }
         if (parsedLogs.length === 0) return;
         parsedLogs.sort((a, b) => a.timestamp - b.timestamp);
@@ -28164,31 +28201,79 @@ setInterval(autoCheckActiveBankRequests, 3500);
 
 // ── Automated F.R.I.D.A.Y Organized Crime (OC) Background Watcher ─────────────
 let isCheckingOc = false;
+const workingOcKeyByFaction = new Map();
+
+async function fetchFactionCrimesWithFallback(facId) {
+    const facStr = String(facId || '').trim();
+    const facCfg = facStr ? getFactionDiscordConfig(facStr) : null;
+    const candidateKeys = [
+        facStr ? workingOcKeyByFaction.get(facStr) : null,
+        facStr ? workingFundsNewsKeyByFaction.get(facStr) : null,
+        facStr ? workingVaultKeyByFaction.get(facStr) : null,
+        facCfg?.apiKey,
+        discordConfig.apiKey,
+        discordConfig.ffKey,
+        TORN_API_KEY,
+        getNextApiKey(),
+        ...(apiPoolConfig && Array.isArray(apiPoolConfig.keys) ? apiPoolConfig.keys : []),
+        ...(facStr ? getLinkedMemberVaultKeys(facStr) : [])
+    ].filter(k => k && typeof k === 'string' && k.trim().length >= 16);
+
+    const uniqueKeys = [...new Set(candidateKeys.map(k => k.trim()))];
+    for (const candidateKey of uniqueKeys) {
+        const ocUrl = facStr
+            ? `https://api.torn.com/faction/${facStr}?selections=crimes,basic&key=${candidateKey}&timestamp=${Date.now()}`
+            : `https://api.torn.com/faction/?selections=crimes,basic&key=${candidateKey}&timestamp=${Date.now()}`;
+        try {
+            const res = await fetch(ocUrl, { signal: AbortSignal.timeout(9000) });
+            const data = await res.json();
+            if (data && !data.error && data.crimes) {
+                const resolvedFac = String(data.ID || facStr || '');
+                if (resolvedFac) workingOcKeyByFaction.set(resolvedFac, candidateKey);
+                return { data, apiKey: candidateKey };
+            }
+        } catch (_) {}
+    }
+    return { data: null, apiKey: null };
+}
 
 async function checkFactionOrganizedCrimes() {
     if (isCheckingOc) return;
     if (global.isNotificationsKilled) return;
 
     const botToken = discordConfig.globalBotToken;
-    const channelId = ocConfig.globalChannelId || discordConfig.ocChannelId || discordConfig.globalChannelId;
-    if (!botToken || !channelId) return;
+    if (!botToken) return;
 
-    const apiKey = discordConfig.apiKey || discordConfig.ffKey || TORN_API_KEY || getNextApiKey();
-    if (!apiKey) return;
+    const targetFacIds = new Set();
+    const primaryFac = String(discordConfig.factionId || dynamicFactionId || '').trim();
+    if (primaryFac) targetFacIds.add(primaryFac);
+    targetFacIds.add('52355');
+    if (typeof factionConfigs === 'object' && factionConfigs) {
+        for (const [fid, cfg] of Object.entries(factionConfigs)) {
+            if (fid && cfg && (cfg.ocChannelId || cfg.globalChannelId)) targetFacIds.add(String(fid).trim());
+        }
+    }
 
     isCheckingOc = true;
     try {
-        let myFacId = String(discordConfig.factionId || dynamicFactionId || "");
-        const ocUrl = myFacId
-            ? `https://api.torn.com/faction/${myFacId}?selections=crimes,basic&key=${apiKey}&timestamp=${Date.now()}`
-            : `https://api.torn.com/faction/?selections=crimes,basic&key=${apiKey}&timestamp=${Date.now()}`;
-        const res = await fetch(ocUrl, {
-            signal: AbortSignal.timeout(9000)
-        });
-        const data = await res.json();
-        if (!data || data.error || !data.crimes) return;
-        if (data.ID) {
-            myFacId = String(data.ID);
+        for (const targetFacId of targetFacIds) {
+            await checkSingleFactionOrganizedCrimes(targetFacId, botToken);
+        }
+    } finally {
+        isCheckingOc = false;
+    }
+}
+
+async function checkSingleFactionOrganizedCrimes(targetFacId, botToken) {
+    const facCfg = getFactionDiscordConfig(targetFacId);
+    const channelId = facCfg?.ocChannelId || ocConfig.globalChannelId || discordConfig.ocChannelId || discordConfig.globalChannelId;
+    if (!channelId) return;
+
+    try {
+        const { data, apiKey } = await fetchFactionCrimesWithFallback(targetFacId);
+        if (!data || data.error || !data.crimes || !apiKey) return;
+        let myFacId = String(data.ID || targetFacId || "");
+        if (data.ID && String(data.ID) === String(discordConfig.factionId || dynamicFactionId || "")) {
             if (!discordConfig.factionId) dynamicFactionId = String(data.ID);
             if (!discordConfig.factionName && data.name) {
                 discordConfig.factionName = data.name;
@@ -28525,7 +28610,7 @@ async function checkFactionOrganizedCrimes() {
         }
 
         // ── TRIGGER 6 & 7: Missing Required Items & Low CPR Alerts (v2 API) ───────
-        const fid = discordConfig.factionId || dynamicFactionId || myFacId || "";
+        const fid = myFacId || targetFacId || "";
         let v2Data = null;
         if (fid) {
             try {
@@ -28788,8 +28873,6 @@ async function checkFactionOrganizedCrimes() {
         if (historyChanged) saveOcMemberHistory(ocMemberHistory);
     } catch(err) {
         // Transient API errors ignored
-    } finally {
-        isCheckingOc = false;
     }
 }
 
