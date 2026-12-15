@@ -40,10 +40,12 @@ function buildSlashCommands() {
 
         // 1. Vault Banking
         new SlashCommandBuilder().setName('withdraw').setDescription('Request money from the faction vault (with overdraft protection)')
-            .addStringOption(opt => opt.setName('amount').setDescription('Amount to request (e.g. 10m, 500k, 25000000)').setRequired(true).setAutocomplete(true)).toJSON(),
+            .addStringOption(opt => opt.setName('amount').setDescription('Amount to request (e.g. 10m, 500k, 25000000)').setRequired(true).setAutocomplete(true))
+            .addBooleanOption(opt => opt.setName('overdraw').setDescription('Allow overdrawing past your current vault balance (account goes negative)').setRequired(false)).toJSON(),
 
         new SlashCommandBuilder().setName('with').setDescription('Quick shortcut: Request money from the faction vault (alias of /withdraw)')
-            .addStringOption(opt => opt.setName('amount').setDescription('Amount to request (e.g. 10m, 500k, 25000000)').setRequired(true).setAutocomplete(true)).toJSON(),
+            .addStringOption(opt => opt.setName('amount').setDescription('Amount to request (e.g. 10m, 500k, 25000000)').setRequired(true).setAutocomplete(true))
+            .addBooleanOption(opt => opt.setName('overdraw').setDescription('Allow overdrawing past your current vault balance (account goes negative)').setRequired(false)).toJSON(),
 
         new SlashCommandBuilder().setName('balance').setDescription('Check faction vault balance and donations')
             .addStringOption(opt => opt.setName('member').setDescription('Member name or ID (leave blank for yourself or leaderboard)')).toJSON(),

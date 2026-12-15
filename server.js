@@ -27052,11 +27052,15 @@ function buildBankRequestEmbed(req) {
             : Number(req.remainingBalance) + amount)
         : null;
 
-    const memberRemainingBalance = hasPersonalBalance ? Math.max(0, memberPriorBalance - amount) : null;
+    const memberRemainingBalance = hasPersonalBalance
+        ? ((req.allowOverdraw || (memberPriorBalance - amount) < 0) ? (memberPriorBalance - amount) : Math.max(0, memberPriorBalance - amount))
+        : null;
 
+    const fmtSignedDollar = (n) => (n < 0 ? `-$${Math.abs(n).toLocaleString('en-US')}` : `$${n.toLocaleString('en-US')}`);
     const amtStr = `$${amount.toLocaleString('en-US')}`;
-    const priorStr = hasPersonalBalance ? `$${memberPriorBalance.toLocaleString('en-US')}` : '';
-    const remStr = hasPersonalBalance ? `$${memberRemainingBalance.toLocaleString('en-US')}` : '';
+    const priorStr = hasPersonalBalance ? fmtSignedDollar(memberPriorBalance) : '';
+    const remStr = hasPersonalBalance ? fmtSignedDollar(memberRemainingBalance) : '';
+    const remAnsi = (hasPersonalBalance && memberRemainingBalance < 0) ? '\u001b[1;31m' : '\u001b[1;37m';
 
     let description = '';
     if (isFulfilled) {
@@ -27068,7 +27072,7 @@ function buildBankRequestEmbed(req) {
                 { divider: true },
                 { label: 'PRIOR BALANCE', value: priorStr, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;37m' },
                 { label: 'SENT TO MEMBER', value: `- ${amtStr}`, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;31m' },
-                { label: 'NEW MEMBER BAL', value: remStr, labelAnsi: '\u001b[0;37m', valueAnsi: '\u001b[1;37m' }
+                { label: 'NEW MEMBER BAL', value: remStr, labelAnsi: '\u001b[0;37m', valueAnsi: remAnsi }
             );
         }
         description = formatAnsiLedger(rows);
@@ -27089,7 +27093,7 @@ function buildBankRequestEmbed(req) {
                 { divider: true },
                 { label: 'YOUR VAULT BAL', value: priorStr, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;37m' },
                 { label: 'CLAIMED AMOUNT', value: `- ${amtStr}`, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;33m' },
-                { label: 'BALANCE AFTER', value: remStr, labelAnsi: '\u001b[0;37m', valueAnsi: '\u001b[1;37m' }
+                { label: 'BALANCE AFTER', value: remStr, labelAnsi: '\u001b[0;37m', valueAnsi: remAnsi }
             );
         }
         description = formatAnsiLedger(rows);
@@ -27103,7 +27107,7 @@ function buildBankRequestEmbed(req) {
                 { divider: true },
                 { label: 'YOUR VAULT BAL', value: priorStr, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;37m' },
                 { label: 'WITHDRAWING', value: `- ${amtStr}`, labelAnsi: '\u001b[0;30m', valueAnsi: '\u001b[0;33m' },
-                { label: 'BALANCE AFTER', value: remStr, labelAnsi: '\u001b[0;37m', valueAnsi: '\u001b[1;37m' }
+                { label: 'BALANCE AFTER', value: remStr, labelAnsi: '\u001b[0;37m', valueAnsi: remAnsi }
             );
         }
         description = formatAnsiLedger(rows);
@@ -27267,7 +27271,8 @@ async function createAndSendWithdrawalRequest({
     tornName,
     totalBalance,
     memberStatus,
-    userAvatarUrl = null
+    userAvatarUrl = null,
+    allowOverdraw = false
 }) {
     const withdrawalId = String(++bankRequestCounter);
     const tornUrl = getPreFilledVaultUrl(targetId, amount);
@@ -27289,6 +27294,7 @@ async function createAndSendWithdrawalRequest({
         timestamp: Date.now(),
         balanceBefore: totalBalance,
         remainingBalance: totalBalance - amount,
+        allowOverdraw: Boolean(allowOverdraw),
         memberStatus: memberStatus,
         channelId: null,
         messageId: null
@@ -27695,8 +27701,8 @@ async function getFactionVaultAndMember(apiKey, interaction = null, targetQuery 
             const matchesDiscord = interaction && (r.userId === interaction.user?.id);
             const matchesTorn = targetId && (r.tornId === targetId);
             if (matchesDiscord || matchesTorn) {
-                // If this pending request exceeds total balance, it is an impossible overdraft: auto-cancel it!
-                if (totalBalance > 0 && Number(r.amount || 0) > totalBalance) {
+                // If this pending request exceeds total balance, it is an impossible overdraft: auto-cancel it (unless allowOverdraw)!
+                if (!r.allowOverdraw && totalBalance > 0 && Number(r.amount || 0) > totalBalance) {
                     r.status = 'cancelled';
                     r.cancelledBy = 'system';
                     r.cancellerName = 'System (Overdraft Purged)';
@@ -36557,6 +36563,7 @@ function setupSlashBotEvents(bot, token) {
             if (!interaction.deferred && !interaction.replied) await interaction.deferReply({ ephemeral: true }).catch(() => {});
 
             const rawAmount = interaction.options.getString('amount');
+            const allowOverdraw = Boolean(interaction.options.getBoolean('overdraw'));
             const amount = parseAmount(rawAmount);
 
             if (!amount) {
@@ -36620,7 +36627,7 @@ function setupSlashBotEvents(bot, token) {
             const { targetId, tornName, totalBalance, activePendingTotal, activePendingReqs, availableBalance, memberStatus } = vaultInfo;
 
             // ── ZERO BALANCE CHECK ──
-            if (totalBalance <= 0) {
+            if (!allowOverdraw && totalBalance <= 0) {
                 const zeroEmbed = UI.sleekCard({
                     color: UI.COLORS.ERROR,
                     authorName: `${tornName || interaction.user.username} [${targetId}]`,
@@ -36635,7 +36642,7 @@ function setupSlashBotEvents(bot, token) {
             }
 
             // ── OVERDRAFT PREVENTION CHECK ──
-            if (amount > totalBalance) {
+            if (!allowOverdraw && amount > totalBalance) {
                 const overdraftEmbed = UI.sleekCard({
                     color: UI.COLORS.ERROR,
                     authorName: `${tornName || interaction.user.username} [${targetId}]`,
@@ -36689,7 +36696,8 @@ function setupSlashBotEvents(bot, token) {
                 tornName,
                 totalBalance,
                 memberStatus,
-                userAvatarUrl
+                userAvatarUrl,
+                allowOverdraw
             });
 
             if (chanMsg) {
