@@ -41,6 +41,8 @@ const UI = require('./friday-ui');
 const userKeys = require('./user-keys');
 const { renderBattleStatsRadarCard } = require('./utils/battleStatsCard');
 const { renderVaultWithdrawalCard } = require('./utils/vaultWithdrawalCard');
+const fce = require('./utils/friday-card-engine');
+const fridayCards = require('./utils/friday-cards');
 const userAlerts = require('./user-alerts');
 const bugManager = require('./bug-manager');
 const { buildSlashCommands } = require('./discord-slash-builder');
@@ -22864,7 +22866,7 @@ async function buildWarStatusEmbed(apiKey) {
                 const components = UI.buttonLayout([], [UI.linkBtn('https://faction-os.duckdns.org', 'Live Warboard ↗', '📡')]);
                 return { embeds: [sanitizeEmbed(embed)], components };
             }
-            const embed = UI.sleekCard({
+            const fallbackEmbed = sanitizeEmbed(UI.sleekCard({
                 color: UI.COLORS.BLUE,
                 authorName: `${facData.name || 'Faction'} Sentinel`,
                 authorUrl: 'https://faction-os.duckdns.org',
@@ -22872,9 +22874,13 @@ async function buildWarStatusEmbed(apiKey) {
                 heroValue: 'Peacetime Standby',
                 subtitle: `\`No Active War\`  ${facData.name || 'Your Faction'}`,
                 note: 'When your faction enters a Ranked War, live scores, leads, tug-of-war bars, and top hitters appear here automatically.'
-            });
-            const components = UI.buttonLayout([], [UI.linkBtn('https://faction-os.duckdns.org', 'Live Warboard ↗', '📡')]);
-            return { embeds: [sanitizeEmbed(embed)], components };
+            }));
+            try {
+                const png = await fridayCards.renderWarCard({ mode: 'peacetime', ourName: facData.name || 'Faction' });
+                return { files: [{ attachment: png, name: 'ranked-war.png' }], embeds: [], components: [] };
+            } catch (_) {
+                return { embeds: [fallbackEmbed], components: [] };
+            }
         }
 
         const fids = Object.keys(activeWar.factions || {});
@@ -22961,7 +22967,7 @@ async function buildWarStatusEmbed(apiKey) {
         const targetStr = targetScore > 0 ? `🎯 Target: ${targetScore.toLocaleString()} pts` : '';
         const subtitle = `\`${leadStr} Lead\`  ${isLeading ? '🟢 Winning' : '🔴 Trailing'} · ${targetStr}`;
 
-        const embed = UI.sleekCard({
+        const fallbackEmbed = sanitizeEmbed(UI.sleekCard({
             color: isLeading ? UI.COLORS.SUCCESS : UI.COLORS.ERROR,
             authorName: `${ourName} War Command`,
             authorUrl: 'https://faction-os.duckdns.org',
@@ -22970,17 +22976,40 @@ async function buildWarStatusEmbed(apiKey) {
             subtitle: subtitle,
             ansiBlock: tugAnsi,
             note: `Started ${startTime} · Top Hitters: ${topHitters}`
-        });
+        }));
 
-        const components = UI.buttonLayout(
-            [],
-            [
-                UI.linkBtn('https://faction-os.duckdns.org', 'Live Warboard ↗', '📡'),
-                UI.linkBtn('https://www.torn.com/factions.php?step=your#/tab=war', 'Attack Screen ↗', '⚔️')
-            ]
-        );
+        // Compute online/hosp/flying counts from facData.members
+        let onlineUs = 0, inHosp = 0, flying = 0;
+        for (const m of Object.values(facData.members || {})) {
+            if (!m) continue;
+            if (m.last_action?.status === 'Online' || m.last_action?.status === 'Idle') onlineUs++;
+            const st = (m.status?.state || '').toLowerCase();
+            if (st === 'hospital') inHosp++;
+            else if (st === 'traveling' || st === 'abroad') flying++;
+        }
+        const elapsedSec = activeWar.war?.start ? Math.max(0, Math.floor(Date.now() / 1000) - activeWar.war.start) : 0;
+        const elapsedText = elapsedSec > 0 ? fce.formatDuration(elapsedSec) : '';
 
-        return { embeds: [sanitizeEmbed(embed)], components };
+        try {
+            const png = await fridayCards.renderWarCard({
+                mode: 'active',
+                ourName,
+                enemyName,
+                ourScore,
+                enemyScore,
+                targetScore,
+                elapsedText,
+                topHitters: friendlyMembers.slice(0, 3),
+                onlineUs,
+                onlineEnemy: 0,
+                inHosp,
+                flying
+            });
+            return { files: [{ attachment: png, name: 'ranked-war.png' }], embeds: [], components: [] };
+        } catch (renderErr) {
+            console.warn('[War Card] PNG render failed, falling back to embed:', renderErr.message);
+            return { embeds: [fallbackEmbed], components: [] };
+        }
     } catch (e) {
         return { title: "⚔️ Ranked War", description: `⚠️ Could not fetch war data: ${e.message}`, color: UI.COLORS.ERROR, footer: UI.FOOTER, timestamp: new Date().toISOString() };
     }
@@ -23131,12 +23160,13 @@ async function buildSpyEmbed(targetQuery, apiKey) {
 
     const resolved = resolvePlayerBattleStats(targetId, 0);
     let playerName = getPlayerName(targetId, `Target #${targetId}`);
+    let userData = null;
 
-    if (apiKey && targetId && (!playerName || playerName.startsWith("Target #") || playerName.startsWith("Player #"))) {
+    if (apiKey && targetId) {
         try {
             const userRes = await fetch(`https://api.torn.com/user/${targetId}?selections=profile&key=${apiKey}`, { signal: AbortSignal.timeout(6000) });
-            const userData = await userRes.json();
-            if (userData.name) {
+            userData = await userRes.json();
+            if (userData?.name) {
                 playerName = userData.name;
                 playerNameCache[targetId] = userData.name;
             }
@@ -23196,15 +23226,45 @@ async function buildSpyEmbed(targetQuery, apiKey) {
         note: `Source: ${sourceLabel.replace(/\*\*/g, '')}`
     });
 
-    const components = UI.buttonLayout(
-        [],
-        [
-            UI.linkBtn(`https://www.torn.com/page.php?sid=attack&user2ID=${targetId}`, 'Attack ↗', '⚔️'),
-            UI.linkBtn(`https://www.torn.com/profiles.php?XID=${targetId}`, 'Profile ↗', '👤')
-        ]
-    );
+    let spySrcBadge = 'Spy Record';
+    const ageSuffix = resolved.timestamp ? ` (${formatTimeSince(Date.now() - resolved.timestamp)})` : '';
+    if (resolved.source === 'verified') spySrcBadge = `Verified${ageSuffix}`;
+    else if (resolved.source === 'spy') spySrcBadge = `Spy DB${ageSuffix}`;
+    else if (resolved.source === 'scouted') spySrcBadge = `FF Scouter${ageSuffix}`;
+    else if (resolved.source === 'manual') spySrcBadge = `Manual Spy${ageSuffix}`;
 
-    return { embeds: [sanitizeEmbed(embed)], components };
+    try {
+        const png = await fridayCards.renderDossierCard({
+            mode: 'spy',
+            playerName,
+            playerId: targetId,
+            avatarUrl: targetId ? `https://profileimages.torn.com/${targetId}` : null,
+            level: userData?.level || 0,
+            age: userData?.age || 0,
+            rank: userData?.rank || 'Unknown',
+            factionName: userData?.faction?.faction_name || 'Unknown',
+            factionPosition: userData?.faction?.position || 'Member',
+            statusState: userData?.status?.state || 'Okay',
+            statusDesc: userData?.status?.description || 'In Torn',
+            lastActionRel: userData?.last_action?.relative || 'Unknown',
+            lastActionStatus: userData?.last_action?.status || 'Offline',
+            revivable: userData?.revivable ?? null,
+            awards: userData?.awards || 0,
+            life: userData?.life || null,
+            spyStats: {
+                str: Number(resolved.strength || 0),
+                def: Number(resolved.defense || 0),
+                spd: Number(resolved.speed || 0),
+                dex: Number(resolved.dexterity || 0),
+                total: Number(resolved.total || 0),
+                sourceLabel: spySrcBadge
+            }
+        });
+        return { files: [{ attachment: png, name: 'player-dossier.png' }], embeds: [], components: [] };
+    } catch (renderErr) {
+        console.warn('[Spy Card] PNG render failed, falling back to embed:', renderErr.message);
+        return { embeds: [sanitizeEmbed(embed)], components: [] };
+    }
 }
 
 async function buildChainStatusEmbed(apiKey) {
@@ -23220,66 +23280,38 @@ async function buildChainStatusEmbed(apiKey) {
         const modifier = Number(chain.modifier || 1.0).toFixed(2);
         const cooldown = chain.cooldown || 0;
 
-        if (cooldown > 0) {
-            const embed = UI.sleekCard({
-                color: UI.COLORS.WARNING,
-                authorName: `${data.name || 'Faction'} Chain Sentinel`,
-                authorUrl: 'https://faction-os.duckdns.org/chain.html',
-                title: '🔗 Chain on Cooldown',
-                heroValue: 'Cooling Down',
-                subtitle: `\`${Math.ceil(cooldown / 60)}m Remaining\` · ${data.name || 'Faction'}`,
-                note: 'Chain on cooldown. Prepare energy and coordinate with members before initiating the next chain.'
+        const alertsOn = !global.isNotificationsKilled && discordConfig.chainUnder90 !== false;
+        try {
+            const png = await fridayCards.renderChainCard({
+                factionName: data.name || 'Faction',
+                current,
+                max,
+                timeout,
+                cooldown,
+                modifier,
+                alertsOn
             });
-            const components = UI.buttonLayout([], [UI.linkBtn('https://faction-os.duckdns.org/chain.html', 'Chain Manager ↗', '🔗')]);
-            return { embeds: [sanitizeEmbed(embed)], components };
+            return { files: [{ attachment: png, name: 'chain-status.png' }], embeds: [], components: [] };
+        } catch (renderErr) {
+            console.warn('[Chain Card] PNG render failed, falling back to embed:', renderErr.message);
+            if (cooldown > 0) {
+                return { embeds: [sanitizeEmbed(UI.sleekCard({ color: UI.COLORS.WARNING, title: '🔗 Chain on Cooldown', heroValue: 'Cooling Down', subtitle: `${Math.ceil(cooldown / 60)}m Remaining` }))], components: [] };
+            }
+            if (current === 0) {
+                return { embeds: [sanitizeEmbed(UI.sleekCard({ color: UI.COLORS.BLUE, title: '🔗 No Active Chain', heroValue: 'Standby (0 Hits)' }))], components: [] };
+            }
+            const mins = Math.floor(timeout / 60), secs = timeout % 60;
+            const timeStr = `${mins}m ${secs.toString().padStart(2, '0')}s`;
+            return {
+                embeds: [sanitizeEmbed(UI.sleekCard({
+                    color: timeout <= 90 ? UI.COLORS.ERROR : UI.COLORS.SUCCESS,
+                    title: `🔗 Chain: ${current.toLocaleString()} / ${max.toLocaleString()} hits`,
+                    heroValue: `${current.toLocaleString()} / ${max.toLocaleString()}`,
+                    subtitle: `\`${modifier}x Multiplier\`  ⏱️ ${timeStr} Cooldown`
+                }))],
+                components: []
+            };
         }
-
-        if (current === 0) {
-            const embed = UI.sleekCard({
-                color: UI.COLORS.BLUE,
-                authorName: `${data.name || 'Faction'} Chain Sentinel`,
-                authorUrl: 'https://faction-os.duckdns.org/chain.html',
-                title: '🔗 No Active Chain',
-                heroValue: 'Standby (0 Hits)',
-                subtitle: `\`Ready to Initiate\` · Max: ${max.toLocaleString()} hits`,
-                note: 'No chain currently active. Make a hit to start a new chain.'
-            });
-            const components = UI.buttonLayout([], [UI.linkBtn('https://faction-os.duckdns.org/chain.html', 'Chain Manager ↗', '🔗')]);
-            return { embeds: [sanitizeEmbed(embed)], components };
-        }
-
-        const mins = Math.floor(timeout / 60);
-        const secs = timeout % 60;
-        const timeStr = `${mins}m ${secs.toString().padStart(2, '0')}s`;
-        const isPanic = timeout > 0 && timeout <= 90;
-
-        const chainAnsi = UI.generateChainAnsi({
-            current: current,
-            max: max,
-            timeoutSec: timeout,
-            multiplier: modifier
-        });
-
-        const embed = UI.sleekCard({
-            color: isPanic ? UI.COLORS.ERROR : UI.COLORS.SUCCESS,
-            authorName: `${data.name || 'Faction'} Chain Sentinel`,
-            authorUrl: 'https://faction-os.duckdns.org/chain.html',
-            title: `🔗 Chain: ${current.toLocaleString()} / ${max.toLocaleString()} hits`,
-            heroValue: `${current.toLocaleString()} / ${max.toLocaleString()}`,
-            subtitle: `\`${modifier}x Multiplier\`  ⏱️ ${timeStr} Cooldown`,
-            ansiBlock: chainAnsi,
-            note: isPanic ? '⚠️ Timer below 90 seconds — hit now to keep the chain alive!' : 'Chain running smoothly.'
-        });
-
-        const components = UI.buttonLayout(
-            [],
-            [
-                UI.linkBtn('https://faction-os.duckdns.org/chain.html', 'Chain Manager ↗', '🔗'),
-                UI.linkBtn('https://www.torn.com/factions.php?step=your#/tab=war', 'Targets ↗', '⚔️')
-            ]
-        );
-
-        return { embeds: [sanitizeEmbed(embed)], components };
     } catch (e) {
         return { title: "🔗 Chain", description: `⚠️ Could not fetch chain data: ${e.message}`, color: UI.COLORS.ERROR, footer: UI.FOOTER, timestamp: new Date().toISOString() };
     }
@@ -23322,23 +23354,34 @@ async function buildChainWatchEmbed(apiKey) {
         const current = data.chain?.current || 0;
         const timerFormatted = `${Math.floor(timeout / 60)}m ${timeout % 60}s`;
 
-        const embed = UI.sleekCard({
-            color: timeout > 0 && timeout < 90 ? UI.COLORS.RED : UI.COLORS.BLUE,
-            title: "🕷️ Online Chain Watch",
-            heroValue: `${onlineInTorn.length} Fighters Available`,
-            subtitle: `\`Chain ${current}\`  ·  ⏳ ${timerFormatted} Timer Remaining`,
-            body: list,
-            note: "Only members in Torn (not abroad, not in hospital, not in jail) are shown."
-        });
+        const watchers = onlineInTorn.map(m => ({
+            name: m.name,
+            online: m.last_action?.status === 'Online'
+        }));
 
-        const components = [
-            UI.actionRow(
-                UI.linkBtn('https://www.torn.com/factions.php?step=your#/tab=chain', 'Chain ↗', '⛓️'),
-                UI.linkBtn('https://www.torn.com/gym.php', 'Gym ↗', '🏋️')
-            )
-        ];
-
-        return { embeds: [sanitizeEmbed(embed)], components };
+        try {
+            const png = await fridayCards.renderChainCard({
+                factionName: data.name || 'Faction',
+                current,
+                max: data.chain?.max || 10,
+                timeout,
+                cooldown: data.chain?.cooldown || 0,
+                modifier: Number(data.chain?.modifier || 1.0).toFixed(2),
+                alertsOn: !global.isNotificationsKilled,
+                watchers
+            });
+            return { files: [{ attachment: png, name: 'chain-status.png' }], embeds: [], components: [] };
+        } catch (_) {
+            const embed = UI.sleekCard({
+                color: timeout > 0 && timeout < 90 ? UI.COLORS.RED : UI.COLORS.BLUE,
+                title: "🕷️ Online Chain Watch",
+                heroValue: `${onlineInTorn.length} Fighters Available`,
+                subtitle: `\`Chain ${current}\`  ·  ⏳ ${timerFormatted} Timer Remaining`,
+                body: list,
+                note: "Only members in Torn (not abroad, not in hospital, not in jail) are shown."
+            });
+            return { embeds: [sanitizeEmbed(embed)], components: [] };
+        }
     } catch(e) {
         const embed = UI.sleekCard({
             color: UI.COLORS.RED,
@@ -23367,27 +23410,50 @@ async function buildProfileEmbed(playerQuery, apiKey) {
 
         const statusState = data.status?.state || 'Okay';
         const color = statusState === 'Hospital' ? UI.COLORS.ERROR : (statusState === 'Traveling' || statusState === 'Abroad' ? UI.COLORS.INFO : UI.COLORS.SUCCESS);
+        const resolvedSpy = resolvePlayerBattleStats(data.player_id, data.level || 0);
+        const hasSpy = resolvedSpy && resolvedSpy.total > 0 && resolvedSpy.source !== 'none' && resolvedSpy.source !== 'level_estimate';
 
-        const embed = UI.sleekCard({
-            color: color,
-            authorName: `${data.name} [${data.player_id}]`,
-            authorUrl: `https://www.torn.com/profiles.php?XID=${data.player_id}`,
-            title: `👤 Player Profile: ${data.name}`,
-            heroValue: `Level ${data.level}`,
-            subtitle: `\`${statusState}\`  ${rank} · ${(data.age || 0).toLocaleString()} days old`,
-            body: `Status: **${status}** · Faction: ${factionStr}\nLast Active: **${data.last_action?.status || 'Offline'}** (${lastAction}) · Revives: ${reviveStr} · Awards: **${awards}**`
-        });
-
-        const components = UI.buttonLayout(
-            [],
-            [
-                UI.linkBtn(`https://www.torn.com/profiles.php?XID=${data.player_id}`, 'Profile ↗', '👤'),
-                UI.linkBtn(`https://www.torn.com/page.php?sid=attack&user2ID=${data.player_id}`, 'Attack ↗', '⚔️'),
-                UI.linkBtn(`https://www.torn.com/bounties.php?p=add&XID=${data.player_id}&amount=150000`, 'Bounty ↗', '🎯')
-            ]
-        );
-
-        return { embeds: [sanitizeEmbed(embed)], components };
+        try {
+            const png = await fridayCards.renderDossierCard({
+                mode: 'profile',
+                playerName: data.name,
+                playerId: data.player_id,
+                avatarUrl: data.player_id ? `https://profileimages.torn.com/${data.player_id}` : null,
+                level: data.level || 0,
+                age: data.age || 0,
+                rank: rank,
+                factionName: data.faction?.faction_name || 'Factionless',
+                factionPosition: data.faction?.position || 'Member',
+                statusState,
+                statusDesc: status,
+                lastActionRel: lastAction,
+                lastActionStatus: data.last_action?.status || 'Offline',
+                revivable: data.revivable ?? null,
+                awards,
+                life: data.life || null,
+                spyStats: hasSpy ? {
+                    str: Number(resolvedSpy.strength || 0),
+                    def: Number(resolvedSpy.defense || 0),
+                    spd: Number(resolvedSpy.speed || 0),
+                    dex: Number(resolvedSpy.dexterity || 0),
+                    total: Number(resolvedSpy.total || 0),
+                    sourceLabel: resolvedSpy.source === 'scouted' ? 'FF Scouter' : 'Spy Record'
+                } : null
+            });
+            return { files: [{ attachment: png, name: 'player-dossier.png' }], embeds: [], components: [] };
+        } catch (renderErr) {
+            console.warn('[Profile Card] PNG render failed, falling back to embed:', renderErr.message);
+            const embed = UI.sleekCard({
+                color: color,
+                authorName: `${data.name} [${data.player_id}]`,
+                authorUrl: `https://www.torn.com/profiles.php?XID=${data.player_id}`,
+                title: `👤 Player Profile: ${data.name}`,
+                heroValue: `Level ${data.level}`,
+                subtitle: `\`${statusState}\`  ${rank} · ${(data.age || 0).toLocaleString()} days old`,
+                body: `Status: **${status}** · Faction: ${factionStr}\nLast Active: **${data.last_action?.status || 'Offline'}** (${lastAction}) · Revives: ${reviveStr} · Awards: **${awards}**`
+            });
+            return { embeds: [sanitizeEmbed(embed)], components: [] };
+        }
     } catch(e) {
         return { title: "👤 Player Profile", description: `⚠️ Could not fetch profile: ${e.message}`, color: UI.COLORS.ERROR, footer: UI.FOOTER, timestamp: new Date().toISOString() };
     }
@@ -23976,6 +24042,24 @@ async function buildOCStatusEmbed(apiKey) {
             }
         });
 
+        const components = UI.buttonLayout(
+            [],
+            [
+                UI.linkBtn('https://faction-os.duckdns.org/oc.html', 'OC Manager ↗', '💼')
+            ]
+        );
+
+        try {
+            const png = await fridayCards.renderOcOverviewCard({
+                factionName: data.name || 'Faction',
+                readyList: ready.map(c => ({ name: c.crime_name || 'Organized Crime', members: c.participants?.length || 0 })),
+                planningList: inPlanning.map(c => ({ name: c.crime_name || 'Organized Crime', hours: Math.ceil((c.time_ready - now) / 3600) }))
+            });
+            return { files: [{ attachment: png, name: 'faction-ocs.png' }], embeds: [], components };
+        } catch (cardErr) {
+            console.error('[OcOverviewCard]', cardErr.message);
+        }
+
         const readyList = ready.slice(0, 5).map(c => `🟢 **${c.crime_name}** — **Ready to Initiate!** (${c.participants?.length || 0} members)`).join("\n") || "No crimes currently ready to launch.";
         const planList = inPlanning.slice(0, 5).map(c => {
             const hours = Math.ceil((c.time_ready - now) / 3600);
@@ -23992,13 +24076,6 @@ async function buildOCStatusEmbed(apiKey) {
             body: `**Ready to Initiate:**\n${readyList}\n\n**In Planning:**\n${planList}`,
             note: 'Coordinate participants and initiate crimes as soon as ready.'
         });
-
-        const components = UI.buttonLayout(
-            [],
-            [
-                UI.linkBtn('https://faction-os.duckdns.org/oc.html', 'OC Manager ↗', '💼')
-            ]
-        );
 
         return { embeds: [sanitizeEmbed(embed)], components };
     } catch(e) {
@@ -24042,6 +24119,16 @@ async function buildMyOCEmbed(playerQuery, apiKey, callerUsername) {
         }
 
         if (!matchedCrime) {
+            try {
+                const png = await fridayCards.renderMyOcCard({
+                    playerName: playerQuery || callerUsername || 'Member',
+                    assigned: false,
+                    note: `No active OC assignment found for "${playerQuery || callerUsername}".`
+                });
+                return { files: [{ attachment: png, name: 'my-oc.png' }], embeds: [], components: [] };
+            } catch (cardErr) {
+                console.error('[MyOcUnassignedCard]', cardErr.message);
+            }
             const embed = UI.sleekCard({
                 color: UI.COLORS.ORANGE,
                 title: "💼 My OC Assignment",
@@ -24054,17 +24141,47 @@ async function buildMyOCEmbed(playerQuery, apiKey, callerUsername) {
 
         const c = matchedCrime.crime;
         const isReady = c.ready === 1 || (c.time_ready && c.time_ready <= now);
-        
-        const teammates = (c.participants || []).map(p => {
+        const hoursLeft = Math.max(1, Math.ceil((c.time_ready - now) / 3600));
+        const teamArray = (c.participants || []).map(p => {
             const pId = (p.player_id || Object.keys(p)[0] || '').toString();
             const pObj = p[pId] || p;
-            return `• **[${pObj.name || `Player #${pId}`}](https://www.torn.com/profiles.php?XID=${pId})** [${pId}]`;
-        }).join("\n");
+            return { id: pId, name: pObj.name || `Player #${pId}` };
+        });
+
+        const components = [
+            UI.actionRow(
+                UI.linkBtn('https://www.torn.com/factions.php?step=your#/tab=crimes', 'Crimes Room ↗', '💼')
+            )
+        ];
+
+        try {
+            let avatarUrl = '';
+            try {
+                const pRes = await fetch(`https://api.torn.com/user/${matchedCrime.playerId}?selections=profile&key=${apiKey}`, { signal: AbortSignal.timeout(2500) });
+                const pJson = await pRes.json();
+                if (pJson && !pJson.error && pJson.profile_image) avatarUrl = pJson.profile_image;
+            } catch (_) {}
+            const png = await fridayCards.renderMyOcCard({
+                playerName: matchedCrime.participant?.name || playerQuery || callerUsername || `Player #${matchedCrime.playerId}`,
+                playerId: matchedCrime.playerId,
+                avatarUrl,
+                assigned: true,
+                crimeName: c.crime_name || 'Organized Crime',
+                isReady,
+                hoursLeft,
+                teammates: teamArray
+            });
+            return { files: [{ attachment: png, name: 'my-oc.png' }], embeds: [], components };
+        } catch (cardErr) {
+            console.error('[MyOcCard]', cardErr.message);
+        }
+
+        const teammates = teamArray.map(t => `• **[${t.name}](https://www.torn.com/profiles.php?XID=${t.id})** [${t.id}]`).join("\n");
 
         const heroValue = c.crime_name || "Organized Crime";
         const subtitle = isReady 
             ? `\`Ready to Initiate\`  ·  🟢 All Participants Ready` 
-            : `\`Ready in ${Math.max(1, Math.ceil((c.time_ready - now)/3600))}h\`  ·  ⏳ Planning Phase`;
+            : `\`Ready in ${hoursLeft}h\`  ·  ⏳ Planning Phase`;
 
         const embed = UI.sleekCard({
             color: isReady ? UI.COLORS.GREEN : UI.COLORS.BLUE,
@@ -24074,12 +24191,6 @@ async function buildMyOCEmbed(playerQuery, apiKey, callerUsername) {
             body: `**Assigned Team**:\n${teammates}`,
             note: isReady ? "Crime is fully prepped and ready for leadership initiation." : `Estimated readiness: <t:${c.time_ready}:R>.`
         });
-
-        const components = [
-            UI.actionRow(
-                UI.linkBtn('https://www.torn.com/factions.php?step=your#/tab=crimes', 'Crimes Room ↗', '💼')
-            )
-        ];
 
         return { embeds: [sanitizeEmbed(embed)], components };
     } catch(e) {
@@ -25209,6 +25320,44 @@ async function buildBazaarEmbed(itemQuery, apiKey) {
         if (match.description) noteParts.push(match.description);
         noteParts.push(`Market Value: ${marketValStr}` + (bazaarAvgStr ? ` · Bazaar Avg: ${bazaarAvgStr}` : ''));
 
+        const components = [
+            UI.actionRow(
+                UI.linkBtn(`https://www.torn.com/imarket.php#/p=shop&type=${match.id}`, 'Item Market ↗', '🛒'),
+                UI.linkBtn(`https://weav3r.dev/marketplace/${match.id}`, 'Weav3r ↗', '🌐')
+            )
+        ];
+
+        try {
+            const cardListings = listings.length > 0
+                ? listings.slice(0, 5).map(l => ({
+                    playerId: l.player_id,
+                    seller: l.player_name || getPlayerName(l.player_id, `Player #${l.player_id}`),
+                    quantity: l.quantity || 1,
+                    price: Number(l.price || 0)
+                }))
+                : lowestBazaars.slice(0, 5).map(b => ({
+                    playerId: b.player_id,
+                    seller: getPlayerName(b.player_id, `Player #${b.player_id}`),
+                    quantity: b.quantity || 1,
+                    price: Number(b.cost || 0)
+                }));
+            const bestPrice = cardListings.length > 0 ? cardListings[0].price : 0;
+            const png = await fridayCards.renderBazaarCard({
+                itemName: match.name,
+                itemId: match.id,
+                itemType: match.type || 'Item',
+                circulation: match.circulation || 0,
+                marketPrice,
+                bazaarAvg,
+                bestPrice,
+                listings: cardListings,
+                itemMarket: lowestItemMarket
+            });
+            return { files: [{ attachment: png, name: 'bazaar-price.png' }], embeds: [], components };
+        } catch (cardErr) {
+            console.error('[BazaarCard]', cardErr.message);
+        }
+
         const embed = UI.sleekCard({
             color: UI.COLORS.GREEN,
             title: `🛒 ${match.name}`,
@@ -25217,13 +25366,6 @@ async function buildBazaarEmbed(itemQuery, apiKey) {
             fields,
             note: noteParts.join('\n')
         });
-
-        const components = [
-            UI.actionRow(
-                UI.linkBtn(`https://www.torn.com/imarket.php#/p=shop&type=${match.id}`, 'Item Market ↗', '🛒'),
-                UI.linkBtn(`https://weav3r.dev/marketplace/${match.id}`, 'Weav3r ↗', '🌐')
-            )
-        ];
 
         return { embeds: [sanitizeEmbed(embed)], components };
     } catch(e) {
@@ -26686,6 +26828,35 @@ async function buildPayoutEmbed(memberQuery, apiKey) {
                 return { embeds: [sanitizeEmbed(embed)], components: [] };
             }
             const totalEarned = matched.hits * cpm;
+            let totalFactionHits = 0;
+            memberHitsMap.forEach(m => totalFactionHits += m.hits);
+            const totalFactionPayout = totalFactionHits * cpm;
+            const components = UI.buttonLayout([], [UI.linkBtn('https://faction-os.duckdns.org/payout.html', 'Payout Manager ↗', '💰')]);
+            try {
+                let avatarUrl = '';
+                try {
+                    const pRes = await fetch(`https://api.torn.com/user/${matched.id}?selections=profile&key=${apiKey}`, { signal: AbortSignal.timeout(2500) });
+                    const pJson = await pRes.json();
+                    if (pJson && !pJson.error && pJson.profile_image) avatarUrl = pJson.profile_image;
+                } catch (_) {}
+                const png = await fridayCards.renderPayoutCard({
+                    factionName: data.name || 'Faction',
+                    mode: 'member',
+                    memberName: matched.name,
+                    memberId: matched.id,
+                    avatarUrl,
+                    hits: matched.hits,
+                    score: matched.score,
+                    cpm,
+                    totalEarned,
+                    totalFactionHits,
+                    totalFactionPayout,
+                    topHitters: memberHitsMap.slice(0, 6)
+                });
+                return { files: [{ attachment: png, name: 'war-payout.png' }], embeds: [], components };
+            } catch (cardErr) {
+                console.error('[PayoutMemberCard]', cardErr.message);
+            }
             const embed = UI.sleekCard({
                 color: UI.COLORS.SUCCESS,
                 authorName: `${matched.name} [${matched.id}]`,
@@ -26695,7 +26866,6 @@ async function buildPayoutEmbed(memberQuery, apiKey) {
                 subtitle: `\`${matched.hits.toLocaleString()} War Hits\`  ·  ${matched.score.toFixed(1)} Respect Pts`,
                 note: `Rate: $${cpm.toLocaleString()} per hit · Payouts managed by faction leadership.`
             });
-            const components = UI.buttonLayout([], [UI.linkBtn('https://faction-os.duckdns.org/payout.html', 'Payout Manager ↗', '💰')]);
             return { embeds: [sanitizeEmbed(embed)], components };
         }
 
@@ -26703,6 +26873,27 @@ async function buildPayoutEmbed(memberQuery, apiKey) {
         let totalFactionHits = 0;
         memberHitsMap.forEach(m => totalFactionHits += m.hits);
         const totalFactionPayout = totalFactionHits * cpm;
+
+        const components = UI.buttonLayout(
+            [],
+            [
+                UI.linkBtn('https://faction-os.duckdns.org/payout.html', 'Payout Manager ↗', '💰')
+            ]
+        );
+
+        try {
+            const png = await fridayCards.renderPayoutCard({
+                factionName: data.name || 'Faction',
+                mode: 'summary',
+                cpm,
+                totalFactionHits,
+                totalFactionPayout,
+                topHitters: memberHitsMap.slice(0, 6)
+            });
+            return { files: [{ attachment: png, name: 'war-payout.png' }], embeds: [], components };
+        } catch (cardErr) {
+            console.error('[PayoutSummaryCard]', cardErr.message);
+        }
 
         const lines = top5.map((m, idx) => {
             const owed = m.hits * cpm;
@@ -26719,13 +26910,6 @@ async function buildPayoutEmbed(memberQuery, apiKey) {
             body: lines,
             note: `Rate: $${cpm.toLocaleString()} per hit · Use /payout member:<name or ID> for individual lookup.`
         });
-
-        const components = UI.buttonLayout(
-            [],
-            [
-                UI.linkBtn('https://faction-os.duckdns.org/payout.html', 'Payout Manager ↗', '💰')
-            ]
-        );
 
         return { embeds: [sanitizeEmbed(embed)], components };
     } catch(e) {
@@ -29631,10 +29815,46 @@ async function buildVaultBalanceEmbed(apiKey, targetQuery = null, requestingUser
         }
 
         const vaultControlsLink = "https://www.torn.com/factions.php?step=your#/tab=controls";
+        const topBalances = donorEntries
+            .map(([dId, d]) => ({ id: dId, name: d.name, money: Number(d.money_balance || 0), points: Number(d.points_balance || 0) }))
+            .filter(d => d.money > 0 || d.points > 0)
+            .sort((a, b) => b.money - a.money)
+            .slice(0, 10);
+        const totalTreasury = topBalances.reduce((sum, d) => sum + d.money, 0);
 
         if (targetDonor && targetId) {
             const moneyBal = Number(targetDonor.money_balance || 0);
             const pointsBal = Number(targetDonor.points_balance || 0);
+
+            const components = UI.buttonLayout(
+                [UI.primaryBtn('btn_request_withdraw', 'Request Withdrawal', '💵')],
+                [UI.linkBtn(vaultControlsLink, 'Vault Controls ↗', '🏦')]
+            );
+
+            try {
+                let avatarUrl = '';
+                try {
+                    const pRes = await fetch(`https://api.torn.com/user/${targetId}?selections=profile&key=${apiKey}`, { signal: AbortSignal.timeout(2500) });
+                    const pJson = await pRes.json();
+                    if (pJson && !pJson.error && pJson.profile_image) avatarUrl = pJson.profile_image;
+                } catch (_) {}
+
+                const png = await fridayCards.renderVaultBalanceCard({
+                    factionName: data.name || 'Faction Vault',
+                    mode: 'member',
+                    playerName: targetDonor.name || `Player #${targetId}`,
+                    playerId: targetId,
+                    avatarUrl,
+                    moneyBalance: moneyBal,
+                    pointsBalance: pointsBal,
+                    totalTreasury,
+                    topBalances,
+                    note: 'Run /withdraw to submit a payout request.'
+                });
+                return { files: [{ attachment: png, name: 'vault-balance.png' }], embeds: [], components };
+            } catch (cardErr) {
+                console.error('[VaultBalanceCard]', cardErr.message);
+            }
 
             const embed = UI.sleekCard({
                 color: moneyBal > 0 ? UI.COLORS.SUCCESS : UI.COLORS.BLUE,
@@ -29646,27 +29866,29 @@ async function buildVaultBalanceEmbed(apiKey, targetQuery = null, requestingUser
                 note: 'Available balance in faction treasury. Run /withdraw to submit a payout request.'
             });
 
-            const components = UI.buttonLayout(
-                [UI.primaryBtn('btn_request_withdraw', 'Request Withdrawal', '💵')],
-                [UI.linkBtn(vaultControlsLink, 'Vault Controls ↗', '🏦')]
-            );
-
             return { embeds: [sanitizeEmbed(embed)], components };
         }
 
-        // Summary of top vault balances
-        const topBalances = donorEntries
-            .map(([dId, d]) => ({ id: dId, name: d.name, money: Number(d.money_balance || 0), points: Number(d.points_balance || 0) }))
-            .filter(d => d.money > 0 || d.points > 0)
-            .sort((a, b) => b.money - a.money)
-            .slice(0, 10);
+        const components = UI.buttonLayout([], [UI.linkBtn(vaultControlsLink, 'Vault Controls ↗', '🏦')]);
+        const noteText = targetQuery ? `Member "${targetQuery}" not found in faction donations.` : 'Faction treasury balances tracked in real-time.';
+
+        try {
+            const png = await fridayCards.renderVaultBalanceCard({
+                factionName: data.name || 'Faction',
+                mode: 'leaderboard',
+                totalTreasury,
+                topBalances,
+                note: noteText
+            });
+            return { files: [{ attachment: png, name: 'vault-balance.png' }], embeds: [], components };
+        } catch (cardErr) {
+            console.error('[VaultLeaderboardCard]', cardErr.message);
+        }
 
         const lines = topBalances.map((d, idx) => {
             const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `\`#${idx + 1}\``;
             return `${medal} [${d.name} [${d.id}]](https://www.torn.com/profiles.php?XID=${d.id}) — **$${d.money.toLocaleString()}** (${d.points.toLocaleString()} pts)`;
         }).join('\n');
-
-        const totalTreasury = topBalances.reduce((sum, d) => sum + d.money, 0);
 
         const embed = UI.sleekCard({
             color: UI.COLORS.BLUE,
@@ -29676,10 +29898,9 @@ async function buildVaultBalanceEmbed(apiKey, targetQuery = null, requestingUser
             heroValue: `$${totalTreasury.toLocaleString('en-US')}`,
             subtitle: `\`Top Depositors\`  ·  ${data.name || 'Faction'}`,
             body: lines || '*No member vault deposits recorded.*',
-            note: targetQuery ? `Member "${targetQuery}" not found in faction donations.` : 'Faction treasury balances tracked in real-time.'
+            note: noteText
         });
 
-        const components = UI.buttonLayout([], [UI.linkBtn(vaultControlsLink, 'Vault Controls ↗', '🏦')]);
         return { embeds: [sanitizeEmbed(embed)], components };
     } catch(e) {
         return { title: "🏦 Faction Vault Balance", description: `⚠️ Error fetching balance: ${e.message}`, color: UI.COLORS.ERROR, footer: UI.FOOTER, timestamp: new Date().toISOString() };
@@ -31885,10 +32106,34 @@ async function endGiveaway(gId, client = null) {
         if (g.messageId) {
             const msg = await chan.messages.fetch(g.messageId).catch(() => null);
             if (msg) {
-                await msg.edit({
-                    embeds: [sanitizeEmbed(buildEndedGiveawayEmbed(g))],
-                    components: buildEndedGiveawayButtons(g)
-                }).catch(() => {});
+                let updated = false;
+                try {
+                    const winnerNames = winners.map(w => dClient.users?.cache?.get(w)?.username || `User ${w}`).join(', ');
+                    const png = await fridayCards.renderGiveawayCard({
+                        prize: g.prize,
+                        winnersCount: g.winnersCount || 1,
+                        hostName: g.hostUsername || 'Host',
+                        entriesCount: Array.isArray(g.entries) ? g.entries.length : 0,
+                        endsAt: g.endsAt,
+                        ended: true,
+                        winnersText: winnerNames
+                    });
+                    await msg.edit({
+                        files: [{ attachment: png, name: 'giveaway-ended.png' }],
+                        attachments: [],
+                        embeds: [],
+                        components: buildEndedGiveawayButtons(g)
+                    }).catch(() => {});
+                    updated = true;
+                } catch (cardErr) {
+                    console.error('[GiveawayEndCard]', cardErr.message);
+                }
+                if (!updated) {
+                    await msg.edit({
+                        embeds: [sanitizeEmbed(buildEndedGiveawayEmbed(g))],
+                        components: buildEndedGiveawayButtons(g)
+                    }).catch(() => {});
+                }
             }
         }
 
@@ -31957,11 +32202,30 @@ async function launchGiveaway(interaction, prize, durationStr, winnersCount) {
             return await replyNotice("⚠️ Could not post giveaway in this channel.");
         }
 
-        const msg = await channel.send({
-            content: `🎉 **NEW GIVEAWAY!** Hosted by <@${interaction.user.id}>`,
-            embeds: [sanitizeEmbed(embed)],
-            components
-        });
+        let msg;
+        try {
+            const png = await fridayCards.renderGiveawayCard({
+                prize: giveaway.prize,
+                winnersCount: giveaway.winnersCount,
+                hostName: giveaway.hostUsername || interaction.user.username,
+                entriesCount: 0,
+                endsAt: giveaway.endsAt,
+                ended: false
+            });
+            msg = await channel.send({
+                content: `🎉 **NEW GIVEAWAY!** Hosted by <@${interaction.user.id}>`,
+                files: [{ attachment: png, name: 'giveaway.png' }],
+                embeds: [],
+                components
+            });
+        } catch (cardErr) {
+            console.error('[GiveawayLaunchCard]', cardErr.message);
+            msg = await channel.send({
+                content: `🎉 **NEW GIVEAWAY!** Hosted by <@${interaction.user.id}>`,
+                embeds: [sanitizeEmbed(embed)],
+                components
+            });
+        }
 
         giveaway.messageId = msg.id;
         activeGiveaways[giveawayId] = giveaway;
@@ -34773,13 +35037,35 @@ function setupSlashBotEvents(bot, token) {
                 }
                 const userId = interaction.user.id;
                 const existingIdx = g.entries.indexOf(userId);
-                if (existingIdx !== -1) {
-                    g.entries.splice(existingIdx, 1);
-                    saveGiveaways();
+                const updateGiveawayMsg = async () => {
+                    try {
+                        const png = await fridayCards.renderGiveawayCard({
+                            prize: g.prize,
+                            winnersCount: g.winnersCount || 1,
+                            hostName: g.hostUsername || 'Host',
+                            entriesCount: g.entries.length,
+                            endsAt: g.endsAt,
+                            ended: false
+                        });
+                        await interaction.message.edit({
+                            files: [{ attachment: png, name: 'giveaway.png' }],
+                            attachments: [],
+                            embeds: [],
+                            components: buildGiveawayButtons(g)
+                        }).catch(() => {});
+                        return;
+                    } catch (cardErr) {
+                        console.error('[GiveawayEntryCard]', cardErr.message);
+                    }
                     await interaction.message.edit({
                         embeds: [sanitizeEmbed(buildGiveawayEmbed(g))],
                         components: buildGiveawayButtons(g)
                     }).catch(() => {});
+                };
+                if (existingIdx !== -1) {
+                    g.entries.splice(existingIdx, 1);
+                    saveGiveaways();
+                    await updateGiveawayMsg();
                     return interaction.reply({
                         content: `👋 You left the giveaway for **${g.prize}**. Click "Enter" anytime if you want to re-enter!`,
                         ephemeral: true
@@ -34787,10 +35073,7 @@ function setupSlashBotEvents(bot, token) {
                 } else {
                     g.entries.push(userId);
                     saveGiveaways();
-                    await interaction.message.edit({
-                        embeds: [sanitizeEmbed(buildGiveawayEmbed(g))],
-                        components: buildGiveawayButtons(g)
-                    }).catch(() => {});
+                    await updateGiveawayMsg();
                     return interaction.reply({
                         content: `🎉 You're entered in the giveaway for **${g.prize}**! Good luck!`,
                         ephemeral: true
@@ -35610,7 +35893,7 @@ function setupSlashBotEvents(bot, token) {
             const l = stats.life;
             const c = stats.cooldowns;
 
-            const userAvatarUrl = interaction.user?.displayAvatarURL?.({ extension: 'png', size: 64 }) || null;
+            const userAvatarUrl = interaction.user?.displayAvatarURL?.({ extension: 'png', size: 128 }) || (stats.playerId ? `https://profileimages.torn.com/${stats.playerId}` : null);
             const isFullEnergy = e.isFull || e.current >= e.maximum;
             const vitalsAnsi = UI.generateVitalsAnsi({
                 energy: e.current, maxEnergy: e.maximum,
@@ -35622,7 +35905,7 @@ function setupSlashBotEvents(bot, token) {
             const subtitle = `\`${stats.status.state}\`  ${stats.travel.isTraveling ? `✈️ Flying to ${stats.travel.destination} (${stats.travel.timeLeftMinutes}m left)` : `📍 In ${stats.travel.destination}`}`;
             const cooldownNote = `Cooldowns: Drug: ${c.drug > 0 ? `${c.drugMinutes}m` : 'Ready'} · Booster: ${c.booster > 0 ? `${c.boosterMinutes}m` : 'Ready'} · Medical: ${c.medical > 0 ? `${c.medicalMinutes}m` : 'Ready'}`;
 
-            const embed = UI.sleekCard({
+            const fallbackEmbed = sanitizeEmbed(UI.sleekCard({
                 color: isFullEnergy ? UI.COLORS.SUCCESS : UI.COLORS.BLUE,
                 authorName: `${stats.playerName} [${stats.playerId}]`,
                 authorIcon: userAvatarUrl,
@@ -35632,17 +35915,26 @@ function setupSlashBotEvents(bot, token) {
                 subtitle: subtitle,
                 ansiBlock: vitalsAnsi,
                 note: cooldownNote
-            });
+            }));
 
-            const buttonRows = UI.buttonLayout(
-                [],
-                [
-                    UI.linkBtn('https://www.torn.com/gym.php', 'Gym ↗', '🏋️'),
-                    UI.linkBtn(`https://www.torn.com/profiles.php?XID=${stats.playerId}`, 'Profile ↗', '👤')
-                ]
+            return await fce.sendCardReply(
+                interaction,
+                () => fridayCards.renderEnergyCard({
+                    playerName: stats.playerName,
+                    playerId: stats.playerId,
+                    avatarUrl: userAvatarUrl,
+                    energy: e,
+                    nerve: n,
+                    happy: h,
+                    life: l,
+                    cooldowns: c,
+                    status: stats.status,
+                    travel: stats.travel
+                }),
+                'player-bars.png',
+                fallbackEmbed,
+                { components: [] }
             );
-
-            return await interaction.editReply({ embeds: [sanitizeEmbed(embed)], components: buttonRows });
         }
 
         // ── Personal Live Merits Slash Command ──
@@ -35677,15 +35969,28 @@ function setupSlashBotEvents(bot, token) {
             const totalUpgrades = activeMerits.reduce((acc, [, v]) => acc + v, 0);
 
             const meritLines = activeMerits.map(([k, v]) => `• **${k}**: ${v} upgrade${v === 1 ? '' : 's'}`);
-            const meritDesc = meritLines.length > 0 
+            const meritDesc = meritLines.length > 0
                 ? `Total upgrades allocated: **${totalUpgrades}** across **${activeMerits.length}** perks.\n\n${meritLines.join('\n')}`
                 : `You don't have any merit upgrades allocated yet.`;
 
-            const embed = UI.info(
+            const fallbackEmbed = sanitizeEmbed(UI.info(
                 `🏅 Live Allocated Merits: ${stats.playerName} [${stats.playerId}]`,
                 meritDesc
+            ));
+            const userAvatarUrl = interaction.user?.displayAvatarURL?.({ extension: 'png', size: 128 }) || (stats.playerId ? `https://profileimages.torn.com/${stats.playerId}` : null);
+
+            return await fce.sendCardReply(
+                interaction,
+                () => fridayCards.renderMeritsCard({
+                    playerName: stats.playerName,
+                    playerId: stats.playerId,
+                    avatarUrl: userAvatarUrl,
+                    meritsObj
+                }),
+                'merits-profile.png',
+                fallbackEmbed,
+                { components: [] }
             );
-            return await interaction.editReply({ embeds: [sanitizeEmbed(embed)] });
         }
 
         // ── Link Limited API Key Slash Command ──
@@ -37016,7 +37321,37 @@ function setupSlashBotEvents(bot, token) {
             } else if (cmd === 'inactive' || cmd === 'inactivity') {
                 embed = await buildInactiveMembersEmbed(apiKey);
             } else if (cmd === 'donator' || cmd === 'subscriber' || cmd === 'sub') {
-                embed = await buildDonatorStatusEmbed(apiKey, invokerKeyRecord?.factionId || null);
+                const callerKey = userKeys.resolveUserApiKey(interaction.user.id, interaction.member?.displayName || interaction.user.username, interaction.user.username)?.key || apiKey;
+                let handledPersonalDonator = false;
+                if (callerKey) {
+                    try {
+                        const dRes = await fetch(`https://api.torn.com/user/?selections=profile&key=${encodeURIComponent(callerKey)}`, { signal: AbortSignal.timeout(6000) });
+                        const dJson = await dRes.json();
+                        if (dJson && !dJson.error && dJson.player_id) {
+                            const icons = dJson.basicicons || {};
+                            const iconStr = `${icons.icon3 || ''} ${icons.icon4 || ''}`;
+                            const isSub = /subscriber/i.test(iconStr);
+                            const isDon = Boolean(dJson.donator) || /donator/i.test(iconStr);
+                            const mDays = iconStr.match(/(\d+)\s*day/i);
+                            const daysLeft = mDays ? Number(mDays[1]) : 0;
+                            const avUrl = interaction.user?.displayAvatarURL?.({ extension: 'png', size: 128 }) || `https://profileimages.torn.com/${dJson.player_id}`;
+                            const fallback = sanitizeEmbed(UI.info(`Donator Status: ${dJson.name} [${dJson.player_id}]`, isSub || isDon ? `${daysLeft > 0 ? `${daysLeft} days remaining` : 'Active'}` : 'No active donator status.'));
+                            const png = await fridayCards.renderDonatorCard({
+                                playerName: dJson.name,
+                                playerId: dJson.player_id,
+                                avatarUrl: avUrl,
+                                isSubscriber: isSub,
+                                isDonator: isDon,
+                                daysLeft
+                            });
+                            embed = { files: [{ attachment: png, name: 'donator-status.png' }], embeds: [], components: [] };
+                            handledPersonalDonator = true;
+                        }
+                    } catch (_) {}
+                }
+                if (!handledPersonalDonator) {
+                    embed = await buildDonatorStatusEmbed(apiKey, invokerKeyRecord?.factionId || null);
+                }
             } else if (cmd === 'warflights' || cmd === 'warflight' || cmd === 'flights') {
                 const ffKey = getGlobalFFKey() || discordConfig.ffKey;
                 embed = await buildWarFlightsEmbed(apiKey, ffKey);
@@ -37044,6 +37379,16 @@ function setupSlashBotEvents(bot, token) {
 
             if (!embed) {
                 return await safeReply({ content: "⚠️ Command not recognized." });
+            }
+
+            // Support { files, embeds, components } directly for PNG cards
+            if (embed && Array.isArray(embed.files) && embed.files.length > 0) {
+                return await safeReply({
+                    content: embed.content || '',
+                    embeds: embed.embeds || [],
+                    components: embed.components || [],
+                    files: embed.files
+                });
             }
 
             // Support single embed, array of embeds, or { embeds, components }
