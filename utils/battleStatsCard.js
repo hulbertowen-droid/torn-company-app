@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { Resvg } = require('@resvg/resvg-js');
+const { isChristmasThemeActive } = require('./friday-card-engine');
 
 const FONTS_DIR = path.join(__dirname, '..', 'assets', 'fonts');
 const FONT_FILES = [
@@ -65,6 +66,8 @@ function buildSpiderWebSvg({
     prevStats,
     lastUpdateText
 }) {
+    const xmas = isChristmasThemeActive();
+
     const W = 820;
     const H = 455;
     const LEFT_MAX_X = 405;
@@ -133,7 +136,7 @@ function buildSpiderWebSvg({
         if (hasDelta) {
             const isGain = r.delta > 0;
             const gainColor = isGain ? '#4ADE80' : '#F87171';
-            const gainBg = isGain ? 'rgba(34, 197, 94, 0.06)' : 'rgba(239, 68, 68, 0.06)';
+            const gainBg = isGain ? (xmas ? 'rgba(34, 197, 94, 0.08)' : 'rgba(34, 197, 94, 0.06)') : 'rgba(239, 68, 68, 0.08)';
             const gainStr = `${isGain ? '+' : '-'}${Math.abs(r.delta).toLocaleString('en-US')}`;
             const gainW = approxTextWidth(gainStr, 16.5, true);
             const triX = 336 - gainW - 14;
@@ -182,7 +185,9 @@ function buildSpiderWebSvg({
         const isCardinal = deg % 90 === 0;
         const len = isCardinal ? R * 1.05 : R * 1.01;
         const [x2, y2] = pt(deg, len);
-        return `<line x1="${cx}" y1="${cy}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${isCardinal ? '#4B5563' : '#333B4A'}" stroke-width="${isCardinal ? '1.6' : '1.2'}" stroke-linecap="round"/>`;
+        const strokeCol = xmas ? (isCardinal ? '#EAB308' : '#9A7B2C') : (isCardinal ? '#4B5563' : '#333B4A');
+        const filterAttr = (xmas && isCardinal) ? ' filter="url(#xmasGoldGlow)"' : '';
+        return `<line x1="${cx}" y1="${cy}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${strokeCol}" stroke-width="${isCardinal ? '1.6' : '1.1'}" stroke-linecap="round"${filterAttr}/>`;
     }).join('');
 
     const ringFracs = [0.25, 0.50, 0.75, 1.00];
@@ -202,7 +207,9 @@ function buildSpiderWebSvg({
         }
         d += 'Z';
         const isOuter = idx >= 2;
-        return `<path d="${d}" fill="none" stroke="${isOuter ? '#3E4656' : '#2B313E'}" stroke-width="1.2"/>`;
+        const ringCol = xmas ? (isOuter ? '#FACC15' : '#9A7B2C') : (isOuter ? '#3E4656' : '#2B313E');
+        const ringFilter = (xmas && isOuter) ? ' filter="url(#xmasGoldGlow)"' : '';
+        return `<path d="${d}" fill="none" stroke="${ringCol}" stroke-width="${isOuter ? '1.4' : '1.1'}"${ringFilter}/>`;
     }).join('');
 
     const calcPoly = (sObj) => {
@@ -241,22 +248,56 @@ function buildSpiderWebSvg({
         `;
     }).join('');
 
+    const pctTextCol = xmas ? '#FDE68A' : '#C9D1D9';
     const tipLabelsSvg = `
         <!-- Top: STR -->
-        <text x="${cx}" y="${cy - R - 28}" text-anchor="middle" fill="#EF4444" font-family="Inter, sans-serif" font-size="16" font-weight="700">STR</text>
-        <text x="${cx}" y="${cy - R - 11}" text-anchor="middle" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(str)}</text>
+        <text x="${cx}" y="${cy - R - 28}" text-anchor="middle" fill="${xmas ? '#F8FAFC' : '#EF4444'}" font-family="Inter, sans-serif" font-size="16" font-weight="700">STR</text>
+        <text x="${cx}" y="${cy - R - 11}" text-anchor="middle" fill="${pctTextCol}" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(str)}</text>
 
         <!-- Right: DEF -->
-        <text x="${cx + R + 15}" y="${cy - 3}" text-anchor="start" fill="#3B82F6" font-family="Inter, sans-serif" font-size="16" font-weight="700">DEF</text>
-        <text x="${cx + R + 15}" y="${cy + 14}" text-anchor="start" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(def)}</text>
+        <text x="${cx + R + 15}" y="${cy - 3}" text-anchor="start" fill="${xmas ? '#F8FAFC' : '#3B82F6'}" font-family="Inter, sans-serif" font-size="16" font-weight="700">DEF</text>
+        <text x="${cx + R + 15}" y="${cy + 14}" text-anchor="start" fill="${pctTextCol}" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(def)}</text>
 
         <!-- Bottom: SPD -->
-        <text x="${cx}" y="${cy + R + 27}" text-anchor="middle" fill="#F59E0B" font-family="Inter, sans-serif" font-size="16" font-weight="700">SPD</text>
-        <text x="${cx}" y="${cy + R + 44}" text-anchor="middle" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(spd)}</text>
+        <text x="${cx}" y="${cy + R + 27}" text-anchor="middle" fill="${xmas ? '#F8FAFC' : '#F59E0B'}" font-family="Inter, sans-serif" font-size="16" font-weight="700">SPD</text>
+        <text x="${cx}" y="${cy + R + 44}" text-anchor="middle" fill="${pctTextCol}" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(spd)}</text>
 
         <!-- Left: DEX -->
-        <text x="${cx - R - 15}" y="${cy - 3}" text-anchor="end" fill="#22C55E" font-family="Inter, sans-serif" font-size="16" font-weight="700">DEX</text>
-        <text x="${cx - R - 15}" y="${cy + 14}" text-anchor="end" fill="#C9D1D9" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(dex)}</text>
+        <text x="${cx - R - 15}" y="${cy - 3}" text-anchor="end" fill="${xmas ? '#F8FAFC' : '#22C55E'}" font-family="Inter, sans-serif" font-size="16" font-weight="700">DEX</text>
+        <text x="${cx - R - 15}" y="${cy + 14}" text-anchor="end" fill="${pctTextCol}" font-family="JetBrains Mono, monospace" font-size="14" font-weight="500">${pct(dex)}</text>
+    `;
+
+    // Velvet Crimson & Gold Web Christmas Atmosphere (fairy lights + vector holly corners)
+    const bsEvalQ = (p0, p1, p2, t) => ({
+        x: (1 - t) * (1 - t) * p0.x + 2 * (1 - t) * t * p1.x + t * t * p2.x,
+        y: (1 - t) * (1 - t) * p0.y + 2 * (1 - t) * t * p1.y + t * t * p2.y
+    });
+    const bsArcs = [
+        [{ x: 0, y: 6 }, { x: 102, y: 28 }, { x: 205, y: 8 }],
+        [{ x: 205, y: 8 }, { x: 307, y: 28 }, { x: 410, y: 6 }],
+        [{ x: 410, y: 6 }, { x: 512, y: 28 }, { x: 615, y: 8 }],
+        [{ x: 615, y: 8 }, { x: 717, y: 28 }, { x: 820, y: 6 }]
+    ];
+    const bsBulbs = [];
+    bsArcs.forEach((arc, ai) => {
+        const ts = ai % 2 === 0 ? [0.18, 0.48, 0.78] : [0.22, 0.52, 0.82];
+        ts.forEach(t => bsBulbs.push(bsEvalQ(arc[0], arc[1], arc[2], t)));
+    });
+    const bsFairySvg = `
+        <path d="M 0,6 Q 102,28 205,8 Q 307,28 410,6 Q 512,28 615,8 Q 717,28 820,6" fill="none" stroke="#5C4622" stroke-width="1.2"/>
+        ${bsBulbs.map(pt => `
+            <circle cx="${pt.x.toFixed(1)}" cy="${(pt.y + 5).toFixed(1)}" r="9" fill="url(#xmasBulbGlow)" opacity="0.72"/>
+            <path d="M ${pt.x.toFixed(1)},${(pt.y + 1).toFixed(1)} C ${(pt.x + 3.5).toFixed(1)},${(pt.y + 3.5).toFixed(1)} ${(pt.x + 2.8).toFixed(1)},${(pt.y + 9).toFixed(1)} ${pt.x.toFixed(1)},${(pt.y + 10).toFixed(1)} C ${(pt.x - 2.8).toFixed(1)},${(pt.y + 9).toFixed(1)} ${(pt.x - 3.5).toFixed(1)},${(pt.y + 3.5).toFixed(1)} ${pt.x.toFixed(1)},${(pt.y + 1).toFixed(1)} Z" fill="#FEF08A"/>
+        `).join('')}
+    `;
+    const hollyCorner = (hx, hy, sx = 1, sy = 1) => `
+        <g transform="translate(${hx},${hy}) scale(${sx},${sy})" opacity="0.88">
+            <path d="M 2,2 Q 18,4 26,18 Q 14,20 2,2 Z" fill="#15803D" stroke="#22C55E" stroke-width="0.7"/>
+            <path d="M 2,2 Q 4,18 16,26 Q 18,14 2,2 Z" fill="#166534" stroke="#22C55E" stroke-width="0.7"/>
+            <circle cx="8" cy="8" r="2.8" fill="#EF4444"/>
+            <circle cx="13" cy="6" r="2.3" fill="#DC2626"/>
+            <circle cx="6" cy="13" r="2.3" fill="#EF4444"/>
+        </g>
     `;
 
     const cornerWebSvg = `
@@ -269,6 +310,16 @@ function buildSpiderWebSvg({
         </g>
     `;
 
+    const bsBgSvg = xmas
+        ? `<rect x="0" y="0" width="${W}" height="${H}" fill="url(#xmasVelvetBg)"/>
+           ${bsFairySvg}
+           ${hollyCorner(0, 0, 1, 1)}
+           ${hollyCorner(W, 0, -1, 1)}
+           ${hollyCorner(W, H, -1, -1)}`
+        : `<rect x="0" y="0" width="${W}" height="${H}" fill="#14161B"/>
+           <rect x="0" y="0" width="${W}" height="${H}" fill="url(#topRightGlow)"/>
+           ${cornerWebSvg}`;
+
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
     <defs>
@@ -278,34 +329,44 @@ function buildSpiderWebSvg({
         <clipPath id="avatarClip">
             <circle cx="53" cy="51" r="25"/>
         </clipPath>
+        <linearGradient id="xmasVelvetBg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#340A12"/>
+            <stop offset="55%" stop-color="#1E060B"/>
+            <stop offset="100%" stop-color="#120508"/>
+        </linearGradient>
+        <radialGradient id="xmasBulbGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.75"/>
+            <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+        </radialGradient>
+        <filter id="xmasGoldGlow" x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="#EAB308" flood-opacity="0.35"/>
+        </filter>
         <radialGradient id="topRightGlow" cx="85%" cy="15%" r="55%">
             <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.07"/>
             <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
         </radialGradient>
         <radialGradient id="polyGlow" cx="50%" cy="50%" r="55%">
-            <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.30"/>
-            <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.16"/>
+            <stop offset="0%" stop-color="${xmas ? '#22C55E' : '#38BDF8'}" stop-opacity="${xmas ? '0.28' : '0.30'}"/>
+            <stop offset="100%" stop-color="${xmas ? '#22C55E' : '#38BDF8'}" stop-opacity="${xmas ? '0.18' : '0.16'}"/>
         </radialGradient>
         <filter id="cyanShadow" x="-25%" y="-25%" width="150%" height="150%">
-            <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#38BDF8" flood-opacity="0.55"/>
+            <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="${xmas ? '#4ADE80' : '#38BDF8'}" flood-opacity="0.55"/>
         </filter>
     </defs>
 
     <g clip-path="url(#cardClip)">
-        <rect x="0" y="0" width="${W}" height="${H}" fill="#14161B"/>
-        <rect x="0" y="0" width="${W}" height="${H}" fill="url(#topRightGlow)"/>
-        ${cornerWebSvg}
+        ${bsBgSvg}
 
         <!-- Left Column: Header -->
         ${avatarSvg}
-        <circle cx="53" cy="51" r="25" fill="none" stroke="#2E3440" stroke-width="1.5"/>
+        <circle cx="53" cy="51" r="25" fill="none" stroke="${xmas ? '#D4AF37' : '#2E3440'}" stroke-width="1.5"/>
         <text x="90" y="59" font-family="Inter, sans-serif">
             <tspan fill="#F3F4F6" font-size="24" font-weight="700">${escXml(safeName)}</tspan>
             <tspan fill="#9CA3AF" font-size="18" font-weight="500"> [${escXml(playerId)}]</tspan>
         </text>
 
         <!-- Total Battle Stats + Total Gain Pill on same line -->
-        <text x="28" y="106" fill="#8B949E" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">TOTAL BATTLE STATS</text>
+        <text x="28" y="106" fill="${xmas ? '#D6B4B8' : '#8B949E'}" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">TOTAL BATTLE STATS</text>
         <rect x="${deltaPillX}" y="82" width="${deltaPillW}" height="34" rx="17" fill="${deltaBg}" stroke="${deltaBorder}" stroke-width="1.5"/>
         <text x="${deltaPillX + deltaPillW / 2}" y="105" text-anchor="middle" fill="${deltaFg}" font-family="JetBrains Mono, monospace" font-size="18" font-weight="800">${escXml(deltaText)}</text>
 
@@ -313,29 +374,29 @@ function buildSpiderWebSvg({
         <text x="28" y="150" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="${heroFontSize}" font-weight="800">${escXml(totalFmt)}</text>
 
         <!-- Build Pill on its own full-width row -->
-        <rect x="28" y="164" width="${buildPillW}" height="28" rx="14" fill="#1E222B" stroke="#3A4150" stroke-width="1"/>
+        <rect x="28" y="164" width="${buildPillW}" height="28" rx="14" fill="${xmas ? '#1E1216' : '#1E222B'}" stroke="${xmas ? '#C8A24A' : '#3A4150'}" stroke-width="1"/>
         <text x="${28 + buildPillW / 2}" y="182" text-anchor="middle" fill="#E5E7EB" font-family="Inter, sans-serif" font-size="${buildFontSize}" font-weight="500">${escXml(buildLabel)}</text>
 
         <!-- 4-Row Stat Breakdown -->
         ${rowsSvg}
 
         <!-- Compact Footer -->
-        <text x="28" y="436" fill="#8B949E" font-family="Inter, sans-serif" font-size="12.5" font-weight="500">
-            F.R.I.D.A.Y. • Spider-Verse Security Sentinel • ${escXml(lastUpdateText)}
+        <text x="28" y="436" fill="${xmas ? '#D6B4B8' : '#8B949E'}" font-family="Inter, sans-serif" font-size="12.5" font-weight="500">
+            F.R.I.D.A.Y. • ${xmas ? 'Holiday Sentinel' : 'Spider-Verse Security Sentinel'} • ${escXml(lastUpdateText)}
         </text>
 
         <!-- Right Column: Orb-Weaver Spider-Web Radar -->
         ${spokesSvg}
         ${ringsSvg}
-        <circle cx="${cx}" cy="${cy}" r="2.5" fill="#4B5563"/>
+        <circle cx="${cx}" cy="${cy}" r="2.5" fill="${xmas ? '#EAB308' : '#4B5563'}"/>
         ${ghostSvg}
-        <polygon points="${polyPointsAttr}" fill="url(#polyGlow)" stroke="#38BDF8" stroke-width="2.5" stroke-linejoin="round" filter="url(#cyanShadow)"/>
+        <polygon points="${polyPointsAttr}" fill="url(#polyGlow)" stroke="${xmas ? '#4ADE80' : '#38BDF8'}" stroke-width="2.5" stroke-linejoin="round" filter="url(#cyanShadow)"/>
         ${nodesSvg}
         ${tipLabelsSvg}
     </g>
 
     <!-- Crisp outer border -->
-    <rect x="0.75" y="0.75" width="${W - 1.5}" height="${H - 1.5}" rx="20" fill="none" stroke="#262A34" stroke-width="1.5"/>
+    <rect x="0.75" y="0.75" width="${W - 1.5}" height="${H - 1.5}" rx="20" fill="none" stroke="${xmas ? '#C8A24A' : '#262A34'}" stroke-width="1.5"/>
 </svg>`;
 }
 

@@ -260,7 +260,14 @@ async function sendCardReply(interaction, bufferOrFn, filename, fallbackEmbed, e
     return await interaction.reply(payload);
 }
 
+function isChristmasThemeActive() {
+    if (process.env.FRIDAY_CHRISTMAS_THEME === 'true') return true;
+    if (process.env.FRIDAY_CHRISTMAS_THEME === 'false') return false;
+    return new Date().getUTCMonth() === 11;
+}
+
 module.exports = {
+    isChristmasThemeActive,
     escXml,
     stripEmojis,
     approxTextWidth,
