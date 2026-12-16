@@ -1105,8 +1105,8 @@ async function renderGiveawayCard(opts) {
     // Ornament interior (3 states)
     let ornamentInnerSvg = '';
     let ornamentDefs = '';
-    const remSec = Math.max(0, Math.floor((endsAt - Date.now()) / 1000));
-    const cdText = remSec > 0 ? fce.formatDuration(remSec) : 'Drawing...';
+    const endDate = new Date(endsAt || Date.now());
+    const endTimeStr = `${String(endDate.getUTCHours()).padStart(2, '0')}:${String(endDate.getUTCMinutes()).padStart(2, '0')} TCT`;
 
     if (ended) {
         if (winnerAvatars.length === 1) {
@@ -1176,17 +1176,17 @@ async function renderGiveawayCard(opts) {
             <text x="${cx + 32}" y="${gy + 10}" fill="#FEF08A" font-family="Inter, sans-serif" font-size="16" font-weight="800" opacity="0.9">?</text>
             ${sparkle(cx - 46, gy + 16, 5)}
             ${sparkle(cx + 48, gy + 56, 4.5)}
-            <!-- Countdown below present -->
-            <text x="${cx}" y="282" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="24" font-weight="700">${fce.escXml(cdText)}</text>
-            <text x="${cx}" y="303" text-anchor="middle" fill="#FDE68A" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="1.4">UNWRAPS SOON</text>
+            <!-- Static end time below present -->
+            <text x="${cx}" y="274" text-anchor="middle" fill="#FDE68A" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="1.4">UNWRAPS</text>
+            <text x="${cx}" y="300" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="20" font-weight="700">${fce.escXml(endTimeStr)}</text>
         `;
     } else {
-        // Active + Normal Giveaway: Gold clock/gift icon + large countdown + LIVE pill
-        const livePill = fce.drawPill({ x: cx, y: 294, align: 'center', text: 'LIVE', color: '#14161B', bg: '#EAB308', border: '#FDE047', fontSize: 11.5, height: 22 });
+        // Active + Normal Giveaway: Gold clock icon + static end time + LIVE pill
+        const livePill = fce.drawPill({ x: cx, y: 286, align: 'center', text: 'LIVE', color: '#14161B', bg: '#EAB308', border: '#FDE047', fontSize: 11.5, height: 22 });
         ornamentInnerSvg = `
-            ${fce.drawVectorIcon('clock', cx - 13, 174, 26, '#FDE68A')}
-            <text x="${cx}" y="246" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="32" font-weight="700">${fce.escXml(cdText)}</text>
-            <text x="${cx}" y="272" text-anchor="middle" fill="#FDE68A" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">TIME LEFT</text>
+            ${fce.drawVectorIcon('clock', cx - 13, 170, 26, '#FDE68A')}
+            <text x="${cx}" y="238" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="26" font-weight="700">${fce.escXml(endTimeStr)}</text>
+            <text x="${cx}" y="264" text-anchor="middle" fill="#FDE68A" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="1.5">ENDS AT</text>
             ${livePill.svg}
         `;
     }

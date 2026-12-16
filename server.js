@@ -32122,17 +32122,19 @@ function resolveGiveawayPrizeOnEnd(g, forceRepick = false) {
 
 function buildGiveawayMessageContent(g) {
     if (!g) return '';
+    const endUnix = Math.floor((g.endsAt || Date.now()) / 1000);
+    const isMystery = !!(g.isRandomGift ?? g.randomGift);
     if (!g.ended) {
-        return g.randomGift
-            ? `🎁 **MYSTERY GIFT GIVEAWAY!** Hosted by <@${g.hostId}> — Enter to unwrap!`
-            : `🎄 **HOLIDAY GIVEAWAY!** Hosted by <@${g.hostId}>`;
+        return isMystery
+            ? `🎁 **MYSTERY GIFT GIVEAWAY!** Hosted by <@${g.hostId}> • Unwraps <t:${endUnix}:R>`
+            : `🎄 **HOLIDAY GIVEAWAY!** Hosted by <@${g.hostId}> • Ends <t:${endUnix}:R>`;
     }
     const finalPrize = g.selectedPrize || g.prize;
     if (Array.isArray(g.winners) && g.winners.length > 0) {
         const pings = g.winners.map(w => `<@${w}>`).join(', ');
-        return `🏆 **GIVEAWAY ENDED!** Congratulations ${pings}!` + (g.randomGift ? ` Unwrapped: **${finalPrize}**` : '');
+        return `🏆 **GIVEAWAY ENDED!** Winner: ${pings}` + (isMystery ? ` • Unwrapped: **${finalPrize}**` : '');
     }
-    return `⚠️ **GIVEAWAY ENDED!** No entries were recorded.` + (g.randomGift ? ` (Prize: **${finalPrize}**)` : '');
+    return `⚠️ **GIVEAWAY ENDED!** No entries were recorded.` + (isMystery ? ` (Prize: **${finalPrize}**)` : '');
 }
 
 async function endGiveaway(gId, client = null) {
@@ -32263,6 +32265,7 @@ async function launchGiveaway(interaction, prize, durationStr, winnersCount, ran
         hostAvatarUrl,
         prize,
         randomGift: !!randomGift,
+        isRandomGift: !!randomGift,
         prizePool,
         selectedPrize: '',
         winnersCount: Math.max(1, Math.min(20, parseInt(winnersCount, 10) || 1)),
@@ -37154,7 +37157,7 @@ function setupSlashBotEvents(bot, token) {
             const prize = (interaction.options.getString('prize') || '').trim();
             const duration = (interaction.options.getString('duration') || '').trim();
             const winners = interaction.options.getInteger('winners') || 1;
-            const randomGift = interaction.options.getBoolean('random_gift') || false;
+            const randomGift = interaction.options.getBoolean('random_gift') ?? false;
 
             if (prize && duration) {
                 return await launchGiveaway(interaction, prize, duration, winners, randomGift);

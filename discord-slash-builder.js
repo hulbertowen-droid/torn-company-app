@@ -218,7 +218,7 @@ function buildSlashCommands() {
             .addStringOption(opt => opt.setName('prize').setDescription('What are you giving away? (e.g. 10x Xanax, $25,000,000, Donator Pack)'))
             .addStringOption(opt => opt.setName('duration').setDescription('Giveaway duration (e.g. 10m, 1h, 1d)'))
             .addIntegerOption(opt => opt.setName('winners').setDescription('Number of winners (1 to 20, default: 1)').setMinValue(1).setMaxValue(20))
-            .addBooleanOption(opt => opt.setName('random_gift').setDescription('Hide the prize as an unopened Mystery Gift until a winner is drawn (supports comma-separated prizes to pick randomly)').setRequired(false))
+            .addBooleanOption(opt => opt.setName('random_gift').setDescription('Hide prize as an unopened Mystery Gift until ended (supports comma-separated prizes)').setRequired(false))
             .toJSON(),
 
         // 15. Tactical Torn AI Oracle
