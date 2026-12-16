@@ -32076,6 +32076,65 @@ function buildWelcomeRulesEmbed(memberId = null, facCfg = null) {
     };
 }
 
+async function resolveDiscordUserVisual(client, userId, fallbackName = 'Member', guild = null) {
+    let name = fallbackName || `User ${userId}`;
+    let avatarUrl = '';
+    if (!userId) return { id: '', name, avatarUrl };
+    try {
+        let member = guild?.members?.cache?.get(userId) || null;
+        if (!member && guild?.members?.fetch) {
+            member = await Promise.race([
+                guild.members.fetch(userId).catch(() => null),
+                new Promise(r => setTimeout(() => r(null), 2500))
+            ]);
+        }
+        let user = member?.user || client?.users?.cache?.get(userId) || null;
+        if (!user && client?.users?.fetch) {
+            user = await Promise.race([
+                client.users.fetch(userId).catch(() => null),
+                new Promise(r => setTimeout(() => r(null), 2500))
+            ]);
+        }
+        if (member?.displayName) name = member.displayName;
+        else if (user?.globalName) name = user.globalName;
+        else if (user?.username) name = user.username;
+        if (user?.displayAvatarURL) {
+            avatarUrl = user.displayAvatarURL({ extension: 'png', size: 256 });
+        }
+    } catch (_) {}
+    return { id: String(userId), name, avatarUrl };
+}
+
+function resolveGiveawayPrizeOnEnd(g, forceRepick = false) {
+    if (!g) return '';
+    if (!g.randomGift) return g.prize || 'Faction Prize';
+    if (g.selectedPrize && !forceRepick) return g.selectedPrize;
+    const defaultPool = ['50x Xanax', '10x Feathery Hotel Coupon', '5x Donator Pack', '$25,000,000 Cash', '25x Erotic DVD'];
+    if (Array.isArray(g.prizePool) && g.prizePool.length > 0) {
+        g.selectedPrize = g.prizePool[Math.floor(Math.random() * g.prizePool.length)];
+    } else if (/^(random|mystery|mystery gift|surprise)$/i.test(String(g.prize || '').trim())) {
+        g.selectedPrize = defaultPool[Math.floor(Math.random() * defaultPool.length)];
+    } else {
+        g.selectedPrize = g.prize || 'Mystery Gift';
+    }
+    return g.selectedPrize;
+}
+
+function buildGiveawayMessageContent(g) {
+    if (!g) return '';
+    if (!g.ended) {
+        return g.randomGift
+            ? `🎁 **MYSTERY GIFT GIVEAWAY!** Hosted by <@${g.hostId}> — Enter to unwrap!`
+            : `🎄 **HOLIDAY GIVEAWAY!** Hosted by <@${g.hostId}>`;
+    }
+    const finalPrize = g.selectedPrize || g.prize;
+    if (Array.isArray(g.winners) && g.winners.length > 0) {
+        const pings = g.winners.map(w => `<@${w}>`).join(', ');
+        return `🏆 **GIVEAWAY ENDED!** Congratulations ${pings}!` + (g.randomGift ? ` Unwrapped: **${finalPrize}**` : '');
+    }
+    return `⚠️ **GIVEAWAY ENDED!** No entries were recorded.` + (g.randomGift ? ` (Prize: **${finalPrize}**)` : '');
+}
+
 async function endGiveaway(gId, client = null) {
     const g = activeGiveaways[gId];
     if (!g || g.ended) return;
@@ -32094,6 +32153,7 @@ async function endGiveaway(gId, client = null) {
         }
     }
     g.winners = winners;
+    const revealedPrize = resolveGiveawayPrizeOnEnd(g, true);
     saveGiveaways();
 
     const dClient = client || getAnyActiveDiscordClient();
@@ -32102,23 +32162,33 @@ async function endGiveaway(gId, client = null) {
     try {
         const chan = dClient.channels.cache.get(g.channelId) || await dClient.channels.fetch(g.channelId).catch(() => null);
         if (!chan || !chan.isTextBased()) return;
+        const guild = chan.guild || (g.guildId ? dClient.guilds?.cache?.get(g.guildId) : null);
+
+        const hostVis = await resolveDiscordUserVisual(dClient, g.hostId, g.hostDisplayName || g.hostUsername || 'Host', guild);
+        if (hostVis.avatarUrl) g.hostAvatarUrl = hostVis.avatarUrl;
+        const winnerVisuals = await Promise.all(winners.map(w => resolveDiscordUserVisual(dClient, w, `User ${w}`, guild)));
 
         if (g.messageId) {
             const msg = await chan.messages.fetch(g.messageId).catch(() => null);
             if (msg) {
                 let updated = false;
                 try {
-                    const winnerNames = winners.map(w => dClient.users?.cache?.get(w)?.username || `User ${w}`).join(', ');
+                    const winnerNames = winnerVisuals.map(w => w.name).join(', ');
                     const png = await fridayCards.renderGiveawayCard({
                         prize: g.prize,
+                        selectedPrize: revealedPrize,
+                        randomGift: !!g.randomGift,
                         winnersCount: g.winnersCount || 1,
-                        hostName: g.hostUsername || 'Host',
+                        hostName: hostVis.name,
+                        hostAvatarUrl: hostVis.avatarUrl || g.hostAvatarUrl || '',
                         entriesCount: Array.isArray(g.entries) ? g.entries.length : 0,
                         endsAt: g.endsAt,
                         ended: true,
+                        winners: winnerVisuals,
                         winnersText: winnerNames
                     });
                     await msg.edit({
+                        content: buildGiveawayMessageContent(g),
                         files: [{ attachment: png, name: 'giveaway-ended.png' }],
                         attachments: [],
                         embeds: [],
@@ -32130,6 +32200,7 @@ async function endGiveaway(gId, client = null) {
                 }
                 if (!updated) {
                     await msg.edit({
+                        content: buildGiveawayMessageContent(g),
                         embeds: [sanitizeEmbed(buildEndedGiveawayEmbed(g))],
                         components: buildEndedGiveawayButtons(g)
                     }).catch(() => {});
@@ -32140,11 +32211,11 @@ async function endGiveaway(gId, client = null) {
         if (winners.length > 0) {
             const winnerPings = winners.map(w => `<@${w}>`).join(' ');
             await chan.send({
-                content: `🎉 **GIVEAWAY CONCLUDED!**\nCongratulations ${winnerPings}! You won **${g.prize}** (hosted by <@${g.hostId}>)! 🥳`
+                content: `🎉 **GIVEAWAY CONCLUDED!**\nCongratulations ${winnerPings}! You won **${revealedPrize}** (hosted by <@${g.hostId}>)! 🥳`
             }).catch(() => {});
         } else {
             await chan.send({
-                content: `⚠️ **GIVEAWAY CONCLUDED:** The giveaway for **${g.prize}** ended with no entries.`
+                content: `⚠️ **GIVEAWAY CONCLUDED:** The giveaway for **${revealedPrize}** ended with no entries.`
             }).catch(() => {});
         }
     } catch(err) {
@@ -32152,7 +32223,7 @@ async function endGiveaway(gId, client = null) {
     }
 }
 
-async function launchGiveaway(interaction, prize, durationStr, winnersCount) {
+async function launchGiveaway(interaction, prize, durationStr, winnersCount, randomGift = false) {
     if (!interaction.deferred && !interaction.replied) {
         await interaction.deferReply({ ephemeral: true }).catch(() => {});
     }
@@ -32176,6 +32247,11 @@ async function launchGiveaway(interaction, prize, durationStr, winnersCount) {
 
     const giveawayId = `gw_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
     const endsAt = Date.now() + durationMs;
+    const prizePool = (randomGift && String(prize || '').includes(','))
+        ? String(prize).split(',').map(s => s.trim()).filter(Boolean)
+        : [];
+    const hostDisplayName = interaction.member?.displayName || interaction.user.globalName || interaction.user.username;
+    const hostAvatarUrl = interaction.user?.displayAvatarURL ? interaction.user.displayAvatarURL({ extension: 'png', size: 256 }) : '';
 
     const giveaway = {
         id: giveawayId,
@@ -32183,7 +32259,12 @@ async function launchGiveaway(interaction, prize, durationStr, winnersCount) {
         guildId: interaction.guildId,
         hostId: interaction.user.id,
         hostUsername: interaction.user.username,
+        hostDisplayName,
+        hostAvatarUrl,
         prize,
+        randomGift: !!randomGift,
+        prizePool,
+        selectedPrize: '',
         winnersCount: Math.max(1, Math.min(20, parseInt(winnersCount, 10) || 1)),
         durationMs,
         createdAt: Date.now(),
@@ -32203,17 +32284,20 @@ async function launchGiveaway(interaction, prize, durationStr, winnersCount) {
         }
 
         let msg;
+        const msgContent = buildGiveawayMessageContent(giveaway);
         try {
             const png = await fridayCards.renderGiveawayCard({
                 prize: giveaway.prize,
+                randomGift: giveaway.randomGift,
                 winnersCount: giveaway.winnersCount,
-                hostName: giveaway.hostUsername || interaction.user.username,
+                hostName: hostDisplayName,
+                hostAvatarUrl,
                 entriesCount: 0,
                 endsAt: giveaway.endsAt,
                 ended: false
             });
             msg = await channel.send({
-                content: `🎉 **NEW GIVEAWAY!** Hosted by <@${interaction.user.id}>`,
+                content: msgContent,
                 files: [{ attachment: png, name: 'giveaway.png' }],
                 embeds: [],
                 components
@@ -32221,7 +32305,7 @@ async function launchGiveaway(interaction, prize, durationStr, winnersCount) {
         } catch (cardErr) {
             console.error('[GiveawayLaunchCard]', cardErr.message);
             msg = await channel.send({
-                content: `🎉 **NEW GIVEAWAY!** Hosted by <@${interaction.user.id}>`,
+                content: msgContent,
                 embeds: [sanitizeEmbed(embed)],
                 components
             });
@@ -32231,7 +32315,9 @@ async function launchGiveaway(interaction, prize, durationStr, winnersCount) {
         activeGiveaways[giveawayId] = giveaway;
         saveGiveaways();
 
-        return await replyNotice(`✅ Your giveaway for **${prize}** has been posted!`);
+        return await replyNotice(randomGift
+            ? `✅ Your **Mystery Gift** giveaway has been posted!`
+            : `✅ Your giveaway for **${prize}** has been posted!`);
     } catch(err) {
         console.error("[Giveaway Launch Error]", err.message);
         return await replyNotice(`⚠️ Failed to launch giveaway: ${err.message}`);
@@ -35037,17 +35123,25 @@ function setupSlashBotEvents(bot, token) {
                 }
                 const userId = interaction.user.id;
                 const existingIdx = g.entries.indexOf(userId);
+                const displayPrize = (g.randomGift && !g.ended) ? 'Mystery Gift' : (g.selectedPrize || g.prize);
                 const updateGiveawayMsg = async () => {
                     try {
+                        const hostVis = g.hostAvatarUrl
+                            ? { name: g.hostDisplayName || g.hostUsername || 'Host', avatarUrl: g.hostAvatarUrl }
+                            : await resolveDiscordUserVisual(interaction.client, g.hostId, g.hostDisplayName || g.hostUsername || 'Host', interaction.guild);
+                        if (hostVis.avatarUrl) g.hostAvatarUrl = hostVis.avatarUrl;
                         const png = await fridayCards.renderGiveawayCard({
                             prize: g.prize,
+                            randomGift: !!g.randomGift,
                             winnersCount: g.winnersCount || 1,
-                            hostName: g.hostUsername || 'Host',
+                            hostName: hostVis.name,
+                            hostAvatarUrl: hostVis.avatarUrl || '',
                             entriesCount: g.entries.length,
                             endsAt: g.endsAt,
                             ended: false
                         });
                         await interaction.message.edit({
+                            content: buildGiveawayMessageContent(g),
                             files: [{ attachment: png, name: 'giveaway.png' }],
                             attachments: [],
                             embeds: [],
@@ -35058,6 +35152,7 @@ function setupSlashBotEvents(bot, token) {
                         console.error('[GiveawayEntryCard]', cardErr.message);
                     }
                     await interaction.message.edit({
+                        content: buildGiveawayMessageContent(g),
                         embeds: [sanitizeEmbed(buildGiveawayEmbed(g))],
                         components: buildGiveawayButtons(g)
                     }).catch(() => {});
@@ -35067,7 +35162,7 @@ function setupSlashBotEvents(bot, token) {
                     saveGiveaways();
                     await updateGiveawayMsg();
                     return interaction.reply({
-                        content: `👋 You left the giveaway for **${g.prize}**. Click "Enter" anytime if you want to re-enter!`,
+                        content: `👋 You left the giveaway for **${displayPrize}**. Click "Enter" anytime if you want to re-enter!`,
                         ephemeral: true
                     }).catch(() => {});
                 } else {
@@ -35075,7 +35170,7 @@ function setupSlashBotEvents(bot, token) {
                     saveGiveaways();
                     await updateGiveawayMsg();
                     return interaction.reply({
-                        content: `🎉 You're entered in the giveaway for **${g.prize}**! Good luck!`,
+                        content: `🎉 You're entered in the giveaway for **${displayPrize}**! Good luck!`,
                         ephemeral: true
                     }).catch(() => {});
                 }
@@ -35088,13 +35183,14 @@ function setupSlashBotEvents(bot, token) {
                 if (!g) {
                     return interaction.reply({ content: '⚠️ Giveaway not found.', ephemeral: true }).catch(() => {});
                 }
+                const displayPrize = (g.randomGift && !g.ended) ? 'Mystery Gift' : (g.selectedPrize || g.prize);
                 if (!Array.isArray(g.entries) || g.entries.length === 0) {
-                    return interaction.reply({ content: `👥 No participants have entered the giveaway for **${g.prize}** yet. Be the first!`, ephemeral: true }).catch(() => {});
+                    return interaction.reply({ content: `👥 No participants have entered the giveaway for **${displayPrize}** yet. Be the first!`, ephemeral: true }).catch(() => {});
                 }
                 const entriesList = g.entries.slice(0, 50).map(uId => `<@${uId}>`).join(', ');
                 const moreCount = g.entries.length > 50 ? ` and **${g.entries.length - 50}** more` : '';
                 return interaction.reply({
-                    content: `👥 **Current Participants (${g.entries.length}) for ${g.prize}:**\n${entriesList}${moreCount}`,
+                    content: `👥 **Current Participants (${g.entries.length}) for ${displayPrize}:**\n${entriesList}${moreCount}`,
                     ephemeral: true
                 }).catch(() => {});
             }
@@ -35112,7 +35208,8 @@ function setupSlashBotEvents(bot, token) {
                 if (!isHost && !isAdmin) {
                     return interaction.reply({ content: `⚠️ Only the giveaway host (<@${g.hostId}>) or a server administrator can end this giveaway.`, ephemeral: true }).catch(() => {});
                 }
-                await interaction.reply({ content: `⏹️ Ending giveaway for **${g.prize}**...`, ephemeral: true }).catch(() => {});
+                const displayPrize = (g.randomGift && !g.ended) ? 'Mystery Gift' : (g.selectedPrize || g.prize);
+                await interaction.reply({ content: `⏹️ Ending giveaway for **${displayPrize}**...`, ephemeral: true }).catch(() => {});
                 await endGiveaway(gId, interaction.client);
                 return;
             }
@@ -35134,13 +35231,40 @@ function setupSlashBotEvents(bot, token) {
                     return interaction.reply({ content: '⚠️ No entries exist to reroll a winner from.', ephemeral: true }).catch(() => {});
                 }
                 const newWinner = g.entries[Math.floor(Math.random() * g.entries.length)];
-                if (!Array.isArray(g.winners)) g.winners = [];
-                g.winners.push(newWinner);
+                g.winners = [newWinner];
+                const revealedPrize = resolveGiveawayPrizeOnEnd(g, true);
                 saveGiveaways();
+
+                try {
+                    const hostVis = await resolveDiscordUserVisual(interaction.client, g.hostId, g.hostDisplayName || g.hostUsername || 'Host', interaction.guild);
+                    const winVis = await resolveDiscordUserVisual(interaction.client, newWinner, `User ${newWinner}`, interaction.guild);
+                    const png = await fridayCards.renderGiveawayCard({
+                        prize: g.prize,
+                        selectedPrize: revealedPrize,
+                        randomGift: !!g.randomGift,
+                        winnersCount: g.winnersCount || 1,
+                        hostName: hostVis.name,
+                        hostAvatarUrl: hostVis.avatarUrl || g.hostAvatarUrl || '',
+                        entriesCount: g.entries.length,
+                        endsAt: g.endsAt,
+                        ended: true,
+                        winners: [winVis],
+                        winnersText: winVis.name
+                    });
+                    await interaction.message.edit({
+                        content: buildGiveawayMessageContent(g),
+                        files: [{ attachment: png, name: 'giveaway-ended.png' }],
+                        attachments: [],
+                        embeds: [],
+                        components: buildEndedGiveawayButtons(g)
+                    }).catch(() => {});
+                } catch (rerollCardErr) {
+                    console.error('[GiveawayRerollCard]', rerollCardErr.message);
+                }
 
                 if (interaction.channel && interaction.channel.isTextBased()) {
                     await interaction.channel.send({
-                        content: `🎲 **GIVEAWAY REROLL!**\nNew Winner for **${g.prize}**: <@${newWinner}>! Congratulations! 🥳 (Rerolled by <@${interaction.user.id}>)`
+                        content: `🎲 **GIVEAWAY REROLL!**\nNew Winner for **${revealedPrize}**: <@${newWinner}>! Congratulations! 🥳 (Rerolled by <@${interaction.user.id}>)`
                     }).catch(() => {});
                 }
                 return interaction.reply({ content: `🎲 New winner <@${newWinner}> picked and announced!`, ephemeral: true }).catch(() => {});
@@ -37030,9 +37154,10 @@ function setupSlashBotEvents(bot, token) {
             const prize = (interaction.options.getString('prize') || '').trim();
             const duration = (interaction.options.getString('duration') || '').trim();
             const winners = interaction.options.getInteger('winners') || 1;
+            const randomGift = interaction.options.getBoolean('random_gift') || false;
 
             if (prize && duration) {
-                return await launchGiveaway(interaction, prize, duration, winners);
+                return await launchGiveaway(interaction, prize, duration, winners, randomGift);
             }
 
             // If parameters were omitted, prompt with interactive modal

@@ -980,59 +980,287 @@ async function renderBazaarCard(opts) {
     return fce.renderCardToPng(svg, { width: 820, height: 455, scale: 2 });
 }
 
-// ── 12. GIVEAWAY CARD (/giveaway, 820x380) ───────────────────────────────────
+// ── 12. GIVEAWAY CARD (/giveaway, 820x410 Christmas Fairy Lights Ornament) ────
 async function renderGiveawayCard(opts) {
     const {
         prize = 'Faction Prize',
+        selectedPrize = '',
+        randomGift = false,
         winnersCount = 1,
         hostName = 'Host',
+        hostAvatarUrl = '',
         entriesCount = 0,
         endsAt = Date.now(),
         ended = false,
+        winners = [], // [{ id, name, avatarUrl }]
         winnersText = ''
     } = opts;
 
-    const hasWinners = ended && winnersText && winnersText.length > 0;
-    const accent = ended ? (hasWinners ? '#22C55E' : '#F59E0B') : '#A855F7';
-    const pillText = ended ? 'CONCLUDED' : 'LIVE GIVEAWAY';
-    const pill = fce.drawPill({
-        x: 792, y: 36, align: 'right', text: pillText, color: accent,
-        bg: ended ? (hasWinners ? 'rgba(34,197,94,0.14)' : 'rgba(245,158,11,0.14)') : 'rgba(168,85,247,0.14)',
-        border: ended ? (hasWinners ? 'rgba(34,197,94,0.4)' : 'rgba(245,158,11,0.4)') : 'rgba(168,85,247,0.4)'
+    const W = 820, H = 410;
+    const cx = 643, cy = 240, R = 112;
+
+    // Resolve host avatar (force PNG)
+    const hostAvData = await fce.fetchAvatarBase64(hostAvatarUrl, hostName);
+    const hostAv = fce.drawAvatar({ x: 34, y: 185, size: 38, avatar: hostAvData, accent: '#D4AF37', clipId: 'gwHostClip' });
+
+    // Resolve winner avatars if ended
+    let winnerAvatars = [];
+    if (ended && Array.isArray(winners) && winners.length > 0) {
+        const topWinners = winners.slice(0, 3);
+        winnerAvatars = await Promise.all(topWinners.map(async (w, idx) => {
+            const av = await fce.fetchAvatarBase64(w.avatarUrl || '', w.name || 'Winner');
+            return { ...w, av, clipId: `gwWinClip${idx}` };
+        }));
+    }
+
+    // Fairy lights catenary wires & 18 teardrop LED bulbs across y=0..52
+    const wirePath = 'M 0,10 Q 102,48 205,12 Q 307,48 410,10 Q 512,48 615,12 Q 717,48 820,10';
+    const evalQuad = (p0, p1, p2, t) => ({
+        x: (1 - t) * (1 - t) * p0.x + 2 * (1 - t) * t * p1.x + t * t * p2.x,
+        y: (1 - t) * (1 - t) * p0.y + 2 * (1 - t) * t * p1.y + t * t * p2.y
     });
+    const arcs = [
+        [{ x: 0, y: 10 }, { x: 102, y: 48 }, { x: 205, y: 12 }],
+        [{ x: 205, y: 12 }, { x: 307, y: 48 }, { x: 410, y: 10 }],
+        [{ x: 410, y: 10 }, { x: 512, y: 48 }, { x: 615, y: 12 }],
+        [{ x: 615, y: 12 }, { x: 717, y: 48 }, { x: 820, y: 10 }]
+    ];
+    const bulbPoints = [];
+    arcs.forEach((arc, ai) => {
+        const ts = ai % 2 === 0 ? [0.16, 0.38, 0.62, 0.84] : [0.14, 0.36, 0.58, 0.78, 0.94];
+        ts.forEach(t => bulbPoints.push(evalQuad(arc[0], arc[1], arc[2], t)));
+    });
+    const bulbsSvg = bulbPoints.map(pt => {
+        const bx = pt.x.toFixed(1), by = pt.y.toFixed(1);
+        return `
+            <circle cx="${bx}" cy="${(Number(by) + 7).toFixed(1)}" r="12" fill="url(#gwBulbGlow)" opacity="0.72"/>
+            <rect x="${(Number(bx) - 2).toFixed(1)}" y="${by}" width="4" height="4" rx="1" fill="#4B4232"/>
+            <path d="M ${bx},${(Number(by) + 3).toFixed(1)} C ${(Number(bx) + 4.5).toFixed(1)},${(Number(by) + 6).toFixed(1)} ${(Number(bx) + 3.5).toFixed(1)},${(Number(by) + 12.5).toFixed(1)} ${bx},${(Number(by) + 13.5).toFixed(1)} C ${(Number(bx) - 3.5).toFixed(1)},${(Number(by) + 12.5).toFixed(1)} ${(Number(bx) - 4.5).toFixed(1)},${(Number(by) + 6).toFixed(1)} ${bx},${(Number(by) + 3).toFixed(1)} Z" fill="#FEF08A" stroke="#F59E0B" stroke-width="0.6"/>
+        `;
+    }).join('');
 
-    const cleanPrize = fce.stripEmojis(prize);
-    const prizeSize = cleanPrize.length > 28 ? 28 : 36;
-    const remSec = Math.max(0, Math.floor((endsAt - Date.now()) / 1000));
-    const timeLabel = ended ? 'Ended' : (remSec > 0 ? fce.formatDuration(remSec) : 'Drawing...');
+    // Subtle snowy bokeh (16 circles)
+    const bokehData = [
+        [52, 72, 4, 0.05, '#FFFFFF'], [138, 118, 7, 0.04, '#FFFFFF'], [265, 64, 3, 0.06, '#FDE047'],
+        [388, 92, 9, 0.04, '#FFFFFF'], [470, 56, 5, 0.05, '#FDE047'], [540, 88, 6, 0.04, '#FFFFFF'],
+        [755, 78, 8, 0.05, '#FDE047'], [790, 140, 4, 0.05, '#FFFFFF'], [48, 322, 6, 0.04, '#FFFFFF'],
+        [195, 340, 3, 0.06, '#FDE047'], [320, 224, 5, 0.04, '#FFFFFF'], [452, 318, 8, 0.05, '#FDE047'],
+        [496, 175, 4, 0.05, '#FFFFFF'], [774, 344, 7, 0.05, '#FFFFFF'], [515, 366, 5, 0.05, '#FDE047'],
+        [788, 260, 3, 0.05, '#FFFFFF']
+    ];
+    const bokehSvg = bokehData.map(([x, y, r, op, col]) =>
+        `<circle cx="${x}" cy="${y}" r="${r}" fill="${col}" opacity="${op}"/>`
+    ).join('');
 
-    const kpi1 = fce.drawKpiTile({ x: 28, y: 186, w: 244, h: 82, label: 'WINNERS', value: `${winnersCount}`, sub: winnersCount === 1 ? 'Single winner draw' : 'Multi-winner draw', valueColor: '#A855F7' });
-    const kpi2 = fce.drawKpiTile({ x: 288, y: 186, w: 244, h: 82, label: 'TOTAL ENTRIES', value: `${entriesCount}`, sub: 'Verified participants', valueColor: '#38BDF8' });
-    const kpi3 = fce.drawKpiTile({ x: 548, y: 186, w: 244, h: 82, label: ended ? 'STATUS' : 'TIME REMAINING', value: timeLabel, sub: ended ? 'Giveaway closed' : 'Click Enter below', valueColor: accent });
+    // Left column text & state
+    const headerLabel = randomGift ? 'MYSTERY HOLIDAY GIVEAWAY' : 'FACTION GIVEAWAY';
+    const unwrappedPill = (randomGift && ended)
+        ? fce.drawPill({ x: 268, y: 69, text: 'UNWRAPPED', color: '#14161B', bg: '#EAB308', border: '#FDE047', fontSize: 10.5, height: 22 })
+        : null;
 
-    const footerBannerTitle = ended ? (hasWinners ? 'WINNERS DRAWN' : 'NO ENTRIES') : 'HOW TO PARTICIPATE';
-    const footerBannerBody = ended
-        ? (hasWinners ? `Congratulations: ${fce.stripEmojis(winnersText)}` : 'This giveaway concluded with 0 participants.')
-        : `Hosted by ${fce.stripEmojis(hostName)} — Click the Enter Giveaway button below!`;
+    const isHiddenMystery = randomGift && !ended;
+    const rawPrize = isHiddenMystery ? 'Mystery Gift' : (selectedPrize || prize || 'Faction Prize');
+    const cleanPrize = fce.stripEmojis(rawPrize) || 'Holiday Gift';
+    const prizeSize = isHiddenMystery ? 44 : (cleanPrize.length > 24 ? 32 : (cleanPrize.length > 16 ? 38 : 44));
+    const prizeColor = isHiddenMystery ? '#FDE68A' : '#FFFFFF';
+    const mysterySub = isHiddenMystery
+        ? `<text x="34" y="164" fill="#9CA3AF" font-family="Inter, sans-serif" font-size="14" font-weight="500">Unwraps when giveaway ends</text>`
+        : '';
 
-    const body = `
-        <text x="28" y="54" fill="#8B949E" font-family="Inter, sans-serif" font-size="13" font-weight="700" letter-spacing="1.4">FACTION GIVEAWAY</text>
-        ${pill.svg}
+    // 3 Compact Frosted Stat Tiles (y: 256, height 48, 12px gap)
+    const oddsVal = entriesCount > 0 ? `${Math.min(100, Math.round((winnersCount / entriesCount) * 100))}% Odds` : 'Live';
+    const tile3Text = ended ? 'Ended' : oddsVal;
+    const tile3Color = ended ? '#22C55E' : '#F59E0B';
+    const drawStatTile = (tx, label, col) => `
+        <rect x="${tx}" y="256" width="138" height="48" rx="10" fill="#1A1E28" stroke="#2F3545" stroke-width="1"/>
+        <text x="${tx + 69}" y="285" text-anchor="middle" fill="${col}" font-family="Inter, sans-serif" font-size="15" font-weight="700">${fce.escXml(label)}</text>
+    `;
+    const tilesSvg = [
+        drawStatTile(34, `${entriesCount} ${entriesCount === 1 ? 'Entry' : 'Entries'}`, '#F3F4F6'),
+        drawStatTile(184, `${winnersCount} ${winnersCount === 1 ? 'Winner' : 'Winners'}`, '#F3F4F6'),
+        drawStatTile(334, tile3Text, tile3Color)
+    ].join('');
 
-        <text x="28" y="114" fill="#FFFFFF" font-family="Inter, sans-serif" font-size="${prizeSize}" font-weight="700">${fce.escXml(cleanPrize.slice(0, 38))}</text>
-        <text x="28" y="144" fill="#9CA3AF" font-family="Inter, sans-serif" font-size="14" font-weight="500">Hosted by ${fce.escXml(fce.stripEmojis(hostName).slice(0, 28))}</text>
-
-        ${kpi1}${kpi2}${kpi3}
-
-        <rect x="28" y="284" width="764" height="58" rx="10" fill="#1B1F27" stroke="#262A34" stroke-width="1"/>
-        <text x="46" y="306" fill="${accent}" font-family="Inter, sans-serif" font-size="11.5" font-weight="700" letter-spacing="1.1">${footerBannerTitle}</text>
-        <text x="46" y="328" fill="#F3F4F6" font-family="Inter, sans-serif" font-size="13.5" font-weight="600">${fce.escXml(footerBannerBody.slice(0, 82))}</text>
-
-        <text x="28" y="364" fill="#6E7681" font-family="Inter, sans-serif" font-size="12" font-weight="500">F.R.I.D.A.Y. • Faction Giveaway Engine</text>
+    // Ornament hanging string, bow, cap, glass body, sparkles
+    const sparkle = (sx, sy, sr) => `
+        <path d="M ${sx},${sy - sr} Q ${sx},${sy} ${sx + sr},${sy} Q ${sx},${sy} ${sx},${sy + sr} Q ${sx},${sy} ${sx - sr},${sy} Q ${sx},${sy} ${sx},${sy - sr} Z" fill="#FDE68A" opacity="0.85"/>
+    `;
+    const ornamentShellSvg = `
+        <line x1="${cx}" y1="0" x2="${cx}" y2="114" stroke="#D4AF37" stroke-width="2"/>
+        <!-- Gold ribbon bow at y=110 -->
+        <path d="M ${cx},110 C ${cx - 18},98 ${cx - 26},114 ${cx},113 C ${cx + 26},114 ${cx + 18},98 ${cx},110 Z" fill="#D4AF37" stroke="#FEF08A" stroke-width="0.8"/>
+        <path d="M ${cx - 3},112 L ${cx - 12},124 L ${cx - 4},121 Z M ${cx + 3},112 L ${cx + 12},124 L ${cx + 4},121 Z" fill="#B45309"/>
+        <!-- Metallic gold cap -->
+        <rect x="${cx - 14}" y="116" width="28" height="14" rx="3" fill="url(#gwGoldCap)" stroke="#FEF08A" stroke-width="0.8"/>
+        <!-- Outer glow & glass ornament -->
+        <circle cx="${cx}" cy="${cy}" r="${R + 6}" fill="none" stroke="rgba(234,179,8,0.18)" stroke-width="8"/>
+        <circle cx="${cx}" cy="${cy}" r="${R}" fill="url(#gwOrnamentGlass)" stroke="#EAB308" stroke-width="2.5"/>
+        <!-- Specular highlight arc -->
+        <path d="M ${cx - 76},${cy - 54} A ${R - 14} ${R - 14} 0 0 1 ${cx - 18},${cy - 92}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="4" stroke-linecap="round"/>
+        ${sparkle(cx - 88, cy - 36, 5)}
+        ${sparkle(cx + 84, cy - 62, 6)}
+        ${sparkle(cx + 76, cy + 72, 4.5)}
     `;
 
-    const svg = fce.buildCardShell({ width: 820, height: 380, accentColor: accent, body });
-    return fce.renderCardToPng(svg, { width: 820, height: 380, scale: 2 });
+    // Ornament interior (3 states)
+    let ornamentInnerSvg = '';
+    let ornamentDefs = '';
+    const remSec = Math.max(0, Math.floor((endsAt - Date.now()) / 1000));
+    const cdText = remSec > 0 ? fce.formatDuration(remSec) : 'Drawing...';
+
+    if (ended) {
+        if (winnerAvatars.length === 1) {
+            const w = winnerAvatars[0];
+            const wAv = fce.drawAvatar({ x: cx - 42, y: 152, size: 84, avatar: w.av, accent: '#FACC15', clipId: w.clipId });
+            ornamentDefs += wAv.clipDef;
+            const cleanWName = fce.stripEmojis(w.name || 'Winner').slice(0, 16);
+            const winPill = fce.drawPill({ x: cx, y: 298, align: 'center', text: 'WINNER', color: '#14161B', bg: '#EAB308', border: '#FDE047', fontSize: 12, height: 24 });
+            ornamentInnerSvg = `
+                ${wAv.svg}
+                <circle cx="${cx}" cy="194" r="43.5" fill="none" stroke="#FACC15" stroke-width="2.5"/>
+                ${sparkle(cx + 34, 160, 7)}
+                <text x="${cx}" y="268" text-anchor="middle" fill="#FFFFFF" font-family="Inter, sans-serif" font-size="21" font-weight="700">${fce.escXml(cleanWName)}</text>
+                ${winPill.svg}
+                <text x="${cx}" y="338" text-anchor="middle" fill="#9CA3AF" font-family="Inter, sans-serif" font-size="11" font-weight="600" letter-spacing="1.2">CONCLUDED</text>
+            `;
+        } else if (winnerAvatars.length > 1) {
+            const count = winnerAvatars.length;
+            const startX = cx - ((count - 1) * 34) / 2 - 29;
+            const avSvgs = winnerAvatars.map((w, i) => {
+                const ax = startX + i * 34;
+                const wAv = fce.drawAvatar({ x: ax, y: 164, size: 58, avatar: w.av, accent: '#FACC15', clipId: w.clipId });
+                ornamentDefs += wAv.clipDef;
+                return `${wAv.svg}<circle cx="${ax + 29}" cy="193" r="30" fill="none" stroke="#FACC15" stroke-width="2"/>`;
+            }).join('');
+            const labelNames = fce.stripEmojis(winnersText || `${winners.length} Winners`).slice(0, 18);
+            const winPill = fce.drawPill({ x: cx, y: 298, align: 'center', text: `${winners.length} WINNERS`, color: '#14161B', bg: '#EAB308', border: '#FDE047', fontSize: 12, height: 24 });
+            ornamentInnerSvg = `
+                ${avSvgs}
+                <text x="${cx}" y="268" text-anchor="middle" fill="#FFFFFF" font-family="Inter, sans-serif" font-size="18" font-weight="700">${fce.escXml(labelNames)}</text>
+                ${winPill.svg}
+                <text x="${cx}" y="338" text-anchor="middle" fill="#9CA3AF" font-family="Inter, sans-serif" font-size="11" font-weight="600" letter-spacing="1.2">CONCLUDED</text>
+            `;
+        } else {
+            const noPill = fce.drawPill({ x: cx, y: 298, align: 'center', text: 'NO ENTRIES', color: '#14161B', bg: '#F59E0B', border: '#FDE047', fontSize: 12, height: 24 });
+            ornamentInnerSvg = `
+                <circle cx="${cx}" cy="194" r="40" fill="#1E222B" stroke="#4B5563" stroke-width="2"/>
+                <text x="${cx}" y="206" text-anchor="middle" fill="#9CA3AF" font-family="Inter, sans-serif" font-size="32" font-weight="700">-</text>
+                <text x="${cx}" y="268" text-anchor="middle" fill="#D1D5DB" font-family="Inter, sans-serif" font-size="18" font-weight="700">0 Participants</text>
+                ${noPill.svg}
+                <text x="${cx}" y="338" text-anchor="middle" fill="#9CA3AF" font-family="Inter, sans-serif" font-size="11" font-weight="600" letter-spacing="1.2">CONCLUDED</text>
+            `;
+        }
+    } else if (randomGift) {
+        // Active + Random Gift: Crimson & Gold Unopened Wrapped Present
+        const gx = cx - 41, gy = 166;
+        ornamentInnerSvg = `
+            <!-- Soft glow behind present -->
+            <circle cx="${cx}" cy="202" r="50" fill="rgba(253,224,71,0.10)"/>
+            <!-- Crimson gift box body -->
+            <rect x="${gx + 4}" y="${gy + 18}" width="74" height="58" rx="6" fill="url(#gwCrimsonBox)" stroke="#7F1D1D" stroke-width="1"/>
+            <!-- Vertical gold satin ribbon on box -->
+            <rect x="${cx - 7}" y="${gy + 18}" width="14" height="58" fill="url(#gwGoldRibbon)"/>
+            <!-- Horizontal gold satin ribbon on box -->
+            <rect x="${gx + 4}" y="${gy + 41}" width="74" height="12" fill="url(#gwGoldRibbon)"/>
+            <!-- Shadow under lid -->
+            <rect x="${gx + 4}" y="${gy + 18}" width="74" height="5" fill="rgba(0,0,0,0.35)"/>
+            <!-- Overhanging crimson lid -->
+            <rect x="${gx}" y="${gy + 4}" width="82" height="16" rx="4" fill="#B91C1C" stroke="#FCA5A5" stroke-width="0.6"/>
+            <!-- Gold ribbon across lid -->
+            <rect x="${cx - 7}" y="${gy + 4}" width="14" height="16" fill="url(#gwGoldRibbon)"/>
+            <!-- Lush symmetrical gold bow on top of lid -->
+            <path d="M ${cx},${gy + 4} C ${cx - 22},${gy - 14} ${cx - 32},${gy + 4} ${cx - 4},${gy + 5} Z" fill="url(#gwGoldRibbon)" stroke="#FEF08A" stroke-width="0.7"/>
+            <path d="M ${cx},${gy + 4} C ${cx + 22},${gy - 14} ${cx + 32},${gy + 4} ${cx + 4},${gy + 5} Z" fill="url(#gwGoldRibbon)" stroke="#FEF08A" stroke-width="0.7"/>
+            <circle cx="${cx}" cy="${gy + 4}" r="5.5" fill="#FEF08A" stroke="#B45309" stroke-width="1"/>
+            <!-- Subtle ? shimmer -->
+            <text x="${cx + 32}" y="${gy + 10}" fill="#FEF08A" font-family="Inter, sans-serif" font-size="16" font-weight="800" opacity="0.9">?</text>
+            ${sparkle(cx - 46, gy + 16, 5)}
+            ${sparkle(cx + 48, gy + 56, 4.5)}
+            <!-- Countdown below present -->
+            <text x="${cx}" y="282" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="24" font-weight="700">${fce.escXml(cdText)}</text>
+            <text x="${cx}" y="303" text-anchor="middle" fill="#FDE68A" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="1.4">UNWRAPS SOON</text>
+        `;
+    } else {
+        // Active + Normal Giveaway: Gold clock/gift icon + large countdown + LIVE pill
+        const livePill = fce.drawPill({ x: cx, y: 294, align: 'center', text: 'LIVE', color: '#14161B', bg: '#EAB308', border: '#FDE047', fontSize: 11.5, height: 22 });
+        ornamentInnerSvg = `
+            ${fce.drawVectorIcon('clock', cx - 13, 174, 26, '#FDE68A')}
+            <text x="${cx}" y="246" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="32" font-weight="700">${fce.escXml(cdText)}</text>
+            <text x="${cx}" y="272" text-anchor="middle" fill="#FDE68A" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">TIME LEFT</text>
+            ${livePill.svg}
+        `;
+    }
+
+    const defs = `
+        <linearGradient id="gwWinterBg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#0E1118"/>
+            <stop offset="100%" stop-color="#14161B"/>
+        </linearGradient>
+        <radialGradient id="gwBulbGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.75"/>
+            <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="gwOrnamentGlass" cx="38%" cy="32%" r="68%">
+            <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.22"/>
+            <stop offset="65%" stop-color="#1A150D" stop-opacity="0.75"/>
+            <stop offset="100%" stop-color="#0E1118" stop-opacity="0.92"/>
+        </radialGradient>
+        <linearGradient id="gwGoldCap" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#B45309"/>
+            <stop offset="50%" stop-color="#FDE68A"/>
+            <stop offset="100%" stop-color="#B45309"/>
+        </linearGradient>
+        <linearGradient id="gwCrimsonBox" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#DC2626"/>
+            <stop offset="100%" stop-color="#991B1B"/>
+        </linearGradient>
+        <linearGradient id="gwGoldRibbon" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#FEF08A"/>
+            <stop offset="100%" stop-color="#F59E0B"/>
+        </linearGradient>
+        ${hostAv.clipDef}
+        ${ornamentDefs}
+    `;
+
+    const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+    <defs>${defs}</defs>
+    <rect x="0" y="0" width="${W}" height="${H}" rx="20" fill="url(#gwWinterBg)"/>
+    ${bokehSvg}
+    <!-- Draped Fairy Lights -->
+    <path d="${wirePath}" fill="none" stroke="#3D3526" stroke-width="1.4"/>
+    ${bulbsSvg}
+
+    <!-- Left Column -->
+    <text x="34" y="86" fill="#EAB308" font-family="Inter, sans-serif" font-size="13" font-weight="700" letter-spacing="1.6">${headerLabel}</text>
+    ${unwrappedPill ? unwrappedPill.svg : ''}
+    <text x="34" y="138" fill="${prizeColor}" font-family="Inter, sans-serif" font-size="${prizeSize}" font-weight="800">${fce.escXml(cleanPrize.slice(0, 32))}</text>
+    ${mysterySub}
+
+    <!-- Host Row -->
+    ${hostAv.svg}
+    <circle cx="53" cy="204" r="19.5" fill="none" stroke="#D4AF37" stroke-width="1.5"/>
+    <text x="84" y="210" font-family="Inter, sans-serif" font-size="17">
+        <tspan fill="#9CA3AF" font-weight="500">Hosted by </tspan>
+        <tspan fill="#FFFFFF" font-weight="700">${fce.escXml(fce.stripEmojis(hostName).slice(0, 24))}</tspan>
+    </text>
+
+    <!-- 3 Compact Frosted Stat Tiles -->
+    ${tilesSvg}
+
+    <!-- Footer -->
+    <line x1="34" y1="346" x2="475" y2="346" stroke="#242934" stroke-width="1"/>
+    <text x="34" y="374" fill="#6E7681" font-family="Inter, sans-serif" font-size="12.5" font-weight="500">F.R.I.D.A.Y. • Holiday Giveaway</text>
+
+    <!-- Right Column: Glowing Gold Ornament -->
+    ${ornamentShellSvg}
+    ${ornamentInnerSvg}
+
+    <!-- Outer Card Border -->
+    <rect x="0.75" y="0.75" width="${W - 1.5}" height="${H - 1.5}" rx="20" fill="none" stroke="#2A2F3A" stroke-width="1.5"/>
+</svg>`;
+
+    return fce.renderCardToPng(svg, { width: W, height: H, scale: 2 });
 }
 
 module.exports = {
