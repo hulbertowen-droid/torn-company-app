@@ -33805,7 +33805,12 @@ function setupSlashBotEvents(bot, token) {
                 let winnersCount = parseInt(interaction.fields.getTextInputValue('giveaway_winners') || '1', 10);
                 if (isNaN(winnersCount) || winnersCount < 1) winnersCount = 1;
                 if (winnersCount > 20) winnersCount = 20;
-                await launchGiveaway(interaction, prize, durationStr, winnersCount);
+                let isMystery = false;
+                try {
+                    const mVal = (interaction.fields.getTextInputValue('giveaway_mystery') || '').trim();
+                    isMystery = /^(yes|y|true|1|mystery|random|on)$/i.test(mVal);
+                } catch (_) {}
+                await launchGiveaway(interaction, prize, durationStr, winnersCount, isMystery);
                 return;
             }
 
@@ -37194,10 +37199,20 @@ function setupSlashBotEvents(bot, token) {
                 .setRequired(false)
                 .setMaxLength(2);
 
+            const mysteryInput = new TextInputBuilder()
+                .setCustomId('giveaway_mystery')
+                .setLabel('Mystery Gift? (yes / no)')
+                .setStyle(TextInputStyle.Short)
+                .setPlaceholder('yes to hide as unopened gift, or no')
+                .setValue(randomGift ? 'yes' : 'no')
+                .setRequired(false)
+                .setMaxLength(10);
+
             modal.addComponents(
                 new ActionRowBuilder().addComponents(prizeInput),
                 new ActionRowBuilder().addComponents(durationInput),
-                new ActionRowBuilder().addComponents(winnersInput)
+                new ActionRowBuilder().addComponents(winnersInput),
+                new ActionRowBuilder().addComponents(mysteryInput)
             );
 
             return await interaction.showModal(modal);
