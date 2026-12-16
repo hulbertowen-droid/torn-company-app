@@ -82,20 +82,20 @@ function buildSpiderWebSvg({
     if (hasPrevious) {
         if (diffTotal > 0) {
             deltaText = `+${Number(diffTotal).toLocaleString('en-US')}`;
-            deltaFg = '#22C55E';
-            deltaBg = 'rgba(34, 197, 94, 0.14)';
-            deltaBorder = 'rgba(34, 197, 94, 0.42)';
+            deltaFg = '#4ADE80';
+            deltaBg = 'rgba(34, 197, 94, 0.16)';
+            deltaBorder = '#22C55E';
         } else if (diffTotal < 0) {
             deltaText = `-${Math.abs(Number(diffTotal)).toLocaleString('en-US')}`;
-            deltaFg = '#EF4444';
-            deltaBg = 'rgba(239, 68, 68, 0.14)';
-            deltaBorder = 'rgba(239, 68, 68, 0.42)';
+            deltaFg = '#F87171';
+            deltaBg = 'rgba(239, 68, 68, 0.16)';
+            deltaBorder = '#EF4444';
         } else {
             deltaText = '+0';
         }
     }
 
-    const deltaPillW = Math.max(58, Math.round(approxTextWidth(deltaText, 12.5, true) + 22));
+    const deltaPillW = Math.min(210, Math.max(70, Math.round(approxTextWidth(deltaText, 18, true) + 32)));
     const deltaPillX = LEFT_MAX_X - deltaPillW;
 
     // Build Pill on its own row beneath hero total (constrained to <= 377px)
@@ -120,10 +120,10 @@ function buildSpiderWebSvg({
         { code: 'DEX', val: dex, delta: hasPrevious ? Number(diffDex || 0) : 0, share: pct(dex), color: '#22C55E' }
     ];
 
-    let curY = 214;
+    let curY = 208;
     const rowsSvg = statRows.map((r, i) => {
         const hasDelta = r.delta !== 0;
-        const rowH = hasDelta ? 48 : 37;
+        const rowH = hasDelta ? 53 : 37;
         const baseY = curY + 21;
         const valFmt = Number(r.val || 0).toLocaleString('en-US');
         const valFontSize = valFmt.length >= 13 ? 17 : 19.5;
@@ -132,19 +132,19 @@ function buildSpiderWebSvg({
         let gainSvg = '';
         if (hasDelta) {
             const isGain = r.delta > 0;
-            const gainColor = isGain ? '#22C55E' : '#EF4444';
+            const gainColor = isGain ? '#4ADE80' : '#F87171';
             const gainBg = isGain ? 'rgba(34, 197, 94, 0.06)' : 'rgba(239, 68, 68, 0.06)';
             const gainStr = `${isGain ? '+' : '-'}${Math.abs(r.delta).toLocaleString('en-US')}`;
-            const gainW = approxTextWidth(gainStr, 13, true);
-            const triX = 336 - gainW - 11;
-            const triY = baseY + 13;
+            const gainW = approxTextWidth(gainStr, 16.5, true);
+            const triX = 336 - gainW - 14;
+            const triY = baseY + 15;
             const triSvg = isGain
-                ? `<polygon points="${triX},${triY + 4} ${triX + 4},${triY - 3} ${triX + 8},${triY + 4}" fill="${gainColor}"/>`
-                : `<polygon points="${triX},${triY - 3} ${triX + 4},${triY + 4} ${triX + 8},${triY - 3}" fill="${gainColor}"/>`;
+                ? `<polygon points="${triX},${triY + 5} ${triX + 4.5},${triY - 4} ${triX + 9},${triY + 5}" fill="${gainColor}"/>`
+                : `<polygon points="${triX},${triY - 4} ${triX + 4.5},${triY + 5} ${triX + 9},${triY - 4}" fill="${gainColor}"/>`;
             rowHighlight = `<rect x="24" y="${curY}" width="385" height="${rowH - 2}" rx="6" fill="${gainBg}"/>`;
             gainSvg = `
                 ${triSvg}
-                <text x="336" y="${baseY + 17}" text-anchor="end" fill="${gainColor}" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700">${escXml(gainStr)}</text>
+                <text x="336" y="${baseY + 20}" text-anchor="end" fill="${gainColor}" font-family="JetBrains Mono, monospace" font-size="16.5" font-weight="800">${escXml(gainStr)}</text>
             `;
         }
 
@@ -306,8 +306,8 @@ function buildSpiderWebSvg({
 
         <!-- Total Battle Stats + Total Gain Pill on same line -->
         <text x="28" y="106" fill="#8B949E" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">TOTAL BATTLE STATS</text>
-        <rect x="${deltaPillX}" y="88" width="${deltaPillW}" height="26" rx="13" fill="${deltaBg}" stroke="${deltaBorder}" stroke-width="1"/>
-        <text x="${deltaPillX + deltaPillW / 2}" y="105" text-anchor="middle" fill="${deltaFg}" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="700">${escXml(deltaText)}</text>
+        <rect x="${deltaPillX}" y="82" width="${deltaPillW}" height="34" rx="17" fill="${deltaBg}" stroke="${deltaBorder}" stroke-width="1.5"/>
+        <text x="${deltaPillX + deltaPillW / 2}" y="105" text-anchor="middle" fill="${deltaFg}" font-family="JetBrains Mono, monospace" font-size="18" font-weight="800">${escXml(deltaText)}</text>
 
         <!-- Hero Total -->
         <text x="28" y="150" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="${heroFontSize}" font-weight="800">${escXml(totalFmt)}</text>
@@ -320,7 +320,7 @@ function buildSpiderWebSvg({
         ${rowsSvg}
 
         <!-- Compact Footer -->
-        <text x="28" y="431" fill="#8B949E" font-family="Inter, sans-serif" font-size="12.5" font-weight="500">
+        <text x="28" y="436" fill="#8B949E" font-family="Inter, sans-serif" font-size="12.5" font-weight="500">
             F.R.I.D.A.Y. • Spider-Verse Security Sentinel • ${escXml(lastUpdateText)}
         </text>
 

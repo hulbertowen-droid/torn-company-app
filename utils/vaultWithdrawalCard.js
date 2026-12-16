@@ -198,16 +198,16 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
     const withdrawnPct = priorBal > 0 ? Math.min(100, Math.max(0, (amount / priorBal) * 100)) : 100;
     const remainingPct = Math.max(0, 100 - withdrawnPct);
     const dashLen = (withdrawnPct / 100) * circ;
-    const remCenterStr = hasPrior ? fmtCompactMoney(newBal) : '$0';
-    const remCenterSize = remCenterStr.length >= 8 ? 25 : 30;
+    const pctCenterStr = withdrawnPct >= 99.95 ? '100%' : `${withdrawnPct.toFixed(1)}%`;
+    const isPending = !isApproved && !isFulfilled && !isCancelled;
+    const centerSubLabel = isPending ? 'REQUESTED' : 'WITHDRAWN';
 
-    // Legend Pills below ring (y = 338)
-    const leg1Text = `${withdrawnPct.toFixed(1)}% Withdrawn`;
-    const leg2Text = `${remainingPct.toFixed(1)}% Left`;
-    const leg1W = Math.round(approxTextWidth(leg1Text, 12.5) + 32);
-    const leg2W = Math.round(approxTextWidth(leg2Text, 12.5) + 32);
-    const legGap = 10;
-    const legStartX = Math.round(cx - (leg1W + legGap + leg2W) / 2);
+    // Single centered remaining pill below ring (y = 338)
+    const remMoneyStr = hasPrior ? fmtCompactMoney(newBal) : '$0';
+    const remPctStr = remainingPct >= 99.95 ? '100%' : `${remainingPct.toFixed(1)}%`;
+    const legText = `${remMoneyStr} Left (${remPctStr})`;
+    const legW = Math.round(approxTextWidth(legText, 13) + 38);
+    const legStartX = Math.round(cx - legW / 2);
 
     // Subtle 0.06 opacity spider-web lines in top-right and bottom-right corners
     const cornerWebsSvg = `
@@ -294,17 +294,13 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
             transform="rotate(-90 ${cx} ${cy})"
             filter="url(#arcGlow)"/>
 
-        <text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="${remCenterSize}" font-weight="800">${escXml(remCenterStr)}</text>
-        <text x="${cx}" y="${cy + 26}" text-anchor="middle" fill="#8B949E" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">REMAINING</text>
+        <text x="${cx}" y="${cy + 6}" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="34" font-weight="800">${escXml(pctCenterStr)}</text>
+        <text x="${cx}" y="${cy + 28}" text-anchor="middle" fill="#8B949E" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">${centerSubLabel}</text>
 
-        <!-- Legend Pills -->
-        <rect x="${legStartX}" y="338" width="${leg1W}" height="28" rx="14" fill="#1B1F28" stroke="#2E3544" stroke-width="1"/>
-        <circle cx="${legStartX + 14}" cy="352" r="4.5" fill="${accent}"/>
-        <text x="${legStartX + 24}" y="356" fill="#E5E7EB" font-family="Inter, sans-serif" font-size="12.5" font-weight="500">${escXml(leg1Text)}</text>
-
-        <rect x="${legStartX + leg1W + legGap}" y="338" width="${leg2W}" height="28" rx="14" fill="#1B1F28" stroke="#2E3544" stroke-width="1"/>
-        <circle cx="${legStartX + leg1W + legGap + 14}" cy="352" r="4.5" fill="#475569"/>
-        <text x="${legStartX + leg1W + legGap + 24}" y="356" fill="#C9D1D9" font-family="Inter, sans-serif" font-size="12.5" font-weight="500">${escXml(leg2Text)}</text>
+        <!-- Remaining Pill -->
+        <rect x="${legStartX}" y="338" width="${legW}" height="30" rx="15" fill="#1B1F28" stroke="#2E3544" stroke-width="1"/>
+        <circle cx="${legStartX + 16}" cy="353" r="4.5" fill="#64748B"/>
+        <text x="${legStartX + 28}" y="357.5" fill="#C9D1D9" font-family="Inter, sans-serif" font-size="13" font-weight="600">${escXml(legText)}</text>
     </g>
 
     <rect x="0.75" y="0.75" width="${W - 1.5}" height="${H - 1.5}" rx="20" fill="none" stroke="#262A34" stroke-width="1.5"/>
