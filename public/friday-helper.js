@@ -1438,6 +1438,17 @@
         renderMessages(true);
     }
 
+    function isStrictTier1Command(raw) {
+        const s = String(raw || '').trim();
+        if (!s || s.includes('?') || s.includes(',')) return false;
+        const words = s.split(/\s+/).filter(Boolean);
+        if (words.length > 10) return false;
+        if (!/^(open|go\s+to|take\s+me\s+to|navigate\s+to|switch\s+to|toggle|enable|disable|change|set|show|replay|play)\b/i.test(s)) return false;
+        if (/\b(list|calculate|how\s+many|how\s+much|what|why|who|when|which|compare|explain|audit|formula|percentage|percent|cost|math|should\s+we|tell\s+me)\b/i.test(s)) return false;
+        if (/\b(and\s+also|and\s+tell|and\s+calculate|and\s+list)\b/i.test(s)) return false;
+        return true;
+    }
+
     async function sendHelperPrompt(text) {
         if (isHelperBusy) {
             promptQueue.push({ type: 'prompt', text });
@@ -1465,6 +1476,7 @@
 
         // Fast client-side Crime & Level Analytics Intel Co-Pilot Q&A (works on ANY page using cached FactionOSCrimeIntel!)
         const qLow = text.trim().toLowerCase();
+        const allowClientTier1 = isStrictTier1Command(text);
         const crimeIntelObj = (() => {
             try {
                 if (window.FactionOSCrimeIntel && window.FactionOSCrimeIntel.crimes) return window.FactionOSCrimeIntel;
@@ -1497,7 +1509,7 @@
         const asksBestCrime = /\b(most\s*\$?\s*\/?\s*nerve|best\s*\$?\s*\/?\s*nerve|best\s*crime\s*(profit|money)|highest\s*\$?\s*\/?\s*nerve|fastest\s*crime|fastest\s*to\s*(cs\s*)?100|safest\s*crime|lowest\s*crit)\b/.test(qLow);
         const asksSpecificCrime = Boolean(matchedCrimeKey && /\b(how\s*many|attempts?|nerve|days?|time|long|until|to\s*(cs|level|lvl)?\s*\d+|eta|estimate|skill|profit|progress|inspect|open|check)\b/.test(qLow));
 
-        if (asksSpecificCrime || asksLevelProgress || asksBestCrime) {
+        if (allowClientTier1 && (asksSpecificCrime || asksLevelProgress || asksBestCrime)) {
             if (!crimeIntelObj || !crimeIntelObj.crimes) {
                 const openAct = {
                     type: 'crimes_action',
@@ -1627,8 +1639,8 @@
             }
         }
 
-        // Fast client-side Travel Co-Pilot intent parser ("overnight sleep flight", "swiss rehab", "instant npc cash", "best run under 2 hours with $2M budget")
-        if (/\b(best\s+run|best\s+flight|sleep\s+flight|overnight\s+flight|before\s+bed|swiss\s+rehab|zurich\s+rehab|rehab\s+flight|rehab\s+combo|instant\s+npc|npc\s+cash|museum\s+set|set\s+planner|fly\s+for\s+a\s+set|contraband|mug\s+risk|50[\s-]*flight|travel\s+merit|country\s+cards)\b/.test(qLow)) {
+        // Fast client-side Travel Co-Pilot intent parser (strict Tier-1 commands only)
+        if (allowClientTier1 && /\b(best\s+run|best\s+flight|sleep\s+flight|overnight\s+flight|before\s+bed|swiss\s+rehab|zurich\s+rehab|rehab\s+flight|rehab\s+combo|instant\s+npc|npc\s+cash|museum\s+set|set\s+planner|fly\s+for\s+a\s+set|contraband|mug\s+risk|50[\s-]*flight|travel\s+merit|country\s+cards)\b/.test(qLow)) {
             let preset = null;
             if (/\bsleep\s+flight|overnight\s+flight|before\s+bed/.test(qLow)) preset = 'sleep';
             else if (/\bswiss\s+rehab|zurich\s+rehab|rehab\s+flight|rehab\s+combo/.test(qLow)) preset = 'rehab';

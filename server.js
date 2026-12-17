@@ -15996,14 +15996,20 @@ app.post('/api/ai/chat', async (req, res) => {
 });
 
 // ─── F.R.I.D.A.Y. Bottom-Left Site Co-Pilot & Auto-Action Engine ─────────────
+function isStrictTier1Command(rawMsg) {
+    const s = String(rawMsg || '').trim();
+    if (!s || s.includes('?') || s.includes(',')) return false;
+    const words = s.split(/\s+/).filter(Boolean);
+    if (words.length > 10) return false;
+    if (!/^(open|go\s+to|take\s+me\s+to|navigate\s+to|switch\s+to|toggle|enable|disable|change|set|show)\b/i.test(s)) return false;
+    if (/\b(list|calculate|how\s+many|how\s+much|what|why|who|when|which|compare|explain|audit|formula|percentage|percent|cost|math|should\s+we|tell\s+me)\b/i.test(s)) return false;
+    if (/\b(and\s+also|and\s+tell|and\s+calculate|and\s+list)\b/i.test(s)) return false;
+    return true;
+}
+
 function resolveSiteHelperIntent(rawMsg, currentPage = '/') {
     const q = String(rawMsg || '').toLowerCase().trim();
-    if (!q) return null;
-
-    // Never hijack informational or advisory questions into auto-navigation!
-    const hasExplicitNavVerb = /\b(take\s+me\s+to|go\s+to|navigate\s+to|open|switch\s+to|show\s+me\s+(the\s+)?(page|tab)|filter\s+(to|for)|toggle|turn\s+(on|off)|enable|disable|set\s+to)\b/i.test(q);
-    const isQuestion = /^(who|what|why|how|when|where|which|should|can\s+we|do\s+we|is\s+there|are\s+there)\b/i.test(q) || q.endsWith('?');
-    if (isQuestion && !hasExplicitNavVerb) return null;
+    if (!q || !isStrictTier1Command(rawMsg)) return null;
 
     // 1. Theme / UI / Settings
     if (/\b(light\s*mode|bright\s*mode|day\s*mode)\b/.test(q)) {
