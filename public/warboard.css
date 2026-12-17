@@ -51,13 +51,11 @@ body.light-mode .wb-sticky-shell {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    min-height: 54px;
+    min-height: 50px;
     padding: 4px 0 8px 0;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-wrap: wrap;
+    overflow-x: visible;
 }
-.wb-cmd-strip::-webkit-scrollbar { display: none; }
 
 .wb-cmd-matchup {
     display: flex;
@@ -269,6 +267,31 @@ body.light-mode .wb-dismiss-banner.sim { color: #1d4ed8; }
 @media (min-width: 1560px) {
     .wb-main-col { grid-column: span 9; }
     .wb-right-rail { grid-column: span 3; }
+}
+
+.wb-workspace.rail-collapsed > .wb-main-col {
+    grid-column: 1 / -1;
+}
+@media (min-width: 1280px) {
+    .wb-workspace.rail-collapsed > .wb-right-rail {
+        display: none;
+    }
+}
+
+.wb-standby-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--text-secondary);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    margin-left: 8px;
+    vertical-align: middle;
 }
 
 .wb-rail-fab {

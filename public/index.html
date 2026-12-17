@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/global.css?v=4.4.0">
-    <link rel="stylesheet" href="/warboard.css?v=5.4.0">
+    <link rel="stylesheet" href="/warboard.css?v=5.5.0">
     
     <script>
     (function(){
@@ -58,7 +58,7 @@
     <script src="/friday-intro.js?v=1.0.0"></script>
     <script src="/friday-helper.js?v=4.5.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
-    <script src="/warboard-app.js?v=5.4.0"></script>
+    <script src="/warboard-app.js?v=5.5.0"></script>
     <script src="/warboard-modules.js?v=5.4.0"></script>
     <script src="/warboard-strategy.js?v=5.4.0"></script>
     <script src="/warboard-intel.js?v=5.4.0"></script>
@@ -715,19 +715,47 @@
         display: none !important;
     }
 
-    /* 6-Column KPI Grid */
+    /* 6-Column KPI Grid (3x2 below 1440px or when Sitrep rail is open; 6x1 at >=1440px with rail closed) */
     .kpi-row {
         display: grid;
-        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 12px;
+    }
+    @media (min-width: 1440px) {
+        .wb-workspace.rail-collapsed .kpi-row {
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+        }
     }
     .kpi-card { min-width: 0; }
     .kpi-content { min-width: 0; flex: 1; }
-    @media (max-width: 1279px) {
-        .kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .kpi-label, .kpi-value, .kpi-sub {
+        word-break: normal;
+        overflow-wrap: normal;
     }
     @media (max-width: 640px) {
         .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    /* High-contrast light text inside the dark Tug-of-War card even in Light Mode */
+    #war-command-header,
+    body.light-mode #war-command-header {
+        color: #f8fafc;
+    }
+    body.light-mode #war-command-header .fac-name,
+    body.light-mode #war-command-header .fac-name a,
+    body.light-mode #war-command-header #tel-next-drop,
+    body.light-mode #war-command-header #chain-timer-us {
+        color: #f8fafc !important;
+    }
+    body.light-mode #war-command-header .fac-sub,
+    body.light-mode #war-command-header .tug-meta-row,
+    body.light-mode #war-command-header .telemetry-label,
+    body.light-mode #war-command-header #tel-etv,
+    body.light-mode #war-command-header #chain-watcher-label,
+    body.light-mode #war-command-header #enemy-chain-threat,
+    body.light-mode #war-command-header .chain-box > div:last-child,
+    body.light-mode #war-command-header .chain-box div[style*="text-tertiary"] {
+        color: #cbd5e1 !important;
     }
 
     /* Responsive */
@@ -884,23 +912,17 @@
                             <div class="live-dot"></div>
                             <span class="wb-hide-mobile">Warboard</span>
                         </div>
+                        <span class="wb-cmd-lead-chip tied wb-tnum" id="strip-lead-pill">STANDBY</span>
                         <div class="wb-cmd-score-pill wb-tnum">
                             <span class="wb-cmd-score-us" id="strip-score-us">0</span>
                             <span style="color:var(--text-tertiary);">vs</span>
                             <span class="wb-cmd-score-them" id="strip-score-them">0</span>
                         </div>
-                        <span class="wb-cmd-lead-chip tied wb-tnum" id="strip-lead-pill">STANDBY</span>
                     </div>
 
                     <div class="wb-cmd-telemetry">
-                        <span class="wb-cmd-chip wb-tnum" title="War Elapsed Time">⏱️ <strong id="strip-elapsed">00h 00m</strong></span>
-                        <span class="wb-cmd-chip wb-tnum wb-hide-mobile" title="Current 1%/hr Target Lead Decay">📉 <strong id="strip-decay">-0/hr</strong></span>
-                        <span class="wb-cmd-chip wb-tnum wb-hide-mobile" title="Estimated Time to Victory">🏁 <strong id="strip-etv">—</strong></span>
-                        <span class="wb-cmd-chip chain-us wb-tnum" id="strip-chain-us-chip" title="Friendly Chain Hits & Cooldown">🔗 <strong id="strip-chain-us">0 • --:--</strong></span>
-                        <span class="wb-cmd-chip chain-them wb-tnum wb-hide-mobile" id="strip-chain-them-chip" title="Enemy Chain Hits & Cooldown">⚔️ <strong id="strip-chain-them">0 • --:--</strong></span>
-                        <span class="wb-cmd-chip wb-tnum wb-hide-mobile" title="Torn City Time (UTC)">🕒 <strong id="strip-tct-clock">--:--:-- TCT</strong></span>
-                        <span class="wb-cmd-chip wb-hide-mobile" id="strip-ws-pill"><span style="color:var(--wb-caution);">●</span> <strong>POLL</strong></span>
-                        <span id="last-updated" style="font-size:0.7rem;color:var(--text-tertiary);white-space:nowrap;">—</span>
+                        <span class="wb-cmd-chip" id="strip-ws-pill"><span style="color:var(--wb-caution);">●</span> <strong>POLL</strong></span>
+                        <span id="last-updated" style="font-size:0.72rem;color:var(--text-tertiary);white-space:nowrap;">—</span>
                     </div>
 
                     <div class="wb-cmd-actions">
@@ -940,7 +962,7 @@
             <!-- ══════════════════════════════════════════════════════════════════════════
                12-COLUMN WAR ROOM WORKSPACE + STICKY RIGHT RAIL
                ══════════════════════════════════════════════════════════════════════════ -->
-            <div class="wb-workspace" id="wb-workspace">
+            <div class="wb-workspace rail-collapsed" id="wb-workspace">
                 <main class="wb-main-col">
 
                     <!-- ══ TAB 1: OVERVIEW ═════════════════════════════════════════════ -->
@@ -1138,7 +1160,7 @@
                                 <div class="wb-card-head-left">
                                     <span class="wb-card-icon">🎯</span>
                                     <div class="wb-card-title-wrap">
-                                        <div class="wb-card-title">Top 5 Strike-Now Targets</div>
+                                        <div class="wb-card-title">Top 5 Strike-Now Targets <span class="wb-standby-pill">Standby</span></div>
                                         <div class="wb-card-sub">Highest immediate Hit Score targets (Okay now or exiting hospital &le; 60s)</div>
                                     </div>
                                 </div>
@@ -1161,7 +1183,7 @@
                                 <div class="wb-card-head-left">
                                     <span class="wb-card-icon">⚡</span>
                                     <div class="wb-card-title-wrap">
-                                        <div class="wb-card-title">Time-Critical Strike Queues</div>
+                                        <div class="wb-card-title">Time-Critical Strike Queues <span class="wb-standby-pill">Standby</span></div>
                                         <div class="wb-card-sub">Hospital pops &lt; 3m, abroad/landing windows, and active 1.5x retaliations</div>
                                     </div>
                                 </div>
@@ -1216,7 +1238,7 @@
                                 <div class="wb-card-head-left">
                                     <span class="live-dot"></span>
                                     <div class="wb-card-title-wrap">
-                                        <div class="wb-card-title">Live War Attack Feed <span class="badge" id="attack-feed-count" style="font-size:0.68rem;background:rgba(255,255,255,0.08);">0 logged</span></div>
+                                        <div class="wb-card-title"><span id="wb-attack-feed-title">Live War Attack Feed</span> <span id="wb-attack-feed-peacetime-badge" class="wb-standby-pill" style="display:none;">Peacetime</span> <span class="badge" id="attack-feed-count" style="font-size:0.68rem;background:rgba(255,255,255,0.08);">0 logged</span></div>
                                         <div class="wb-card-sub">Filterable stream of war hits, bonus hits, incoming hits, and retal openings</div>
                                     </div>
                                 </div>
@@ -1254,10 +1276,10 @@
                             </summary>
                             <div class="wb-card-body" style="border-top:1px solid var(--border-subtle);">
                                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
-                                    <input type="text" id="watch-target-input" placeholder="Torn ID or profile URL (e.g. 3776908)" class="scouter-search" style="flex:1; min-width:190px; padding:7px 10px;">
-                                    <input type="text" id="watch-note-input" placeholder="Note (e.g. Mug target, RW rival)" class="scouter-search" style="flex:1.2; min-width:190px; padding:7px 10px;">
+                                    <input type="text" id="watch-target-input" placeholder="Torn ID or profile URL (e.g. 3776908)" class="scouter-search" style="flex:1.3; min-width:240px; padding:7px 10px;">
+                                    <input type="text" id="watch-note-input" placeholder="Note (e.g. Mug target, RW rival)" class="scouter-search" style="flex:1.2; min-width:220px; padding:7px 10px;">
                                     <button type="button" class="btn-filter active" style="padding:7px 14px; font-weight:800;" onclick="addWatchlistTarget()">📌 Pin Target</button>
-                                    <button type="button" class="btn-filter" style="padding:7px 12px;" onclick="loadWatchlist()">↻ Refresh</button>
+                                    <button type="button" class="btn-filter" style="padding:7px 12px; display:inline-flex; align-items:center; gap:5px;" onclick="loadWatchlist()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg> Refresh</button>
                                 </div>
                                 <div style="overflow-x:auto; border:1px solid var(--border-subtle); border-radius:8px;">
                                     <table style="width:100%; border-collapse:collapse; font-size:0.84rem;">
@@ -2280,14 +2302,16 @@ function renderWarboardPayload(data) {
     }
     if (facIdUs) facIdUs.textContent = `ID: ${activeMyFacId || '—'} • ${currentFriendlyData.length} Members`;
     if (facNameThem) {
-        facNameThem.textContent = enemyFac.name || (isWarSimulationActive ? 'Hydra Syndicate' : 'No Active War');
-        facNameThem.href = enemyFac.id ? `https://www.torn.com/factions.php?step=profile&ID=${enemyFac.id}` : '#';
+        facNameThem.textContent = isWarActive
+            ? (enemyFac.name || (isWarSimulationActive ? 'Hydra Syndicate' : 'Opponent'))
+            : (war.upcomingWar?.enemyFaction?.name || 'No Active Opponent');
+        facNameThem.href = (isWarActive && enemyFac.id) ? `https://www.torn.com/factions.php?step=profile&ID=${enemyFac.id}` : '#';
     }
     if (facIdThem) {
         const displayEnemyId = enemyFac.id || enemyFacId || '';
-        facIdThem.textContent = displayEnemyId
+        facIdThem.textContent = isWarActive && displayEnemyId
             ? `ID: ${displayEnemyId} • ${currentEnemyData.length} Targets`
-            : `Peacetime • ${currentEnemyData.length} Targets`;
+            : `Peacetime Standby • ${currentEnemyData.length} Targets`;
     }
     if (cmdScoreUs) cmdScoreUs.textContent = ourScore.toLocaleString();
     if (cmdScoreThem) cmdScoreThem.textContent = theirScore.toLocaleString();
@@ -2313,7 +2337,7 @@ function renderWarboardPayload(data) {
         if (cmdPctThem) cmdPctThem.textContent = '0%';
         if (cmdLeadDisplay) cmdLeadDisplay.textContent = '+0';
         if (cmdTargetLeadPct) cmdTargetLeadPct.textContent = '0%';
-        if (cmdTargetVal) cmdTargetVal.textContent = `${targetGoal.toLocaleString()} pts`;
+        if (cmdTargetVal) cmdTargetVal.textContent = isWarActive ? `${targetGoal.toLocaleString()} pts` : 'Standby';
     } else {
         const leadPct = targetGoal > 0 ? Math.min(100, Math.round((Math.abs(lead) / targetGoal) * 100)) : 0;
         if (lead > 0) {
@@ -2342,26 +2366,37 @@ function renderWarboardPayload(data) {
     const elS = elapsedSecs % 60;
 
     const telElapsed = document.getElementById('tel-elapsed');
-    if (telElapsed) telElapsed.textContent = `${String(elH).padStart(2,'0')}h ${String(elM).padStart(2,'0')}m ${String(elS).padStart(2,'0')}s`;
+    if (telElapsed) telElapsed.textContent = isWarActive
+        ? `${String(elH).padStart(2,'0')}h ${String(elM).padStart(2,'0')}m ${String(elS).padStart(2,'0')}s`
+        : '—';
 
     const telDecay = document.getElementById('tel-decay');
     if (telDecay) {
-        telDecay.textContent = decayInfo.decayActive ? `-${decayInfo.decayRate} pts/hr (-1%/hr)` : 'Active after 24h';
-        telDecay.style.color = decayInfo.decayActive ? 'var(--war-amber)' : 'var(--text-tertiary)';
+        if (!isWarActive) {
+            telDecay.textContent = 'Standby';
+            telDecay.style.color = '#cbd5e1';
+        } else {
+            telDecay.textContent = decayInfo.decayActive ? `-${decayInfo.decayRate} pts/hr (-1%/hr)` : 'Active after 24h';
+            telDecay.style.color = decayInfo.decayActive ? 'var(--war-amber)' : '#cbd5e1';
+        }
     }
 
     const telNextDrop = document.getElementById('tel-next-drop');
     if (telNextDrop) {
-        const dropM = Math.floor(decayInfo.nextDropSecs / 60);
-        const dropS = decayInfo.nextDropSecs % 60;
-        telNextDrop.textContent = `${String(dropM).padStart(2,'0')}:${String(dropS).padStart(2,'0')}`;
+        if (!isWarActive) {
+            telNextDrop.textContent = '—';
+        } else {
+            const dropM = Math.floor(decayInfo.nextDropSecs / 60);
+            const dropS = decayInfo.nextDropSecs % 60;
+            telNextDrop.textContent = `${String(dropM).padStart(2,'0')}:${String(dropS).padStart(2,'0')}`;
+        }
     }
 
     const telEtv = document.getElementById('tel-etv');
     if (telEtv) {
         if (!isWarActive || lead === 0) {
-            telEtv.textContent = '— (Standby)';
-            telEtv.style.color = 'var(--text-tertiary)';
+            telEtv.textContent = '—';
+            telEtv.style.color = '#cbd5e1';
         } else if (lead >= decayInfo.currentTarget) {
             telEtv.textContent = 'Victory Imminent!';
             telEtv.style.color = 'var(--war-green)';
@@ -2431,17 +2466,27 @@ function renderWarboardPayload(data) {
     if (stripScoreUs) stripScoreUs.textContent = ourScore.toLocaleString();
     if (stripScoreThem) stripScoreThem.textContent = theirScore.toLocaleString();
     if (stripLeadPill) {
-        if (lead > 0) {
+        if (isWarSimulationActive && lead === 0) {
+            stripLeadPill.className = 'wb-cmd-lead-chip tied wb-tnum';
+            stripLeadPill.textContent = 'SIM';
+        } else if (lead > 0) {
             stripLeadPill.className = 'wb-cmd-lead-chip leading wb-tnum';
-            stripLeadPill.textContent = `+${lead.toLocaleString()}`;
+            stripLeadPill.textContent = `${isWarSimulationActive ? 'SIM ' : ''}+${lead.toLocaleString()}`;
         } else if (lead < 0) {
             stripLeadPill.className = 'wb-cmd-lead-chip trailing wb-tnum';
-            stripLeadPill.textContent = `${lead.toLocaleString()}`;
+            stripLeadPill.textContent = `${isWarSimulationActive ? 'SIM ' : ''}${lead.toLocaleString()}`;
         } else {
             stripLeadPill.className = 'wb-cmd-lead-chip tied wb-tnum';
-            stripLeadPill.textContent = isWarActive ? 'TIED 0' : 'STANDBY';
+            stripLeadPill.textContent = isWarActive ? 'LIVE WAR' : 'STANDBY';
         }
     }
+
+    // Dynamic Attack Feed title & Peacetime auto-collapse sync
+    const feedTitleEl = document.getElementById('wb-attack-feed-title');
+    const feedPeaceBadge = document.getElementById('wb-attack-feed-peacetime-badge');
+    if (feedTitleEl) feedTitleEl.textContent = isWarActive ? 'Live War Attack Feed' : 'Recent Faction Attacks';
+    if (feedPeaceBadge) feedPeaceBadge.style.display = isWarActive ? 'none' : 'inline-flex';
+    if (typeof window.wbSyncPeacetimeState === 'function') window.wbSyncPeacetimeState(isWarActive);
 
     // Peacetime / Upcoming Recap Banner
     const standbyEl = document.getElementById('wb-peacetime-standby');
@@ -2452,11 +2497,16 @@ function renderWarboardPayload(data) {
             const upHtml = upcoming
                 ? `<span>⏳ <strong>Upcoming War:</strong> vs <strong>${upcoming.enemyFaction?.name || 'Opponent'}</strong> • Target ${Number(upcoming.target || 0).toLocaleString()} • Starts ${upcoming.start ? new Date(upcoming.start * 1000).toUTCString().replace(':00 GMT', ' TCT') : 'Soon'}</span>`
                 : '<span>🛡️ <strong>Peacetime Standby</strong> — Watching faction status &amp; enemy roster</span>';
-            const recHtml = recent
-                ? `<span style="color:var(--text-secondary);">Last War: vs <strong>${recent.enemyFaction?.name || 'Opponent'}</strong> (${Number(recent.myScore || 0).toLocaleString()} - ${Number(recent.enemyScore || 0).toLocaleString()})</span>`
-                : '';
+            let recHtml = '<span style="color:var(--text-secondary);">No recent ranked wars recorded</span>';
+            if (recent && (recent.enemyName || recent.enemyFaction?.name)) {
+                const eName = recent.enemyName || recent.enemyFaction?.name || 'Opponent';
+                const ourS = Number(recent.ourScore ?? recent.myScore ?? 0);
+                const theirS = Number(recent.theirScore ?? recent.enemyScore ?? 0);
+                const won = typeof recent.isWon === 'boolean' ? recent.isWon : (ourS >= theirS);
+                recHtml = `<span style="color:var(--text-secondary);">Last War: <strong style="color:${won ? 'var(--war-green)' : 'var(--war-red)'};">${won ? 'Won' : 'Lost'}</strong> vs <strong>${eName}</strong> (${ourS.toLocaleString()} - ${theirS.toLocaleString()})</span>`;
+            }
             standbyEl.style.display = 'block';
-            standbyEl.innerHTML = `<div class="wb-card accent-neutral"><div class="wb-card-body" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px;font-size:0.8rem;">${upHtml}${recHtml}<button type="button" class="wb-btn primary" onclick="wbSwitchTab('trajectory')">History &amp; Trajectory →</button></div></div>`;
+            standbyEl.innerHTML = `<div class="wb-card accent-neutral"><div class="wb-card-body" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px;font-size:0.8rem;">${upHtml}${recHtml}<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><button type="button" class="wb-btn" onclick="toggleWarSimulation()">⚔️ Preview Sim War</button><button type="button" class="wb-btn primary" onclick="wbSwitchTab('trajectory')">History &amp; Trajectory →</button></div></div></div>`;
         } else {
             standbyEl.style.display = 'none';
         }

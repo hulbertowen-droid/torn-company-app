@@ -66,6 +66,7 @@
     window.wbToggleCardCollapse = function (btnEl) {
         const card = btnEl.closest('.wb-card');
         if (!card) return;
+        card.setAttribute('data-wb-user-toggled', '1');
         const id = card.getAttribute('data-card-id');
         const collapsed = card.classList.toggle('is-collapsed');
         btnEl.textContent = collapsed ? '▸' : '▾';
@@ -136,15 +137,50 @@
         if (typeof window.setEnemyFilter === 'function') window.setEnemyFilter(filterKey || 'all');
     };
 
-    // ─── Right Rail Mobile Drawer ────────────────────────────────────────────
-    window.wbToggleRightRail = function (force) {
+    // ─── Right Rail Drawer & Desktop Collapse ────────────────────────────────
+    window.wbToggleRightRail = function (force, isAuto = false) {
+        const ws = document.getElementById('wb-workspace');
         const rail = document.getElementById('wb-right-rail');
         const backdrop = document.getElementById('wb-rail-backdrop');
         if (!rail) return;
-        const open = typeof force === 'boolean' ? force : !rail.classList.contains('drawer-open');
-        window.wbState.railOpen = open;
-        rail.classList.toggle('drawer-open', open);
-        if (backdrop) backdrop.classList.toggle('open', open);
+        if (!isAuto) window.wbState.railUserOverride = true;
+
+        const isDesktop = window.innerWidth >= 1280;
+        if (isDesktop && ws) {
+            const currentlyOpen = !ws.classList.contains('rail-collapsed');
+            const open = typeof force === 'boolean' ? force : !currentlyOpen;
+            window.wbState.railOpen = open;
+            ws.classList.toggle('rail-collapsed', !open);
+            rail.classList.remove('drawer-open');
+            if (backdrop) backdrop.classList.remove('open');
+        } else {
+            const open = typeof force === 'boolean' ? force : !rail.classList.contains('drawer-open');
+            window.wbState.railOpen = open;
+            rail.classList.toggle('drawer-open', open);
+            if (backdrop) backdrop.classList.toggle('open', open);
+        }
+    };
+
+    // ─── Peacetime Auto-Collapse for War-Only Cards & Sitrep ─────────────────
+    window.wbSyncPeacetimeState = function (isWarActive) {
+        if (!window.wbState.railUserOverride) {
+            window.wbToggleRightRail(!!isWarActive, true);
+        }
+        ['overview-strike-now', 'overview-time-queues'].forEach(cardId => {
+            const card = document.querySelector(`.wb-card[data-card-id="${cardId}"]`);
+            if (!card) return;
+            const standbyPill = card.querySelector('.wb-standby-pill');
+            if (standbyPill) standbyPill.style.display = isWarActive ? 'none' : 'inline-flex';
+            if (card.getAttribute('data-wb-user-toggled') === '1') return;
+            const btn = card.querySelector('[data-wb-collapse]');
+            if (!isWarActive) {
+                card.classList.add('is-collapsed');
+                if (btn) btn.textContent = '▸';
+            } else {
+                card.classList.remove('is-collapsed');
+                if (btn) btn.textContent = '▾';
+            }
+        });
     };
 
     // ─── Mobile Time-Critical Sub-Tabs ───────────────────────────────────────
@@ -291,7 +327,11 @@
         if (!el) return;
         const enemies = Array.isArray(window.currentEnemyData) ? window.currentEnemyData : [];
         if (enemies.length === 0) {
-            window.wbSetHtmlSmooth(el, '<div class="wb-empty-state">No enemy roster loaded yet. Connect your API key or toggle Sim War View in Trajectory.</div>');
+            const isAuthed = !!(localStorage.getItem('tornApiKey') || window.currentWarboardData?.warInfo?.myFaction?.id);
+            const msg = isAuthed
+                ? 'No active enemy roster during Peacetime Standby. Click ⚔️ Preview Sim War to test live targeting.'
+                : 'No enemy roster loaded yet. Connect your API key or click ⚔️ Preview Sim War.';
+            window.wbSetHtmlSmooth(el, `<div class="wb-empty-state">${msg}</div>`);
             return;
         }
         const now = Math.floor(Date.now() / 1000);
