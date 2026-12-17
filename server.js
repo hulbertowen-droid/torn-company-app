@@ -16555,7 +16555,7 @@ Available suggestion pills you may optionally offer (do NOT auto-navigate on que
                 systemInstruction: { parts: [{ text: `${helperSys}\n\nRespond ONLY with valid JSON: {"reply":"Markdown string","action":null,"suggestions":[{"label":"...","action":{...}}]}` }] },
                 generationConfig: { responseMimeType: 'application/json' }
             };
-            const gRes = await callGeminiWithFallback(payload, null, { timeout: 14000, thinkingLevel: selectDynamicThinkingLevel(cleanMsg) });
+            const gRes = await callGeminiWithFallback(payload, null, { timeout: 14000, thinkingLevel: 'low' });
             if (gRes.success) {
                 const rawText = extractGeminiReplyText(gRes.data);
                 try {
