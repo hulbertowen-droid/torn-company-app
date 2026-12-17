@@ -150,10 +150,10 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
         n1Fill = '#38BDF8'; n1Stroke = '#38BDF8'; n1Icon = checkSvg(n1, ny); l1Color = '#C9D1D9';
         n2Fill = '#38BDF8'; n2Stroke = '#38BDF8'; n2Icon = checkSvg(n2, ny); l2Color = '#E5E7EB';
     } else if (isFulfilled) {
-        line12Color = xmas ? 'url(#xmasTrack12)' : '#22C55E';
-        line23Color = xmas ? 'url(#xmasTrack23)' : '#22C55E';
-        n1Fill = xmas ? '#EF4444' : '#22C55E'; n1Stroke = n1Fill; n1Icon = checkSvg(n1, ny); l1Color = '#C9D1D9';
-        n2Fill = xmas ? '#F59E0B' : '#22C55E'; n2Stroke = n2Fill; n2Icon = checkSvg(n2, ny); l2Color = '#C9D1D9';
+        line12Color = xmas ? '#22C55E' : '#22C55E';
+        line23Color = xmas ? '#22C55E' : '#22C55E';
+        n1Fill = '#22C55E'; n1Stroke = '#22C55E'; n1Icon = checkSvg(n1, ny); l1Color = '#C9D1D9';
+        n2Fill = '#22C55E'; n2Stroke = '#22C55E'; n2Icon = checkSvg(n2, ny); l2Color = '#C9D1D9';
         n3Fill = '#22C55E'; n3Stroke = '#22C55E'; n3Icon = checkSvg(n3, ny); l3Color = '#F3F4F6';
     } else if (isCancelled) {
         line12Color = '#EF4444';
@@ -174,11 +174,11 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
     const tilesSvg = tiles.map((t, idx) => {
         const tx = 28 + idx * (tileW + tileGap);
         const fSize = t.val.length >= 13 ? 13.5 : (t.val.length >= 11 ? 15 : 17);
-        const tFill = xmas ? 'rgba(20, 26, 34, 0.82)' : '#1B1F28';
-        const tBorder = xmas ? (idx === 1 ? 'rgba(239, 68, 68, 0.45)' : '#2E3A46') : '#2A303D';
+        const tFill = xmas ? 'rgba(18, 8, 12, 0.72)' : '#1B1F28';
+        const tBorder = xmas ? (idx === 1 ? 'rgba(239, 68, 68, 0.45)' : 'rgba(200, 162, 74, 0.25)') : '#2A303D';
         return `
             <rect x="${tx.toFixed(1)}" y="${tileY}" width="${tileW}" height="${tileH}" rx="10" fill="${tFill}" stroke="${tBorder}" stroke-width="1"/>
-            <text x="${(tx + 12).toFixed(1)}" y="${tileY + 25}" fill="#8B949E" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="0.8">${t.label}</text>
+            <text x="${(tx + 12).toFixed(1)}" y="${tileY + 25}" fill="${xmas ? '#D6B4B8' : '#8B949E'}" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="0.8">${t.label}</text>
             <text x="${(tx + 12).toFixed(1)}" y="${tileY + 56}" fill="${t.color}" font-family="JetBrains Mono, monospace" font-size="${fSize}" font-weight="700">${escXml(t.val)}</text>
         `;
     }).join('');
@@ -207,10 +207,15 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
     const isPending = !isApproved && !isFulfilled && !isCancelled;
     const centerSubLabel = isPending ? 'REQUESTED' : 'WITHDRAWN';
 
-    // Single centered remaining pill below ring (y = 338)
+    // Single centered remaining / overdraft pill below ring (y = 338)
+    const isOverdraft = newBal < 0;
     const remMoneyStr = hasPrior ? fmtCompactMoney(newBal) : '$0';
     const remPctStr = remainingPct >= 99.95 ? '100%' : `${remainingPct.toFixed(1)}%`;
-    const legText = `${remMoneyStr} Left (${remPctStr})`;
+    const legText = isOverdraft
+        ? `Overdraft: ${fmtCompactMoney(newBal)}`
+        : `${remMoneyStr} Left (${remPctStr})`;
+    const legTextColor = isOverdraft ? '#FCA5A5' : '#C9D1D9';
+    const legDotColor = isOverdraft ? '#EF4444' : '#64748B';
     const legW = Math.round(approxTextWidth(legText, 13) + 38);
     const legStartX = Math.round(cx - legW / 2);
 
@@ -230,38 +235,51 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
         </g>
     `;
 
-    // Vector Snowy Pine Corners & Snowfall (Theme B)
-    const snowflakeSvg = (sx, sy, sr, op = 0.24) => `
-        <g transform="translate(${sx},${sy})" stroke="rgba(226,232,240,${op})" stroke-width="1.2" stroke-linecap="round">
-            <line x1="0" y1="${-sr}" x2="0" y2="${sr}"/>
-            <line x1="${(-sr * 0.866).toFixed(1)}" y1="${(-sr * 0.5).toFixed(1)}" x2="${(sr * 0.866).toFixed(1)}" y2="${(sr * 0.5).toFixed(1)}"/>
-            <line x1="${(-sr * 0.866).toFixed(1)}" y1="${(sr * 0.5).toFixed(1)}" x2="${(sr * 0.866).toFixed(1)}" y2="${(-sr * 0.5).toFixed(1)}"/>
+    // Velvet Crimson & Gold Fairy Lights (matching /bs update & /giveaway)
+    const evalQ = (p0, p1, p2, t) => ({
+        x: (1 - t) * (1 - t) * p0.x + 2 * (1 - t) * t * p1.x + t * t * p2.x,
+        y: (1 - t) * (1 - t) * p0.y + 2 * (1 - t) * t * p1.y + t * t * p2.y
+    });
+    const flArcs = [
+        [{ x: 0, y: 7 }, { x: 102, y: 34 }, { x: 205, y: 9 }],
+        [{ x: 205, y: 9 }, { x: 307, y: 34 }, { x: 410, y: 7 }],
+        [{ x: 410, y: 7 }, { x: 512, y: 34 }, { x: 615, y: 9 }],
+        [{ x: 615, y: 9 }, { x: 717, y: 34 }, { x: 820, y: 7 }]
+    ];
+    const flBulbs = [];
+    flArcs.forEach((arc, ai) => {
+        const ts = ai % 2 === 0 ? [0.18, 0.48, 0.78] : [0.22, 0.52, 0.82];
+        ts.forEach(t => flBulbs.push(evalQ(arc[0], arc[1], arc[2], t)));
+    });
+    const fairyLightsSvg = `
+        <path d="M 0,7 Q 102,34 205,9 Q 307,34 410,7 Q 512,34 615,9 Q 717,34 820,7" fill="none" stroke="#5C4622" stroke-width="1.2"/>
+        ${flBulbs.map(pt => `
+            <circle cx="${pt.x.toFixed(1)}" cy="${(pt.y + 5).toFixed(1)}" r="10" fill="url(#xmasBulbGlow)" opacity="0.72"/>
+            <path d="M ${pt.x.toFixed(1)},${(pt.y + 1).toFixed(1)} C ${(pt.x + 3.6).toFixed(1)},${(pt.y + 3.8).toFixed(1)} ${(pt.x + 2.8).toFixed(1)},${(pt.y + 9.5).toFixed(1)} ${pt.x.toFixed(1)},${(pt.y + 10.5).toFixed(1)} C ${(pt.x - 2.8).toFixed(1)},${(pt.y + 9.5).toFixed(1)} ${(pt.x - 3.6).toFixed(1)},${(pt.y + 3.8).toFixed(1)} ${pt.x.toFixed(1)},${(pt.y + 1).toFixed(1)} Z" fill="#FEF08A"/>
+        `).join('')}
+    `;
+    const bokehDots = [
+        [68, 74, 4, 0.06, '#FFFFFF'], [190, 56, 6, 0.07, '#FDE047'], [330, 82, 3, 0.06, '#FFFFFF'],
+        [455, 62, 5, 0.07, '#FDE047'], [540, 88, 7, 0.05, '#FFFFFF'], [768, 76, 5, 0.07, '#FDE047'],
+        [784, 150, 4, 0.06, '#FFFFFF'], [528, 285, 6, 0.05, '#FFFFFF'], [774, 315, 5, 0.07, '#FDE047'],
+        [155, 396, 4, 0.06, '#FFFFFF'], [385, 408, 6, 0.07, '#FDE047'], [595, 404, 4, 0.06, '#FFFFFF']
+    ].map(([dx, dy, dr, op, col]) => `<circle cx="${dx}" cy="${dy}" r="${dr}" fill="${col}" opacity="${op}"/>`).join('');
+
+    // Clean geometric holly cluster on top-right rim of the donut ring
+    const ringHollySvg = `
+        <g transform="translate(${cx + 58},${cy - 86}) rotate(22)">
+            <ellipse cx="10" cy="4" rx="11" ry="5" fill="#15803D" stroke="#22C55E" stroke-width="0.7"/>
+            <ellipse cx="-2" cy="11" rx="10" ry="4.5" transform="rotate(-48 -2 11)" fill="#166534" stroke="#22C55E" stroke-width="0.7"/>
+            <circle cx="4" cy="7" r="3" fill="#EF4444"/>
+            <circle cx="9" cy="10" r="2.6" fill="#DC2626"/>
+            <circle cx="2" cy="12" r="2.5" fill="#EF4444"/>
         </g>
     `;
-    const pineCornerSvg = (px, py, flipX = 1, flipY = 1) => `
-        <g transform="translate(${px},${py}) scale(${flipX},${flipY})" opacity="0.85">
-            <path d="M 0,0 Q 34,14 68,40" stroke="#1E3A2F" stroke-width="2.5" fill="none"/>
-            <path d="M 8,3 L 22,0 L 14,10 L 30,8 L 22,19 L 40,17 L 30,28 L 52,26 L 42,37 L 64,37" stroke="#1E3A2F" stroke-width="2.2" fill="none" stroke-linecap="round"/>
-            <path d="M 10,4 L 22,1 M 24,9 L 36,11 M 38,18 L 50,21 M 48,29 L 60,33" stroke="rgba(226,232,240,0.35)" stroke-width="1.3" fill="none" stroke-linecap="round"/>
-        </g>
-    `;
-    const snowDots = [
-        [140, 26, 2], [230, 18, 1.5], [340, 32, 2.2], [450, 22, 1.8], [560, 42, 2],
-        [740, 36, 1.8], [788, 96, 2.2], [518, 128, 1.6], [534, 290, 2], [776, 285, 1.8],
-        [185, 392, 1.8], [320, 412, 2], [472, 385, 1.5], [595, 396, 2.2], [710, 418, 1.6], [794, 350, 2]
-    ].map(([dx, dy, dr]) => `<circle cx="${dx}" cy="${dy}" r="${dr}" fill="rgba(226,232,240,0.22)"/>`).join('');
 
     const xmasBgSvg = `
-        <rect x="0" y="0" width="${W}" height="${H}" fill="url(#xmasWinterBg)"/>
-        <rect x="0" y="0" width="${W}" height="210" fill="url(#xmasCrimsonGlow)"/>
-        ${pineCornerSvg(0, 0, 1, 1)}
-        ${pineCornerSvg(W, 0, -1, 1)}
-        ${pineCornerSvg(W, H, -1, -1)}
-        ${snowDots}
-        ${snowflakeSvg(510, 54, 6.5, 0.22)}
-        ${snowflakeSvg(778, 152, 5.5, 0.22)}
-        ${snowflakeSvg(548, 344, 6, 0.22)}
-        ${snowflakeSvg(395, 398, 5, 0.20)}
+        <rect x="0" y="0" width="${W}" height="${H}" fill="url(#xmasVelvetBg)"/>
+        ${bokehDots}
+        ${fairyLightsSvg}
     `;
 
     const bgSvg = xmas
@@ -271,13 +289,20 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
            <rect x="0" y="0" width="${W}" height="3.5" fill="${accent}"/>
            ${cornerWebsSvg}`;
 
-    const outerBorderColor = xmas ? '#2D403A' : '#262A34';
-    const arcStroke = xmas ? '#34D399' : accent;
-    const trackStroke = xmas ? '#334155' : '#475569';
-    const arcFilter = xmas ? 'url(#xmasIceGlow)' : 'url(#arcGlow)';
-    const donutSubColor = xmas ? '#CBD5E1' : '#8B949E';
-    const pillFill = xmas ? 'rgba(20, 26, 34, 0.82)' : '#1B1F28';
-    const pillStroke = xmas ? '#2E3A46' : '#2E3544';
+    const outerBorderColor = xmas ? '#C8A24A' : '#262A34';
+    const xmasArcStroke = isFulfilled
+        ? 'url(#xmasDisbursedGrad)'
+        : (isApproved ? '#38BDF8' : (isCancelled ? '#EF4444' : 'url(#xmasPendingGrad)'));
+    const xmasHeroCol = isFulfilled
+        ? '#4ADE80'
+        : (isApproved ? '#38BDF8' : (isCancelled ? '#EF4444' : '#FDE68A'));
+    const arcStroke = xmas ? xmasArcStroke : accent;
+    const effectiveHeroColor = xmas ? xmasHeroCol : heroColor;
+    const trackStroke = xmas ? '#2B1D22' : '#475569';
+    const arcFilter = 'url(#arcGlow)';
+    const donutSubColor = xmas ? '#D6B4B8' : '#8B949E';
+    const pillFill = xmas ? 'rgba(18, 8, 12, 0.72)' : '#1B1F28';
+    const pillStroke = xmas ? 'rgba(200, 162, 74, 0.25)' : '#2E3544';
     const footerBrand = xmas ? 'Holiday Vault' : 'Spider-Verse Vault';
 
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -289,22 +314,22 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
         <clipPath id="avatarClip">
             <circle cx="50" cy="50" r="22"/>
         </clipPath>
-        <linearGradient id="xmasWinterBg" x1="0" y1="0" x2="0.4" y2="1">
-            <stop offset="0%" stop-color="#0E1F1A"/>
-            <stop offset="55%" stop-color="#10191B"/>
-            <stop offset="100%" stop-color="#10151C"/>
+        <linearGradient id="xmasVelvetBg" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#320911"/>
+            <stop offset="55%" stop-color="#1C060B"/>
+            <stop offset="100%" stop-color="#120508"/>
         </linearGradient>
-        <radialGradient id="xmasCrimsonGlow" cx="50%" cy="0%" r="65%">
-            <stop offset="0%" stop-color="#3B141A" stop-opacity="0.78"/>
-            <stop offset="100%" stop-color="#3B141A" stop-opacity="0"/>
+        <radialGradient id="xmasBulbGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.75"/>
+            <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
         </radialGradient>
-        <linearGradient id="xmasTrack12" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stop-color="#EF4444"/>
-            <stop offset="100%" stop-color="#F59E0B"/>
-        </linearGradient>
-        <linearGradient id="xmasTrack23" x1="0" y1="0" x2="1" y2="0">
+        <linearGradient id="xmasPendingGrad" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stop-color="#F59E0B"/>
-            <stop offset="100%" stop-color="#22C55E"/>
+            <stop offset="100%" stop-color="#FDE68A"/>
+        </linearGradient>
+        <linearGradient id="xmasDisbursedGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#22C55E"/>
+            <stop offset="100%" stop-color="#4ADE80"/>
         </linearGradient>
         <radialGradient id="topGlow" cx="50%" cy="0%" r="70%">
             <stop offset="0%" stop-color="${accent}" stop-opacity="0.14"/>
@@ -313,9 +338,6 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
         <filter id="arcGlow" x="-25%" y="-25%" width="150%" height="150%">
             <feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="${accent}" flood-opacity="0.5"/>
         </filter>
-        <filter id="xmasIceGlow" x="-25%" y="-25%" width="150%" height="150%">
-            <feDropShadow dx="0" dy="0" stdDeviation="4.5" flood-color="#7DD3FC" flood-opacity="0.45"/>
-        </filter>
     </defs>
 
     <g clip-path="url(#cardClip)">
@@ -323,7 +345,7 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
 
         <!-- Left Column: Header -->
         ${avatarSvg}
-        <circle cx="50" cy="50" r="22" fill="none" stroke="#2E3440" stroke-width="1.5"/>
+        <circle cx="50" cy="50" r="22" fill="none" stroke="${xmas ? '#D4AF37' : '#2E3440'}" stroke-width="1.5"/>
         <text x="84" y="57" font-family="Inter, sans-serif">
             <tspan fill="#F3F4F6" font-size="22" font-weight="700">${escXml(namePart)}</tspan>
             <tspan fill="#8B949E" font-size="18" font-weight="500">  ${escXml(reqTag)}</tspan>
@@ -332,8 +354,8 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
         <text x="${pillX + pillW / 2}" y="54" text-anchor="middle" fill="${accent}" font-family="Inter, sans-serif" font-size="12" font-weight="700">${escXml(statusLabel)}</text>
 
         <!-- Hero Amount Block -->
-        <text x="28" y="106" fill="#8B949E" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">VAULT WITHDRAWAL</text>
-        <text x="28" y="154" fill="${heroColor}" font-family="JetBrains Mono, monospace" font-size="${heroSize}" font-weight="800">${escXml(heroAmtStr)}</text>
+        <text x="28" y="106" fill="${xmas ? '#D6B4B8' : '#8B949E'}" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.4">VAULT WITHDRAWAL</text>
+        <text x="28" y="154" fill="${effectiveHeroColor}" font-family="JetBrains Mono, monospace" font-size="${heroSize}" font-weight="800">${escXml(heroAmtStr)}</text>
 
         <!-- 3-Step Horizontal Status Timeline -->
         <line x1="${n1}" y1="${ny}" x2="${n2}" y2="${ny}" stroke="${line12Color}" stroke-width="2"/>
@@ -359,21 +381,22 @@ function buildVaultWithdrawalSvg(req, avatarDataUri) {
         </text>
 
         <!-- Right Column: Vault Drain Donut Gauge -->
+        ${(xmas && isFulfilled) ? `<circle cx="${cx}" cy="${cy}" r="${r + 12}" fill="none" stroke="#C8A24A" stroke-width="1" opacity="0.65"/>` : ''}
         <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${trackStroke}" stroke-width="18"/>
         <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${arcStroke}" stroke-width="18"
             stroke-dasharray="${dashLen.toFixed(2)} ${circ.toFixed(2)}"
             stroke-linecap="round"
             transform="rotate(-90 ${cx} ${cy})"
             filter="${arcFilter}"/>
-        ${xmas ? snowflakeSvg(cx - 88, cy - 58, 5, 0.35) + snowflakeSvg(cx + 94, cy - 42, 4.5, 0.32) + snowflakeSvg(cx + 82, cy + 72, 5, 0.30) : ''}
+        ${xmas ? ringHollySvg : ''}
 
         <text x="${cx}" y="${cy + 6}" text-anchor="middle" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="34" font-weight="800">${escXml(pctCenterStr)}</text>
         <text x="${cx}" y="${cy + 28}" text-anchor="middle" fill="${donutSubColor}" font-family="Inter, sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">${centerSubLabel}</text>
 
-        <!-- Remaining Pill -->
-        <rect x="${legStartX}" y="338" width="${legW}" height="30" rx="15" fill="${pillFill}" stroke="${pillStroke}" stroke-width="1"/>
-        <circle cx="${legStartX + 16}" cy="353" r="4.5" fill="#64748B"/>
-        <text x="${legStartX + 28}" y="357.5" fill="#C9D1D9" font-family="Inter, sans-serif" font-size="13" font-weight="600">${escXml(legText)}</text>
+        <!-- Remaining / Overdraft Pill -->
+        <rect x="${legStartX}" y="338" width="${legW}" height="30" rx="15" fill="${pillFill}" stroke="${isOverdraft ? 'rgba(239, 68, 68, 0.45)' : pillStroke}" stroke-width="1"/>
+        <circle cx="${legStartX + 16}" cy="353" r="4.5" fill="${legDotColor}"/>
+        <text x="${legStartX + 28}" y="357.5" fill="${legTextColor}" font-family="Inter, sans-serif" font-size="13" font-weight="600">${escXml(legText)}</text>
     </g>
 
     <rect x="0.75" y="0.75" width="${W - 1.5}" height="${H - 1.5}" rx="20" fill="none" stroke="${outerBorderColor}" stroke-width="1.5"/>
