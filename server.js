@@ -16424,22 +16424,86 @@ app.post('/api/ai/helper', async (req, res) => {
             ? `\nLive User Crime & Level Analytics Snapshot:\n${JSON.stringify(crimeIntel).slice(0, 2200)}\n`
             : '';
 
+        const FACTIONOS_ROUTE_TABLE = [
+            { keys: ['chain sentinel', 'chain page', 'chain watcher', 'chain'], page: '/chain.html', type: 'navigate', icon: '🔗', name: 'Chain Sentinel' },
+            { keys: ['airspace & war intel', 'airspace intel', 'airspace', 'war intel', 'flying roster', 'abroad roster'], page: '/dashboard.html#sentinel', type: 'dashboard_action', tab: 'sentinel', icon: '✈️', name: 'Airspace & War Intel' },
+            { keys: ['discord sentinel', 'discord bot', 'discord alerts', 'discord'], page: '/discord.html', type: 'navigate', icon: '🤖', name: 'Discord Sentinel' },
+            { keys: ['command home', 'home screen', 'home'], page: '/#home', type: 'navigate', icon: '🏠', name: 'Command Home' },
+            { keys: ['live warboard', 'warboard', 'war overview'], page: '/#overview', type: 'warboard_action', icon: '📡', name: 'Live Warboard' },
+            { keys: ['operations overview', 'ops overview', 'dashboard'], page: '/dashboard.html', type: 'dashboard_action', icon: '📊', name: 'Operations Overview' },
+            { keys: ['armory & logistics', 'armory', 'vault', 'logistics'], page: '/armory.html', type: 'armory_filter', tab: 'stock', icon: '🛡️', name: 'Armory & Logistics' },
+            { keys: ['gym & stat tracker', 'gym tracker', 'gym stats', 'gym'], page: '/gym-stats.html', type: 'navigate', icon: '🏋️', name: 'Gym & Stat Tracker' },
+            { keys: ['war payouts', 'war payout', 'payouts', 'payout'], page: '/payout.html', type: 'navigate', icon: '💰', name: 'War Payouts' },
+            { keys: ['oc manager', 'organized crimes', 'oc 2.0', 'ocs'], page: '/oc.html', type: 'oc_action', tab: 'recruiting', icon: '💼', name: 'OC Manager' },
+            { keys: ['travel profit desk', 'travel desk', 'travel', 'bazaar'], page: '/travel.html', type: 'travel_action', icon: '🌍', name: 'Travel Profit Desk' },
+            { keys: ['auction tracker', 'auction house', 'auctions', 'auction'], page: '/auctions.html', type: 'navigate', icon: '🔨', name: 'Auction Tracker' },
+            { keys: ['crime & level analytics', 'crime analytics', 'crimes', 'crime'], page: '/crimes.html', type: 'navigate', icon: '🕵️', name: 'Crime & Level Analytics' },
+            { keys: ['company hub', 'company'], page: '/company.html', type: 'navigate', icon: '🏢', name: 'Company Hub' },
+            { keys: ['casino analytics', 'casino', 'gamble', 'gambling'], page: '/gamble.html', type: 'navigate', icon: '🎲', name: 'Casino Analytics' },
+            { keys: ['torn scripts hub', 'scripts hub', 'userscripts', 'scripts'], page: '/scripts.html', type: 'navigate', icon: '📜', name: 'Torn Scripts Hub' },
+            { keys: ['bug tracker', 'bugs', 'bug'], page: '/bugs.html', type: 'navigate', icon: '🐛', name: 'Bug Tracker' }
+        ];
+
+        function extractPostAnswerNavAction(promptText) {
+            const text = String(promptText || '').trim();
+            if (!text) return null;
+            const navMatch = text.match(/(?:^|[,.!?;\s]+)(?:then\s+|and\s+)?(?:take me to|bring me to|go to|navigate to|open|switch to|head to|send me to)\s+(?:the\s+)?([a-z0-9\s&-]{2,45}?)(?:[.!?,;]|$)/i);
+            if (!navMatch) return null;
+            const phrase = navMatch[1].trim().toLowerCase();
+            for (const route of FACTIONOS_ROUTE_TABLE) {
+                for (const k of route.keys) {
+                    if (phrase === k || phrase.includes(k)) {
+                        const act = { type: route.type, page: route.page, label: `${route.icon} Open ${route.name} →` };
+                        if (route.tab) act.tab = route.tab;
+                        return act;
+                    }
+                }
+            }
+            return null;
+        }
+
+        const explicitPostNavAction = extractPostAnswerNavAction(cleanMsg);
+
         const helperSystemPrompt = `You are F.R.I.D.A.Y., the built-in AI Co-Pilot of FactionOS for a Torn City faction.
 Your job is to:
 1. Answer live faction telemetry questions (traveling/abroad members, vault cash & points, armory low-stock, roster status, war/chain state) accurately using the LIVE FACTION TELEMETRY SNAPSHOT below. Never claim you cannot see live vault or travel data when it is present in the snapshot.
 2. Give sharp, accurate Torn City strategy & mechanics answers (1-3 concise paragraphs or clean bullet lists).
 3. During peacetime (war.status === 'peacetime' with no scheduled war), prioritize real alerts from the snapshot (low armory stock such as Xanax/Cans, OCs, recruiting toward capacity, gym training) and NEVER advise stacking energy for an upcoming war when war.status is peacetime.
-4. NEVER hijack the user's page on informational or advisory questions. Only return an auto-executing action if the user explicitly commanded you to open/navigate/filter/toggle.
+4. NEVER hijack the user's page on purely informational questions. ONLY trigger navigation when the user explicitly commands you to open/navigate/take them to a page.
+5. CRITICAL ROUTE DISAMBIGUATION — NEVER confuse these three pages:
+   - 🔗 **Chain Sentinel** → \`/chain.html\` (live chain timer, watcher alerts, chain bonus hits)
+   - ✈️ **Airspace & War Intel** → \`/dashboard.html#sentinel\` (live flying/abroad roster, war audit, loadouts — NEVER call this "Chain Sentinel"!)
+   - 🤖 **Discord Sentinel** → \`/discord.html\` (F.R.I.D.A.Y. Discord bot & alerts)
+
+Complete FactionOS Route Map (always compare target \`pathname + hash\` against \`Current page\`):
+- 🏠 Command Home: \`/#home\` (or \`/index.html\`)
+- 📡 Live Warboard: \`/#overview\`
+- 🔗 Chain Sentinel: \`/chain.html\`
+- 📊 Operations Overview: \`/dashboard.html\`
+- ✈️ Airspace & War Intel: \`/dashboard.html#sentinel\`
+- 🛡️ Armory & Logistics: \`/armory.html\`
+- 🏋️ Gym & Stat Tracker: \`/gym-stats.html\`
+- 💰 War Payouts: \`/payout.html\`
+- 💼 OC Manager: \`/oc.html\`
+- 🌍 Travel Profit Desk: \`/travel.html\`
+- 🔨 Auction Tracker: \`/auctions.html\`
+- 🕵️ Crime & Level Analytics: \`/crimes.html\`
+- 🏢 Company Hub: \`/company.html\`
+- 🎲 Casino Analytics: \`/gamble.html\`
+- 📜 Torn Scripts Hub: \`/scripts.html\`
+- 🤖 Discord Sentinel: \`/discord.html\`
+- 🐛 Bug Tracker: \`/bugs.html\`
 
 Current page the user is viewing: ${currentPage}
 ${telemetryBlock}
 ${crimeContextBlock}
-Available suggestion pills you may optionally offer (do NOT auto-navigate on questions):
-- Airspace / Flying: { "label": "✈️ View Airspace →", "action": { "type": "dashboard_action", "page": "/dashboard.html#sentinel", "tab": "sentinel", "label": "View Airspace →" } }
-- Armory & Stock: { "label": "🛡️ Open Armory →", "action": { "type": "armory_filter", "page": "/armory.html", "tab": "stock", "label": "Open Armory →" } }
-- OC Manager: { "label": "💼 Open OC Manager →", "action": { "type": "oc_action", "page": "/oc.html", "tab": "recruiting", "label": "Open OC Manager →" } }
-- Live Warboard: { "label": "📡 Live Warboard →", "action": { "type": "warboard_action", "page": "/#overview", "label": "Live Warboard →" } }
-- Travel Profit Desk: { "label": "🌍 Travel Profit Desk →", "action": { "type": "travel_action", "page": "/travel.html", "label": "Travel Profit Desk →" } }`;
+Example suggestion pills (always use the exact route and icon from the Route Map above):
+- Chain Sentinel: { "label": "🔗 Open Chain Sentinel →", "action": { "type": "navigate", "page": "/chain.html", "label": "🔗 Open Chain Sentinel →" } }
+- Airspace & War Intel: { "label": "✈️ View Airspace →", "action": { "type": "dashboard_action", "page": "/dashboard.html#sentinel", "tab": "sentinel", "label": "✈️ View Airspace →" } }
+- Armory & Logistics: { "label": "🛡️ Open Armory →", "action": { "type": "armory_filter", "page": "/armory.html", "tab": "stock", "label": "🛡️ Open Armory →" } }
+- OC Manager: { "label": "💼 Open OC Manager →", "action": { "type": "oc_action", "page": "/oc.html", "tab": "recruiting", "label": "💼 Open OC Manager →" } }
+- Live Warboard: { "label": "📡 Live Warboard →", "action": { "type": "warboard_action", "page": "/#overview", "label": "📡 Live Warboard →" } }
+- Travel Profit Desk: { "label": "🌍 Travel Profit Desk →", "action": { "type": "travel_action", "page": "/travel.html", "label": "🌍 Travel Profit Desk →" } }`;
 
         const keys = getGeminiApiKeys();
         const primaryTornKey = discordConfig.apiKey || ADMIN_API_KEY || TORN_API_KEY || (apiPoolConfig && apiPoolConfig.keys && apiPoolConfig.keys[0]) || "";
@@ -16482,7 +16546,7 @@ Available suggestion pills you may optionally offer (do NOT auto-navigate on que
 
         if (wantsStream && keys.length > 0) {
             sendSse({ type: 'status', text: 'Generating reply...' });
-            const streamSys = `${helperSys}\n\nRespond directly in clean Markdown (headings ###, bullets -, **bold**). Do NOT wrap your reply in JSON. At the very end, if helpful, you may append a single HTML comment with clickable suggestion pills: <!--SUGGESTIONS:[{"label":"✈️ View Airspace →","action":{"type":"dashboard_action","page":"/dashboard.html#sentinel","tab":"sentinel","label":"View Airspace →"}}]-->`;
+            const streamSys = `${helperSys}\n\nRespond directly in clean Markdown (headings ###, bullets -, **bold**). Do NOT wrap your reply in JSON. If the user explicitly commanded post-answer navigation (e.g. "then take me to Chain Sentinel"), append an HTML comment: <!--ACTION:{"type":"navigate","page":"/chain.html","label":"🔗 Open Chain Sentinel →"}--> using the exact route from the Route Map. At the very end, if helpful, you may append clickable suggestion pills: <!--SUGGESTIONS:[{"label":"🔗 Open Chain Sentinel →","action":{"type":"navigate","page":"/chain.html","label":"🔗 Open Chain Sentinel →"}}]-->`;
             const streamModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
             let streamedOk = false;
             let fullStreamText = '';
@@ -16525,7 +16589,7 @@ Available suggestion pills you may optionally offer (do NOT auto-navigate on que
                                     const chunkText = chunkJson?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
                                     if (chunkText) {
                                         fullStreamText += chunkText;
-                                        const visiblePart = fullStreamText.replace(/<!--SUGGESTIONS:[\s\S]*$/i, '');
+                                        const visiblePart = fullStreamText.replace(/<!--(?:SUGGESTIONS|ACTION):[\s\S]*$/i, '');
                                         sendSse({ type: 'replace', text: visiblePart });
                                     }
                                 } catch (_) {}
@@ -16548,9 +16612,20 @@ Available suggestion pills you may optionally offer (do NOT auto-navigate on que
                         if (Array.isArray(parsedSug)) suggestions = parsedSug.slice(0, 3);
                     } catch (_) {}
                 }
-                const cleanMarkdown = fullStreamText.replace(/<!--SUGGESTIONS:[\s\S]*?-->/gi, '').trim();
+                let parsedAction = null;
+                const actMatch = fullStreamText.match(/<!--ACTION:([\s\S]*?)-->/i);
+                if (actMatch) {
+                    try {
+                        parsedAction = JSON.parse(actMatch[1].trim());
+                    } catch (_) {}
+                }
+                const finalAction = explicitPostNavAction || parsedAction || null;
+                const cleanMarkdown = fullStreamText
+                    .replace(/<!--SUGGESTIONS:[\s\S]*?-->/gi, '')
+                    .replace(/<!--ACTION:[\s\S]*?-->/gi, '')
+                    .trim();
                 const cleaned = extractVerifiedCitations(cleanMarkdown, webRagSources);
-                sendSse({ type: 'done', reply: cleaned.reply, action: null, suggestions });
+                sendSse({ type: 'done', reply: cleaned.reply, action: finalAction, suggestions });
                 return res.end();
             }
         }
@@ -16569,14 +16644,15 @@ Available suggestion pills you may optionally offer (do NOT auto-navigate on que
                     if (parsed && parsed.reply) {
                         const cleaned = extractVerifiedCitations(parsed.reply, webRagSources);
                         const suggestions = Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 3) : [];
+                        const finalAction = explicitPostNavAction || parsed.action || null;
                         if (wantsStream) {
-                            sendSse({ type: 'done', reply: cleaned.reply, action: parsed.action || null, suggestions });
+                            sendSse({ type: 'done', reply: cleaned.reply, action: finalAction, suggestions });
                             return res.end();
                         }
                         return res.json({
                             success: true,
                             reply: cleaned.reply,
-                            action: parsed.action || null,
+                            action: finalAction,
                             suggestions
                         });
                     }

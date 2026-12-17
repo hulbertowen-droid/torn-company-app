@@ -255,11 +255,16 @@
             return true;
         }
 
-        // 2. Check if we need to navigate to another page first
+        // 2. Check if we need to navigate to another page first (compare pathname + hash when hash is specified)
         const curPath = normalizePath(window.location.pathname);
-        const targetPath = action.page ? normalizePath(action.page) : curPath;
+        const curHash = String(window.location.hash || '').toLowerCase();
+        const rawTarget = String(action.page || '');
+        const hashIdx = rawTarget.indexOf('#');
+        const targetPathOnly = hashIdx >= 0 ? normalizePath(rawTarget.slice(0, hashIdx) || '/') : normalizePath(rawTarget);
+        const targetHashOnly = hashIdx >= 0 ? rawTarget.slice(hashIdx).toLowerCase() : '';
+        const targetPath = action.page ? targetPathOnly : curPath;
 
-        if (targetPath && targetPath !== curPath) {
+        if (targetPath && (targetPath !== curPath || (targetHashOnly && targetHashOnly !== curHash))) {
             setPendingCrossPageAction(action);
             window.location.href = action.page;
             return true;
@@ -1772,16 +1777,19 @@
                 finalSuggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
             }
 
-            let didExec = false;
-            if (finalAction) {
-                didExec = Boolean(executeHelperAction(finalAction));
-            }
             const updated = getHistory();
-            updated.push({ role: 'assistant', text: finalReply, action: finalAction, executed: didExec, suggestions: finalSuggestions });
+            updated.push({ role: 'assistant', text: finalReply, action: finalAction, executed: Boolean(finalAction), suggestions: finalSuggestions });
             saveHistory(updated);
             streamDraftText = '';
             isHelperBusy = false;
             renderMessages(true);
+            if (finalAction) {
+                if (finalAction.page) {
+                    setTimeout(() => executeHelperAction(finalAction), 150);
+                } else {
+                    executeHelperAction(finalAction);
+                }
+            }
         } catch (err) {
             const updated = getHistory();
             updated.push({ role: 'assistant', text: 'Connection error reaching F.R.I.D.A.Y. helper: ' + (err.message || 'Network error') });
