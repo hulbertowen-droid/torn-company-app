@@ -421,13 +421,25 @@
     // ─── Initialization ──────────────────────────────────────────────────────
     document.addEventListener('DOMContentLoaded', () => {
         window.wbInitCards();
-        const initialTab = normalizeTab(window.location.hash) || normalizeTab(localStorage.getItem(TAB_KEY)) || 'overview';
-        window.wbSwitchTab(initialTab, false);
+        const rawHash = String(window.location.hash || '').replace(/^#/, '').toLowerCase().trim();
+        const hashTab = normalizeTab(window.location.hash);
+        if (!rawHash || rawHash === 'home' || !hashTab) {
+            if (typeof window.wbSwitchToHome === 'function') window.wbSwitchToHome(null, false);
+        } else {
+            if (typeof window.wbSwitchToWarboard === 'function') window.wbSwitchToWarboard(hashTab, null, false);
+            else window.wbSwitchTab(hashTab, false);
+        }
         window.wbConnectWebSocket();
 
         window.addEventListener('hashchange', () => {
+            const r = String(window.location.hash || '').replace(/^#/, '').toLowerCase().trim();
             const h = normalizeTab(window.location.hash);
-            if (h && h !== window.wbState.activeTab) window.wbSwitchTab(h, false);
+            if (!r || r === 'home') {
+                if (typeof window.wbSwitchToHome === 'function') window.wbSwitchToHome(null, false);
+            } else if (h) {
+                if (typeof window.wbSwitchToWarboard === 'function') window.wbSwitchToWarboard(h, null, false);
+                else if (h !== window.wbState.activeTab) window.wbSwitchTab(h, false);
+            }
         });
 
         document.addEventListener('keydown', (e) => {

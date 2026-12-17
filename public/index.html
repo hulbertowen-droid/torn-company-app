@@ -28,6 +28,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/global.css?v=4.4.0">
     <link rel="stylesheet" href="/warboard.css?v=5.5.0">
+    <link rel="stylesheet" href="/command-home.css?v=1.0.0">
     
     <script>
     (function(){
@@ -59,6 +60,7 @@
     <script src="/friday-helper.js?v=4.5.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
     <script src="/warboard-app.js?v=5.5.0"></script>
+    <script src="/command-home.js?v=1.0.0"></script>
     <script src="/warboard-modules.js?v=5.4.0"></script>
     <script src="/warboard-strategy.js?v=5.4.0"></script>
     <script src="/warboard-intel.js?v=5.4.0"></script>
@@ -778,18 +780,19 @@
 <body>
     <nav class="sidebar" id="app-sidebar">
         <div class="sidebar-header">
-            <div class="sidebar-logo">
+            <a href="#home" onclick="wbSwitchToHome(event)" class="sidebar-logo" style="text-decoration:none;color:inherit;cursor:pointer;">
                 <span class="brand-icon">🕷️</span>
                 <span class="brand-text">FactionOS</span>
-            </div>
+            </a>
             <div class="sidebar-actions">
                 <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark/Light Mode" aria-label="Toggle Dark/Light Mode"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button>
                 <button type="button" class="toggle-btn" onclick="toggleSidebar()" title="Collapse Sidebar" aria-label="Collapse Sidebar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
             </div>
         </div>
         <div class="nav-items">
+            <a href="#home" id="nav-command-home" class="nav-link active" onclick="wbSwitchToHome(event)"><span class="nav-icon">🏠</span> <span class="nav-text">Command Home</span></a>
             <div class="nav-section-title">Live Operations</div>
-            <a href="/" class="nav-link active"><span class="nav-icon">📡</span> <span class="nav-text">Live Warboard</span></a>
+            <a href="#overview" id="nav-live-warboard" class="nav-link" onclick="wbSwitchToWarboard('overview', event)"><span class="nav-icon">📡</span> <span class="nav-text">Live Warboard</span></a>
             <a href="/chain.html" class="nav-link"><span class="nav-icon">🔗</span> <span class="nav-text">Chain Sentinel</span></a>
             <a href="/dashboard.html" class="nav-link" id="nav-link-overview"><span class="nav-icon">📊</span> <span class="nav-text">Operations Overview</span></a>
             <a href="/armory.html" class="nav-link" id="nav-link-armory"><span class="nav-icon">🛡️</span> <span class="nav-text">Armory &amp; Logistics</span> <span class="nav-badge" id="nav-armory-badge" style="display:none;"></span></a>
@@ -820,6 +823,7 @@
                 </div>
             </div>
             <div class="topbar-right">
+                <button type="button" class="btn-ask-friday" onclick="wbOpenFridayHelper()" title="Ask F.R.I.D.A.Y. Co-Pilot">⚡ Ask F.R.I.D.A.Y.</button>
                 <button id="btn-hud-toggle-top" class="btn btn-secondary btn-sm" onclick="toggleHudMode()" title="Toggle Mini HUD Overlay (HotKey: H)">⚡ Mini HUD</button>
                 <div class="tct-clock-chip" title="Torn City Time (TCT)">
                     <span class="tct-label">TCT</span>
@@ -837,6 +841,11 @@
 
         <main class="main-content">
             <div id="refresh-bar-container"><div id="refresh-bar"></div></div>
+
+            <!-- ══════════════════════════════════════════════════════════════════════════
+               COMMAND HOME VIEW (Default landing view on / and #home)
+               ══════════════════════════════════════════════════════════════════════════ -->
+            <section id="wb-home-view" style="display:none;"></section>
 
             <!-- MINI-HUD COMPACT OVERLAY CONTAINER -->
             <div id="mini-hud-container">
@@ -2543,6 +2552,7 @@ function renderWarboardPayload(data) {
 
     // Set cooldown timeout for second-by-second ticker (0 = inactive, never fake 04:20)
     window.currentChainTimeout = (myFac.chainTimeout && myFac.chainTimeout > 0) ? (now + myFac.chainTimeout) : 0;
+    if (typeof window.wbOnWarboardDataUpdated === 'function') window.wbOnWarboardDataUpdated();
 
     // 4. Update KPI Row & Tab Badge
     const fOnline = currentFriendlyData.filter(m => m.onlineStatus === 'Online').length;
