@@ -26,9 +26,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/global.css?v=4.4.0">
-    <link rel="stylesheet" href="/warboard.css?v=5.5.0">
-    <link rel="stylesheet" href="/command-home.css?v=1.0.0">
+    <link rel="stylesheet" href="/global.css?v=4.4.1">
+    <link rel="stylesheet" href="/warboard.css?v=5.5.1">
+    <link rel="stylesheet" href="/command-home.css?v=1.0.1">
     
     <script>
     (function(){
@@ -55,12 +55,12 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
-    <script src="/global-topbar.js?v=4.5.0"></script>
+    <script src="/global-topbar.js?v=4.5.1"></script>
     <script src="/friday-intro.js?v=1.0.0"></script>
     <script src="/friday-helper.js?v=4.5.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
     <script src="/warboard-app.js?v=5.5.0"></script>
-    <script src="/command-home.js?v=1.0.0"></script>
+    <script src="/command-home.js?v=1.0.1"></script>
     <script src="/warboard-modules.js?v=5.4.0"></script>
     <script src="/warboard-strategy.js?v=5.4.0"></script>
     <script src="/warboard-intel.js?v=5.4.0"></script>
@@ -91,12 +91,14 @@
         box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
     }
     .war-header-top {
-        display: flex;
-        justify-content: space-between;
+        display: grid;
+        grid-template-columns: minmax(190px, 1fr) minmax(240px, 1.5fr) minmax(190px, 1fr);
         align-items: center;
         gap: 16px;
-        flex-wrap: wrap;
         margin-bottom: 14px;
+    }
+    @media (max-width: 960px) {
+        .war-header-top { grid-template-columns: 1fr; }
     }
     .faction-side {
         display: flex;

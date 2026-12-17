@@ -201,13 +201,61 @@ body.light-mode ::-webkit-scrollbar-thumb:hover {
     flex-direction: column;
     flex-shrink: 0;
     height: 100vh;
-    position: sticky;
+    height: 100dvh;
+    position: fixed;
+    left: 0;
     top: 0;
+    bottom: 0;
     overflow: hidden;
-    z-index: 100;
-    transition: width var(--transition-normal);
+    z-index: 10030;
+    transform: translateX(-105%);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     user-select: none;
-    box-shadow: 2px 0 12px rgba(0, 0, 0, 0.25);
+    box-shadow: 8px 0 32px rgba(0, 0, 0, 0.45);
+}
+
+.sidebar.mobile-drawer-open,
+.sidebar:has(.nav-items.mobile-open) {
+    transform: translateX(0) !important;
+}
+
+body.home-active .sidebar,
+body.home-active #mobile-nav-toggle,
+body.home-active .topbar-home-btn {
+    display: none !important;
+}
+
+body:not(.home-active) #mobile-nav-toggle {
+    display: inline-flex !important;
+}
+
+.topbar-home-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 7px;
+    background: rgba(14, 165, 233, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    color: #38bdf8;
+    font-size: 0.76rem;
+    font-weight: 800;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+.topbar-home-btn:hover {
+    background: #0ea5e9;
+    color: #031522;
+}
+body.light-mode .topbar-home-btn {
+    background: rgba(2, 132, 199, 0.10);
+    border-color: rgba(2, 132, 199, 0.35);
+    color: #0369a1;
+}
+body.light-mode .topbar-home-btn:hover {
+    background: #0284c7;
+    color: #ffffff;
 }
 
 .sidebar.collapsed {

@@ -36,35 +36,34 @@
     }
 
     function computeArmoryHealth(dash) {
-        if (!dash || !dash.armory) return { pct: null, lowItems: [], summary: 'Checking armory...' };
-        const checks = [
-            { name: 'Xanax', qty: Number(dash.armory.drugs?.xanax ?? dash.armory.xanax ?? 0), min: 50 },
-            { name: 'Cans', qty: Number(dash.armory.boosters?.cans ?? dash.armory.energy_cans ?? 0), min: 25 },
-            { name: 'Medkits', qty: Number(dash.armory.medical?.small_first_aid_kit ?? dash.armory.medical_items ?? 0), min: 50 },
-            { name: 'Blood', qty: Number(dash.armory.medical?.blood_bags ?? 0), min: 30 }
-        ];
-        // If armory object uses array/map structure, count items cleanly
-        let totalScore = 0;
-        const lowItems = [];
-        checks.forEach(c => {
-            totalScore += Math.min(1, c.qty / Math.max(1, c.min));
-            if (c.qty < c.min) lowItems.push(`${c.name} (${c.qty})`);
-        });
-        const pct = Math.round((totalScore / checks.length) * 100);
+        if (!dash || !dash.armory) return { pct: null, healthText: '—', lowItems: [], summary: 'Checking armory...' };
+        const arm = dash.armory;
+        const lowItems = Array.isArray(arm.lowStockItems) ? arm.lowStockItems : [];
+        const rawHealth = String(arm.armoryHealth || '').split('•')[0].trim();
+        const pctMatch = rawHealth.match(/(\d+(?:\.\d+)?)\s*%/);
+        const pct = pctMatch ? Math.round(Number(pctMatch[1])) : (lowItems.length === 0 ? 100 : null);
+        const healthText = rawHealth || (pct !== null ? `${pct}%` : '—');
         const summary = lowItems.length > 0
-            ? `${lowItems.slice(0, 2).join(' & ')} low`
+            ? `${lowItems.slice(0, 2).map(i => `${i.name} (${i.quantity ?? i.qty ?? 0})`).join(' & ')} low`
             : 'All supplies stocked';
-        return { pct, lowItems, summary };
+        return { pct, healthText, lowItems, summary };
     }
 
     function getAuthUserInfo() {
         try {
+            const svAuthUser = (window.svAuth && typeof window.svAuth.getUser === 'function') ? window.svAuth.getUser() : null;
+            if (svAuthUser && svAuthUser.playerName) return { name: svAuthUser.playerName, id: svAuthUser.playerId || '' };
+            const cachedRaw = sessionStorage.getItem('sv_user');
+            if (cachedRaw) {
+                const parsed = JSON.parse(cachedRaw);
+                if (parsed && parsed.playerName) return { name: parsed.playerName, id: parsed.playerId || '' };
+            }
             const name = localStorage.getItem('tornUserName') || localStorage.getItem('sv_user_name') || window.currentUserName || '';
             const id = localStorage.getItem('tornUserId') || localStorage.getItem('sv_user_id') || window.currentUserId || '';
             if (name) return { name, id };
         } catch (_) {}
-        const pill = document.getElementById('global-user-pill') || document.querySelector('.topbar-user-name');
-        if (pill && pill.textContent) return { name: pill.textContent.trim(), id: '' };
+        const pill = document.getElementById('nav-user-name') || document.querySelector('.topbar-user-name') || document.getElementById('global-user-pill');
+        if (pill && pill.textContent && pill.textContent.trim() !== 'Operative') return { name: pill.textContent.trim(), id: '' };
         return { name: 'Commander', id: '' };
     }
 
@@ -137,8 +136,8 @@
 
         const respect = Number(dash.faction?.respect || war.myFaction?.respect || 0);
         const bestChain = Number(dash.faction?.best_chain || dash.chain?.max || 0);
-        const vaultCash = Number(dash.faction?.money ?? dash.vault?.money ?? 0);
-        const vaultPoints = Number(dash.faction?.points ?? dash.vault?.points ?? 0);
+        const vaultCash = Number(dash.armory?.vaultCash ?? dash.faction?.money ?? dash.vault?.money ?? 0);
+        const vaultPoints = Number(dash.armory?.vaultPoints ?? dash.faction?.points ?? dash.vault?.points ?? 0);
 
         const armory = computeArmoryHealth(dash);
 
@@ -170,11 +169,11 @@
         const warBadge = isWarActive ? `${ourScore.toLocaleString()} - ${theirScore.toLocaleString()}` : 'Standby';
         const chainBadge = chainCount > 0 ? `${chainCount} • ${chainTimerStr}` : (bestChain > 0 ? `Best: ${bestChain.toLocaleString()}` : 'Idle');
         const opsBadge = `${onlineCount} Online · ${flyingCount} Flying`;
-        const armoryBadge = armory.pct !== null ? `${armory.pct}% · ${armory.lowItems.length} Low` : 'Inventory';
+        const armoryBadge = armory.pct !== null ? `${armory.pct}% · ${armory.lowItems.length} Low` : (armory.healthText !== '—' ? armory.healthText : 'Inventory');
         const travelBadge = `${flyingCount} Flying Now`;
         const scriptsBadge = window.wbHomeState.scriptsCount ? `${window.wbHomeState.scriptsCount} Scripts` : 'Directory';
 
-        const attacks = Array.isArray(wb.attacks) ? wb.attacks : [];
+        const attacks = Array.isArray(wb.recentAttacks) ? wb.recentAttacks : (Array.isArray(wb.attacks) ? wb.attacks : []);
 
         return {
             wb, dash, war, isWarActive, isSim,
@@ -241,7 +240,7 @@
                 </div>
                 <div class="home-kpi-card clickable" onclick="window.location.href='/armory.html'" title="Open Armory & Logistics">
                     <div class="home-kpi-label">Armory Health</div>
-                    <div class="home-kpi-value">${ctx.armory.pct !== null ? `${ctx.armory.pct}%` : '—'}</div>
+                    <div class="home-kpi-value">${ctx.armory.pct !== null ? `${ctx.armory.pct}%` : esc(ctx.armory.healthText)}</div>
                     <div class="home-kpi-sub">${esc(ctx.armory.summary)}</div>
                 </div>
             </div>
@@ -253,12 +252,10 @@
         return `
             <a href="${esc(m.href)}" ${clickAttr} class="home-module-card" data-home-mod="${esc(m.id)}">
                 <div class="home-module-top">
-                    <div class="home-module-title-wrap">
-                        <span class="home-module-icon">${m.icon}</span>
-                        <span class="home-module-name">${esc(m.name)}</span>
-                    </div>
+                    <span class="home-module-icon">${m.icon}</span>
                     <span class="home-micro-badge ${m.badgeClass}">${esc(m.badge)}</span>
                 </div>
+                <div class="home-module-name">${esc(m.name)}</div>
                 <div class="home-module-desc">${esc(m.desc)}</div>
             </a>
         `;
@@ -324,14 +321,19 @@
         const pctOf = v => ((v / totalBar) * 100).toFixed(1);
 
         const attacksHtml = ctx.attacks.slice(0, 5).map(a => {
-            const isFriend = a.isFriendly !== false;
+            const isFriend = ctx.friendly.some(f => Number(f.id) === Number(a.attacker_id));
+            const timeStr = a.timestamp_ended ? new Date(a.timestamp_ended * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+            const summaryTxt = a.summary || `${a.attacker_name || 'Someone'} ${(a.result || 'attacked').toLowerCase()} ${a.defender_name || 'Target'}`;
+            const ptsStr = a.respect_gain ? `+${Number(a.respect_gain).toFixed(2)}` : '';
+            const ffStr = a.modifiers?.fair_fight ? `FF ${Number(a.modifiers.fair_fight).toFixed(2)}x` : '';
+            const metaStr = [ptsStr, ffStr, timeStr].filter(Boolean).join(' • ');
             return `
                 <div class="home-attack-row">
                     <span style="display:flex;align-items:center;gap:7px;min-width:0;">
                         <span style="width:7px;height:7px;border-radius:50%;background:${isFriend ? '#10b981' : '#f43f5e'};flex-shrink:0;"></span>
-                        <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--home-text-main);">${esc(a.summary || a.attackerName || 'Faction attack')}</span>
+                        <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--home-text-main);">${esc(summaryTxt)}</span>
                     </span>
-                    <span style="color:var(--home-text-muted);font-size:0.72rem;white-space:nowrap;">${a.respect ? `+${Number(a.respect).toFixed(2)}` : ''}</span>
+                    <span style="color:var(--home-text-muted);font-size:0.72rem;white-space:nowrap;">${esc(metaStr)}</span>
                 </div>
             `;
         }).join('') || `<div style="color:var(--home-text-muted);font-size:0.78rem;padding:8px 0;">No recent attacks logged yet.</div>`;
@@ -460,13 +462,16 @@
                     </div>
                 </div>
 
-                <div class="bento-span-4 home-panel" style="cursor:pointer;" onclick="window.location.href='/armory.html'">
-                    <div class="home-panel-head">
-                        <div class="home-panel-title">Vault &amp; Armory</div>
-                        <span class="home-micro-badge ${ctx.armory.lowItems.length > 0 ? 'rose' : 'green'}">${ctx.armory.pct !== null ? `${ctx.armory.pct}%` : 'Live'}</span>
+                <div class="bento-span-4 home-panel" style="cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;" onclick="window.location.href='/armory.html'">
+                    <div>
+                        <div class="home-panel-head">
+                            <div class="home-panel-title">Vault &amp; Armory</div>
+                            <span class="home-micro-badge ${ctx.armory.lowItems.length > 0 ? 'rose' : 'green'}">${ctx.armory.pct !== null ? `${ctx.armory.pct}%` : 'Live'}</span>
+                        </div>
+                        <div class="home-kpi-value">${ctx.vaultCash > 0 ? fmtCompactMoney(ctx.vaultCash) : '—'}</div>
+                        <div style="font-size:0.78rem;color:var(--home-text-muted);margin-top:4px;">${ctx.vaultPoints.toLocaleString()} pts • ${esc(ctx.armory.summary)}</div>
                     </div>
-                    <div class="home-kpi-value">${ctx.vaultCash > 0 ? fmtCompactMoney(ctx.vaultCash) : '—'}</div>
-                    <div style="font-size:0.78rem;color:var(--home-text-muted);margin-top:4px;">${ctx.vaultPoints.toLocaleString()} pts • ${esc(ctx.armory.summary)}</div>
+                    <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--home-border);font-size:0.78rem;font-weight:700;color:var(--home-accent-text);">Open Armory &amp; Logistics →</div>
                 </div>
                 <div class="bento-span-4 home-panel">
                     <div class="home-panel-head"><div class="home-panel-title">Daily Operations</div></div>
@@ -638,6 +643,13 @@
     window.wbOnWarboardDataUpdated = function () {
         if (window.wbHomeState.active) window.renderCommandHome();
     };
+
+    window.addEventListener('sv-user-synced', () => {
+        if (window.wbHomeState.active) window.renderCommandHome();
+    });
+    window.addEventListener('factionos:session-updated', () => {
+        if (window.wbHomeState.active) window.renderCommandHome();
+    });
 
     document.addEventListener('keydown', (e) => {
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {

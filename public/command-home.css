@@ -343,7 +343,7 @@ body.light-mode .home-hero {
     border: 1px solid var(--home-border);
     color: var(--home-text-main);
     border-radius: 10px;
-    padding: 9px 54px 9px 36px;
+    padding: 9px 54px 9px 40px;
     font-size: 0.84rem;
     outline: none;
     box-sizing: border-box;
@@ -446,12 +446,10 @@ body.light-mode .home-hero {
 }
 
 .home-module-name {
-    font-size: 0.9rem;
+    font-size: 0.92rem;
     font-weight: 800;
     color: var(--home-text-main);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.25;
 }
 
 .home-micro-badge {
@@ -664,11 +662,8 @@ body.light-mode .home-micro-badge.green {
 
 .home-bento-dock-5 {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
-}
-@media (max-width: 1120px) {
-    .home-bento-dock-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
     .home-bento-dock-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

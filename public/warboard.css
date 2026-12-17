@@ -244,7 +244,7 @@ body.light-mode .wb-dismiss-banner.sim { color: #1d4ed8; }
     grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 16px;
     align-items: start;
-    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
 .wb-main-col {

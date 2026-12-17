@@ -78,6 +78,7 @@
                     }
                 });
             }
+            window.dispatchEvent(new CustomEvent('sv-user-synced', { detail: user }));
         }
     }
 
@@ -261,37 +262,41 @@
     }
 
     function syncTopbarToggleVisibility() {
-        const sidebar = document.getElementById('app-sidebar') || document.querySelector('.sidebar');
         const topToggle = document.getElementById('mobile-nav-toggle');
-        if (!sidebar || !topToggle) return;
-        const isCollapsed = sidebar.classList.contains('collapsed');
-        if (window.innerWidth > 960) {
-            topToggle.style.display = isCollapsed ? 'inline-flex' : 'none';
-            topToggle.title = isCollapsed ? 'Expand Sidebar' : 'Toggle Sidebar';
-        } else {
-            topToggle.style.display = '';
-        }
+        if (!topToggle) return;
+        topToggle.style.display = document.body.classList.contains('home-active') ? 'none' : 'inline-flex';
+        topToggle.title = 'Open Navigation Drawer';
+    }
+
+    function ensureTopbarHomeButton() {
+        const left = document.querySelector('.topbar-left');
+        if (!left || left.querySelector('.topbar-home-btn')) return;
+        const a = document.createElement('a');
+        a.href = '/';
+        a.className = 'topbar-home-btn';
+        a.title = 'Back to Command Home';
+        a.textContent = '🏠 Home';
+        a.addEventListener('click', (e) => {
+            if (typeof window.wbSwitchToHome === 'function') {
+                window.wbSwitchToHome(e);
+            }
+        });
+        const crumb = left.querySelector('.topbar-crumb');
+        if (crumb) left.insertBefore(a, crumb);
+        else left.appendChild(a);
     }
 
     window.toggleSidebar = function(forceOpen) {
         const sidebar = document.getElementById('app-sidebar') || document.querySelector('.sidebar');
         if (!sidebar) return;
-
-        if (window.innerWidth <= 960) {
-            const backdrop = ensureMobileDrawerSupport();
-            const navItems = sidebar.querySelector('.nav-items');
-            const isOpen = sidebar.classList.contains('mobile-drawer-open');
-            const next = typeof forceOpen === 'boolean' ? forceOpen : !isOpen;
-            sidebar.classList.toggle('mobile-drawer-open', next);
-            if (navItems) navItems.classList.toggle('mobile-open', next);
-            if (backdrop) backdrop.classList.toggle('open', next);
-            if (navigator.vibrate) try { navigator.vibrate(6); } catch(_) {}
-        } else {
-            sidebar.classList.toggle('collapsed');
-            const isCollapsed = sidebar.classList.contains('collapsed');
-            localStorage.setItem('sv_sidebar_collapsed', isCollapsed ? '1' : '0');
-            syncTopbarToggleVisibility();
-        }
+        const backdrop = ensureMobileDrawerSupport();
+        const navItems = sidebar.querySelector('.nav-items');
+        const isOpen = sidebar.classList.contains('mobile-drawer-open');
+        const next = typeof forceOpen === 'boolean' ? forceOpen : !isOpen;
+        sidebar.classList.toggle('mobile-drawer-open', next);
+        if (navItems) navItems.classList.toggle('mobile-open', next);
+        if (backdrop) backdrop.classList.toggle('open', next);
+        if (navigator.vibrate) try { navigator.vibrate(6); } catch(_) {}
     };
 
     // 4. Dark / Light Theme Toggle
@@ -308,14 +313,13 @@
             document.body.classList.add('light-mode');
             localStorage.setItem('sv_theme', 'light');
         }
-        const savedCollapsed = localStorage.getItem('sv_sidebar_collapsed') === '1' || localStorage.getItem('sidebar_collapsed') === 'true';
-        if (window.innerWidth > 960 && savedCollapsed) {
-            const sidebar = document.getElementById('app-sidebar') || document.querySelector('.sidebar');
-            if (sidebar) sidebar.classList.add('collapsed');
-            localStorage.setItem('sv_sidebar_collapsed', '1');
-        }
+        ensureTopbarHomeButton();
         syncTopbarToggleVisibility();
         ensureMobileDrawerSupport();
+        window.addEventListener('resize', syncTopbarToggleVisibility);
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') window.toggleSidebar(false);
+        });
         // Ensure Crime & Level Analytics nav link is present on every FactionOS sidebar
         try {
             const navItems = document.querySelector('#app-sidebar .nav-items, .sidebar .nav-items');
