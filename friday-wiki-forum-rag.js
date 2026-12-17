@@ -28,6 +28,24 @@ const FORUM_INDEX_CACHE_FILE = path.join(__dirname, 'data', 'torn_forum_guides_i
 const FORUM_CHUNKS_CACHE_FILE = path.join(__dirname, 'data', 'torn_forum_guide_chunks.json');
 const EMBEDDINGS_CACHE_FILE = path.join(__dirname, 'data', 'torn_rag_embeddings_cache.json');
 
+const CORE_MECHANICS_FILE = path.join(__dirname, 'data', 'torn_core_mechanics.md');
+let CORE_MECHANICS_SECTIONS = [];
+try {
+    if (fs.existsSync(CORE_MECHANICS_FILE)) {
+        const md = fs.readFileSync(CORE_MECHANICS_FILE, 'utf8');
+        const parts = md.split(/\r?\n##\s+/).slice(1);
+        CORE_MECHANICS_SECTIONS = parts.map(p => {
+            const nl = p.indexOf('\n');
+            const header = (nl === -1 ? p : p.slice(0, nl)).trim();
+            const text = (nl === -1 ? '' : p.slice(nl + 1)).trim();
+            return {
+                header,
+                text,
+                keywords: header.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+            };
+        }).filter(s => s.header && s.text);
+    }
+} catch (_) {}
 const EVIDENCE_TTL_MS = 30 * 60 * 1000;
 const FORUM_CHUNK_TTL_MS = 7 * 24 * 3600 * 1000;
 const MIN_SIMILARITY_SCORE = 0.72;
@@ -1244,6 +1262,17 @@ async function gatherTornWikiAndForumEvidence(question, tornApiKey = '', geminiK
                 text: sec.text
             });
         }
+    }
+    for (const sec of CORE_MECHANICS_SECTIONS) {
+        candidatePool.push({
+            tier: 'Tier 1: Torn Core Mechanics Reference',
+            title: `Torn Core Mechanics — ${sec.header}`,
+            url: 'https://wiki.torn.com/wiki/Main_Page',
+            sectionHeader: sec.header,
+            keywords: sec.keywords,
+            authorityWeight: 1.40,
+            text: sec.text
+        });
     }
 
     // 2. Add matching Official Torn API Encyclopedia facts

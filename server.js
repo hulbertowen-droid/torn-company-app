@@ -16000,6 +16000,11 @@ function resolveSiteHelperIntent(rawMsg, currentPage = '/') {
     const q = String(rawMsg || '').toLowerCase().trim();
     if (!q) return null;
 
+    // Never hijack informational or advisory questions into auto-navigation!
+    const hasExplicitNavVerb = /\b(take\s+me\s+to|go\s+to|navigate\s+to|open|switch\s+to|show\s+me\s+(the\s+)?(page|tab)|filter\s+(to|for)|toggle|turn\s+(on|off)|enable|disable|set\s+to)\b/i.test(q);
+    const isQuestion = /^(who|what|why|how|when|where|which|should|can\s+we|do\s+we|is\s+there|are\s+there)\b/i.test(q) || q.endsWith('?');
+    if (isQuestion && !hasExplicitNavVerb) return null;
+
     // 1. Theme / UI / Settings
     if (/\b(light\s*mode|bright\s*mode|day\s*mode)\b/.test(q)) {
         return {
@@ -16341,10 +16346,12 @@ function resolveSiteHelperIntent(rawMsg, currentPage = '/') {
     }
 
     // 14. Fast Generic Page Navigation ("navigate to ...", "go to ...", "open ...")
-    if (/\b(navigate|go\s*to|open|take\s*me\s*to|switch\s*to)\b/.test(q)) {
+    if (/\b(navigate|go\s*to|open|take\s*me\s*to|switch\s*to|show\s*who\s*is\s*flying|view\s*traveling)\b/.test(q)) {
+        if (/\b(flying|airspace|traveling\s*members)\b/.test(q)) return { reply: "Opening **Operations Overview → Airspace Intel** to view live traveling and abroad members.", action: { type: 'dashboard_action', page: '/dashboard.html#sentinel', tab: 'sentinel', subSection: 'airspace', label: 'View Airspace →' } };
+        if (/\bcommand\s*home\b|\bhome\b/.test(q)) return { reply: "Navigating to **Command Home** (`/#home`).", action: { type: 'navigate', page: '/#home', label: 'Command Home' } };
         if (/\bcrime/.test(q) && !/\borganized\s*crime|\boc\b/.test(q)) return { reply: "Navigating to **Crime & Level Analytics** (`/crimes.html`).", action: { type: 'crimes_action', page: '/crimes.html', tab: 'overview', label: 'Crime & Level Analytics' } };
         if (/\bpayout/.test(q)) return { reply: "Navigating to **War Payouts** (`/payout.html`).", action: { type: 'payout_action', page: '/payout.html', label: 'War Payouts' } };
-        if (/\bwarboard|\bhome\b/.test(q)) return { reply: "Navigating to **Live Warboard** (`/`).", action: { type: 'warboard_action', page: '/', label: 'Live Warboard' } };
+        if (/\bwarboard\b/.test(q)) return { reply: "Navigating to **Live Warboard** (`/#overview`).", action: { type: 'warboard_action', page: '/#overview', label: 'Live Warboard' } };
         if (/\bchain/.test(q)) return { reply: "Navigating to **Chain Sentinel** (`/chain.html`).", action: { type: 'chain_action', page: '/chain.html', label: 'Chain Sentinel' } };
         if (/\boverview|\bdashboard/.test(q)) return { reply: "Navigating to **Operations Overview** (`/dashboard.html`).", action: { type: 'dashboard_action', page: '/dashboard.html', tab: 'overview', label: 'Operations Overview' } };
         if (/\barmory|\blogistics/.test(q)) return { reply: "Navigating to **Armory & Logistics** (`/armory.html`).", action: { type: 'armory_filter', page: '/armory.html', tab: 'usage', label: 'Armory & Logistics' } };
@@ -16359,113 +16366,193 @@ function resolveSiteHelperIntent(rawMsg, currentPage = '/') {
     return null;
 }
 
-app.post('/api/ai/helper', async (req, res) => {
+const TORN_CORE_MECHANICS_REF = (() => {
     try {
-        const { message = '', mode = 'copilot', currentPage = '/', history = [], crimeIntel = null } = req.body || {};
+        const p = path.join(__dirname, 'data', 'torn_core_mechanics.md');
+        return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').trim() : '';
+    } catch (_) { return ''; }
+})();
+
+app.post('/api/ai/helper', async (req, res) => {
+    const wantsStream = Boolean(req.body?.stream);
+    const sendSse = (obj) => {
+        if (!wantsStream || res.writableEnded) return;
+        res.write(`data: ${JSON.stringify(obj)}\n\n`);
+    };
+
+    try {
+        const { message = '', currentPage = '/', history = [], crimeIntel = null, telemetry = null } = req.body || {};
         const cleanMsg = String(message || '').trim();
         if (!cleanMsg) {
             return res.status(400).json({ success: false, error: 'Message is required.' });
         }
 
-        // 1. Instant deterministic site action match (<5ms) unless asking a pure Tactical AI question
-        const isPureStrategyQuestion = mode === 'tactical' && /\b(how\s+does|what\s+is|when\s+should|explain|formula|strategy|guide|why)\b/i.test(cleanMsg);
-        if (!isPureStrategyQuestion) {
-            const directMatch = resolveSiteHelperIntent(cleanMsg, currentPage);
-            if (directMatch) {
-                return res.json({
-                    success: true,
-                    reply: directMatch.reply,
-                    action: directMatch.action
-                });
-            }
+        if (wantsStream) {
+            res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache, no-transform');
+            res.setHeader('Connection', 'keep-alive');
+            if (typeof res.flushHeaders === 'function') res.flushHeaders();
         }
 
-        const crimeContextBlock = crimeIntel && typeof crimeIntel === 'object'
-            ? `\nLive User Crime & Level Analytics Snapshot (use this directly if asked about their crimes, attempts to CS, $/nerve, or regular level progress):\n${JSON.stringify(crimeIntel).slice(0, 2600)}\n`
+        // 1. Tier 1: Instant deterministic explicit site action (<5ms)
+        const directMatch = resolveSiteHelperIntent(cleanMsg, currentPage);
+        if (directMatch) {
+            if (wantsStream) {
+                sendSse({ type: 'done', reply: directMatch.reply, action: directMatch.action || null, suggestions: [] });
+                return res.end();
+            }
+            return res.json({
+                success: true,
+                reply: directMatch.reply,
+                action: directMatch.action
+            });
+        }
+
+        sendSse({ type: 'status', text: 'Reading live faction telemetry...' });
+
+        const telemetryBlock = telemetry && typeof telemetry === 'object'
+            ? `\nLIVE FACTION TELEMETRY SNAPSHOT (authoritative live state — ALWAYS cite these exact names, numbers, and statuses when asked):\n${JSON.stringify(telemetry).slice(0, 6500)}\n`
             : '';
 
-        // 2. LLM Co-Pilot (uses server-wide Gemini pool + OpenRouter failover — no user key needed)
-        const helperSystemPrompt = `You are F.R.I.D.A.Y., the built-in AI Co-Pilot located in the bottom-left corner of the FactionOS web app for the Spider-Verse Torn City faction.
+        const crimeContextBlock = crimeIntel && typeof crimeIntel === 'object'
+            ? `\nLive User Crime & Level Analytics Snapshot:\n${JSON.stringify(crimeIntel).slice(0, 2200)}\n`
+            : '';
+
+        const helperSystemPrompt = `You are F.R.I.D.A.Y., the built-in AI Co-Pilot of FactionOS for a Torn City faction.
 Your job is to:
-1. Help users find anything on the website AND execute UI actions/filters/settings changes for them automatically.
-2. Answer Torn City gameplay & Spider-Verse faction questions concisely (1-3 short paragraphs max).
+1. Answer live faction telemetry questions (traveling/abroad members, vault cash & points, armory low-stock, roster status, war/chain state) accurately using the LIVE FACTION TELEMETRY SNAPSHOT below. Never claim you cannot see live vault or travel data when it is present in the snapshot.
+2. Give sharp, accurate Torn City strategy & mechanics answers (1-3 concise paragraphs or clean bullet lists).
+3. During peacetime (war.status === 'peacetime' with no scheduled war), prioritize real alerts from the snapshot (low armory stock such as Xanax/Cans, OCs, recruiting toward capacity, gym training) and NEVER advise stacking energy for an upcoming war when war.status is peacetime.
+4. NEVER hijack the user's page on informational or advisory questions. Only return an auto-executing action if the user explicitly commanded you to open/navigate/filter/toggle.
 
 Current page the user is viewing: ${currentPage}
+${telemetryBlock}
 ${crimeContextBlock}
-Available FactionOS pages & actions you can trigger automatically by including an "action" object in your JSON response:
-- Live Warboard ("/"):
-  { "type": "warboard_action", "page": "/", "enemyFilter": "all|online|idle|offline|okay|hosp3m|travel|optimalff|unclaimed|revive", "friendlyFilter": "all|online|hosp|travel|exposed", "enemySort": "hosp_asc|ff_desc|stats_asc|stats_desc|score_desc|level_desc|online_first", "toggleHud": true/false, "toggleSim": true/false, "label": "Short button label" }
-- Chain Sentinel ("/chain.html"):
-  { "type": "chain_action", "page": "/chain.html", "autoFill": true/false, "toggleAuto": true/false, "copyLineup": true/false, "label": "Short button label" }
-- Operations Overview & Airspace Intel ("/dashboard.html"):
-  { "type": "dashboard_action", "page": "/dashboard.html", "tab": "overview|sentinel", "label": "Short button label" }
-- Armory & Logistics ("/armory.html"):
-  { "type": "armory_filter", "page": "/armory.html", "tab": "usage|stock|arsenal|thresholds", "segment": "all|depositors|consumers|bloodfillers", "actionFilter": "all|inflow|outflow|filled|loans", "label": "Short button label" }
-- Gym & Stat Tracker ("/gym-stats.html"):
-  { "type": "gym_action", "page": "/gym-stats.html", "view": "overview|roster|contests|war", "subFilter": "slacker|cd_idle|null", "timeframe": "24h|7d|30d|stats", "sortCol": "total|name|level|status|str|spd|def|dex|energy|xanax|drugcd", "ffTargetStats": 100000000, "search": "player name", "label": "Short button label" }
-- War Payouts ("/payout.html"):
-  { "type": "payout_action", "page": "/payout.html", "loadLastWar": true, "label": "Short button label" }
-- OC Manager ("/oc.html"):
-  { "type": "oc_action", "page": "/oc.html", "tab": "recruiting|planning|ready", "label": "Short button label" }
-- Travel Profit Desk ("/travel.html"):
-  { "type": "travel_action", "page": "/travel.html", "filter": "all|plushie|flower|drug|instock", "capacity": 28, "flightProfile": "airstrip|wlt|bct|standard", "label": "Short button label" }
-- Crime & Level Analytics ("/crimes.html"):
-  { "type": "crimes_action", "page": "/crimes.html", "tab": "overview|analytics|level", "crime": "search_for_cash|bootlegging|graffiti|shoplifting|pickpocketing|card_skimming|burglary|hustling|disposal|cracking|forgery|scamming|arson|null", "targetSkill": 80, "recommendMode": "fastest|profit|safest|null", "label": "Short button label" }
-- Company Hub ("/company.html"):
-  { "type": "company_action", "page": "/company.html", "runAdvisor": true/false, "openAlerts": true/false, "label": "Short button label" }
-- Casino Analytics ("/gamble.html"):
-  { "type": "gamble_action", "page": "/gamble.html", "tab": "rr|bj|hl|poker|bookie|craps|roulette|slots", "bankroll": 100000000, "label": "Short button label" }
-- Discord Sentinel & Market Sniper ("/discord.html"):
-  { "type": "discord_action", "page": "/discord.html", "tab": "sentinel|broadcast|routing|slash|gateway|market", "label": "Short button label" }
-- Bug Tracker ("/bugs.html"):
-  { "type": "bugs_action", "page": "/bugs.html", "openModal": true/false, "label": "Short button label" }
-- Global UI / Settings:
-  { "type": "theme", "mode": "light|dark|toggle", "label": "Switch Theme" }
-  { "type": "open_settings", "enemyId": null, "label": "Open API Settings" }
-
-Respond ONLY with valid JSON in this exact format:
-{
-  "reply": "Clear, helpful response explaining what you did or answering their Torn question.",
-  "action": null_or_action_object_above
-}`;
+Available suggestion pills you may optionally offer (do NOT auto-navigate on questions):
+- Airspace / Flying: { "label": "✈️ View Airspace →", "action": { "type": "dashboard_action", "page": "/dashboard.html#sentinel", "tab": "sentinel", "label": "View Airspace →" } }
+- Armory & Stock: { "label": "🛡️ Open Armory →", "action": { "type": "armory_filter", "page": "/armory.html", "tab": "stock", "label": "Open Armory →" } }
+- OC Manager: { "label": "💼 Open OC Manager →", "action": { "type": "oc_action", "page": "/oc.html", "tab": "recruiting", "label": "Open OC Manager →" } }
+- Live Warboard: { "label": "📡 Live Warboard →", "action": { "type": "warboard_action", "page": "/#overview", "label": "Live Warboard →" } }
+- Travel Profit Desk: { "label": "🌍 Travel Profit Desk →", "action": { "type": "travel_action", "page": "/travel.html", "label": "Travel Profit Desk →" } }`;
 
         const keys = getGeminiApiKeys();
         const primaryTornKey = discordConfig.apiKey || ADMIN_API_KEY || TORN_API_KEY || (apiPoolConfig && apiPoolConfig.keys && apiPoolConfig.keys[0]) || "";
         let webRagBlock = '';
         let webRagSources = [];
         let helperEmptyFallback = false;
-        const helperNeedsRag = mode === 'tactical' || fridayWikiForumRag.needsWikiOrForumLookup(cleanMsg);
+        const isMechanicsQuery = /\b(fair\s*fight|ff|decay|ranked\s*war|chain|milestone|travel|suitcase|tax|xanax|ecstasy|happy\s*jump|blood\s*bag|medical|oc|cpr|formula)\b/i.test(cleanMsg);
+        const helperNeedsRag = isMechanicsQuery || fridayWikiForumRag.needsWikiOrForumLookup(cleanMsg);
         if (helperNeedsRag) {
             const ragEv = await fridayWikiForumRag.gatherTornWikiAndForumEvidence(cleanMsg, primaryTornKey, keys).catch(() => null);
             if (ragEv && ragEv.contextBlock) {
                 webRagBlock = `\n${ragEv.contextBlock}\n${NEW_TORN_CORE_RULES}\n`;
                 webRagSources = ragEv.sources || [];
-            } else if (!crimeContextBlock) {
+            }
+            if (isMechanicsQuery && TORN_CORE_MECHANICS_REF) {
+                webRagBlock += `\nVERIFIED TORN CORE MECHANICS REFERENCE:\n${TORN_CORE_MECHANICS_REF}\n`;
+            }
+            if (!webRagBlock && !telemetryBlock && !crimeContextBlock) {
                 helperEmptyFallback = true;
                 webRagBlock = `\n[${EMPTY_RAG_FALLBACK_INSTRUCTION}]\n`;
             }
         }
 
-        if (keys.length > 0) {
-            const contents = [];
-            if (Array.isArray(history)) {
-                for (const h of history.slice(-6)) {
-                    if (h.role && h.text) {
-                        contents.push({
-                            role: h.role === 'user' ? 'user' : 'model',
-                            parts: [{ text: String(h.text) }]
-                        });
-                    }
+        const contents = [];
+        if (Array.isArray(history)) {
+            for (const h of history.slice(-6)) {
+                if (h.role && h.text) {
+                    contents.push({
+                        role: h.role === 'user' ? 'user' : 'model',
+                        parts: [{ text: String(h.text) }]
+                    });
                 }
             }
-            contents.push({ role: 'user', parts: [{ text: `${webRagBlock}User Request: ${cleanMsg}` }] });
+        }
+        contents.push({ role: 'user', parts: [{ text: `${webRagBlock}User Request: ${cleanMsg}` }] });
 
-            const helperSys = helperEmptyFallback
-                ? `${helperSystemPrompt}\n\n${NEW_TORN_CORE_RULES}\n\n${EMPTY_RAG_FALLBACK_INSTRUCTION}`
-                : `${helperSystemPrompt}\n\n${NEW_TORN_CORE_RULES}`;
+        const helperSys = helperEmptyFallback
+            ? `${helperSystemPrompt}\n\n${NEW_TORN_CORE_RULES}\n\n${EMPTY_RAG_FALLBACK_INSTRUCTION}`
+            : `${helperSystemPrompt}\n\n${NEW_TORN_CORE_RULES}`;
+
+        if (wantsStream && keys.length > 0) {
+            sendSse({ type: 'status', text: 'Generating reply...' });
+            const streamSys = `${helperSys}\n\nRespond directly in clean Markdown (headings ###, bullets -, **bold**). Do NOT wrap your reply in JSON. At the very end, if helpful, you may append a single HTML comment with clickable suggestion pills: <!--SUGGESTIONS:[{"label":"✈️ View Airspace →","action":{"type":"dashboard_action","page":"/dashboard.html#sentinel","tab":"sentinel","label":"View Airspace →"}}]-->`;
+            const streamModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
+            let streamedOk = false;
+            let fullStreamText = '';
+
+            for (const modelName of streamModels) {
+                if (streamedOk) break;
+                for (const key of keys) {
+                    const cd = keyQuotaCooldowns.get(key);
+                    if (cd && Date.now() < cd) continue;
+                    try {
+                        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse&key=${key}`;
+                        const gRes = await fetch(url, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                contents,
+                                systemInstruction: { parts: [{ text: streamSys }] }
+                            }),
+                            signal: AbortSignal.timeout(18000)
+                        });
+                        if (!gRes.ok || !gRes.body) {
+                            if (gRes.status === 429) keyQuotaCooldowns.set(key, Date.now() + 180000);
+                            continue;
+                        }
+                        const reader = gRes.body.getReader();
+                        const decoder = new TextDecoder();
+                        let sseBuf = '';
+                        while (true) {
+                            const { done, value } = await reader.read();
+                            if (done) break;
+                            sseBuf += decoder.decode(value, { stream: true });
+                            const lines = sseBuf.split(/\r?\n/);
+                            sseBuf = lines.pop() || '';
+                            for (const line of lines) {
+                                if (!line.startsWith('data:')) continue;
+                                const payloadStr = line.slice(5).trim();
+                                if (!payloadStr || payloadStr === '[DONE]') continue;
+                                try {
+                                    const chunkJson = JSON.parse(payloadStr);
+                                    const chunkText = chunkJson?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+                                    if (chunkText) {
+                                        fullStreamText += chunkText;
+                                        const visiblePart = fullStreamText.replace(/<!--SUGGESTIONS:[\s\S]*$/i, '');
+                                        sendSse({ type: 'replace', text: visiblePart });
+                                    }
+                                } catch (_) {}
+                            }
+                        }
+                        if (fullStreamText.trim()) {
+                            streamedOk = true;
+                            break;
+                        }
+                    } catch (_) {}
+                }
+            }
+
+            if (streamedOk) {
+                let suggestions = [];
+                const sugMatch = fullStreamText.match(/<!--SUGGESTIONS:([\s\S]*?)-->/i);
+                if (sugMatch) {
+                    try {
+                        const parsedSug = JSON.parse(sugMatch[1].trim());
+                        if (Array.isArray(parsedSug)) suggestions = parsedSug.slice(0, 3);
+                    } catch (_) {}
+                }
+                const cleanMarkdown = fullStreamText.replace(/<!--SUGGESTIONS:[\s\S]*?-->/gi, '').trim();
+                const cleaned = extractVerifiedCitations(cleanMarkdown, webRagSources);
+                sendSse({ type: 'done', reply: cleaned.reply, action: null, suggestions });
+                return res.end();
+            }
+        }
+
+        if (keys.length > 0) {
             const payload = {
                 contents,
-                systemInstruction: { parts: [{ text: helperSys }] },
+                systemInstruction: { parts: [{ text: `${helperSys}\n\nRespond ONLY with valid JSON: {"reply":"Markdown string","action":null,"suggestions":[{"label":"...","action":{...}}]}` }] },
                 generationConfig: { responseMimeType: 'application/json' }
             };
             const gRes = await callGeminiWithFallback(payload, null, { timeout: 14000, thinkingLevel: selectDynamicThinkingLevel(cleanMsg) });
@@ -16475,16 +16562,26 @@ Respond ONLY with valid JSON in this exact format:
                     const parsed = JSON.parse(rawText);
                     if (parsed && parsed.reply) {
                         const cleaned = extractVerifiedCitations(parsed.reply, webRagSources);
+                        const suggestions = Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 3) : [];
+                        if (wantsStream) {
+                            sendSse({ type: 'done', reply: cleaned.reply, action: parsed.action || null, suggestions });
+                            return res.end();
+                        }
                         return res.json({
                             success: true,
                             reply: cleaned.reply,
-                            action: parsed.action || null
+                            action: parsed.action || null,
+                            suggestions
                         });
                     }
                 } catch (_) {
                     if (rawText.trim()) {
                         const cleaned = extractVerifiedCitations(rawText.trim(), webRagSources);
-                        return res.json({ success: true, reply: cleaned.reply, action: null });
+                        if (wantsStream) {
+                            sendSse({ type: 'done', reply: cleaned.reply, action: null, suggestions: [] });
+                            return res.end();
+                        }
+                        return res.json({ success: true, reply: cleaned.reply, action: null, suggestions: [] });
                     }
                 }
             }
@@ -16493,19 +16590,34 @@ Respond ONLY with valid JSON in this exact format:
         // 3. Fallback to askTornAI / deterministic Torn knowledge
         const tornRes = await askTornAI(cleanMsg, history).catch(() => null);
         if (tornRes && tornRes.reply) {
+            if (wantsStream) {
+                sendSse({ type: 'done', reply: tornRes.reply, action: null, suggestions: [] });
+                return res.end();
+            }
             return res.json({
                 success: true,
                 reply: tornRes.reply,
-                action: null
+                action: null,
+                suggestions: []
             });
         }
 
+        const fallbackReply = "I can answer live faction telemetry, Torn City mechanics, or navigate/filter any tab for you! Try asking **\"Who is flying right now?\"**, **\"Explain Fair Fight formula\"**, or **\"Take me to Travel Profit Desk\"**.";
+        if (wantsStream) {
+            sendSse({ type: 'done', reply: fallbackReply, action: null, suggestions: [] });
+            return res.end();
+        }
         return res.json({
             success: true,
-            reply: "I can navigate to any tab or apply filters for you automatically! Try asking me things like **\"Show blood bag fillers\"**, **\"Show gym slackers\"**, **\"Filter enemies to okay now\"**, **\"Filter travel to plushies\"**, or **\"Switch to light mode\"**.",
-            action: null
+            reply: fallbackReply,
+            action: null,
+            suggestions: []
         });
     } catch (err) {
+        if (wantsStream) {
+            sendSse({ type: 'done', reply: `⚠️ Co-Pilot error: ${err.message}`, action: null, suggestions: [] });
+            return res.end();
+        }
         res.status(500).json({ success: false, error: err.message });
     }
 });

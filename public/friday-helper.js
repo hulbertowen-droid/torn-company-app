@@ -500,30 +500,98 @@
 
     window.executeFridayHelperAction = executeHelperAction;
 
-    // ─── Format Markdown safely ───
+    // ─── Format Markdown safely (XSS-safe headings, lists, code, links, bold/italic) ───
     function formatMsgHtml(str) {
-        return String(str || '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-            .replace(/`([^`]+)`/g, '<code>$1</code>')
-            .replace(/\n/g, '<br>');
+        const raw = String(str || '');
+        if (!raw) return '';
+        const escHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const codeBlocks = [];
+        let work = raw.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, _lang, code) => {
+            const idx = codeBlocks.length;
+            codeBlocks.push(`<pre class="fh-md-pre"><code>${escHtml(code.trim())}</code></pre>`);
+            return `@@FH_CODE_${idx}@@`;
+        });
+
+        const formatInline = (line) => {
+            let s = escHtml(line);
+            const inlineCodes = [];
+            s = s.replace(/`([^`]+)`/g, (_, c) => {
+                const idx = inlineCodes.length;
+                inlineCodes.push(`<code>${c}</code>`);
+                return `@@FH_ICODE_${idx}@@`;
+            });
+            s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="fh-md-link">$1</a>');
+            s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+            s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+            s = s.replace(/@@FH_ICODE_(\d+)@@/g, (_, i) => inlineCodes[Number(i)] || '');
+            return s;
+        };
+
+        const lines = work.split(/\r?\n/);
+        const out = [];
+        let inUl = false;
+        let inOl = false;
+        const closeLists = () => {
+            if (inUl) { out.push('</ul>'); inUl = false; }
+            if (inOl) { out.push('</ol>'); inOl = false; }
+        };
+
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed) {
+                closeLists();
+                out.push('<div class="fh-md-spacer"></div>');
+                continue;
+            }
+            const cbMatch = trimmed.match(/^@@FH_CODE_(\d+)@@$/);
+            if (cbMatch) {
+                closeLists();
+                out.push(codeBlocks[Number(cbMatch[1])] || '');
+                continue;
+            }
+            const hMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
+            if (hMatch) {
+                closeLists();
+                out.push(`<h4 class="fh-md-h4">${formatInline(hMatch[1])}</h4>`);
+                continue;
+            }
+            const ulMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+            if (ulMatch) {
+                if (inOl) { out.push('</ol>'); inOl = false; }
+                if (!inUl) { out.push('<ul class="fh-md-list">'); inUl = true; }
+                out.push(`<li>${formatInline(ulMatch[1])}</li>`);
+                continue;
+            }
+            const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+            if (olMatch) {
+                if (inUl) { out.push('</ul>'); inUl = false; }
+                if (!inOl) { out.push('<ol class="fh-md-list">'); inOl = true; }
+                out.push(`<li>${formatInline(olMatch[1])}</li>`);
+                continue;
+            }
+            closeLists();
+            out.push(`<p class="fh-md-p">${formatInline(trimmed)}</p>`);
+        }
+        closeLists();
+        return out.join('');
     }
 
-    function syncFabSidebarState() {
-        const fab = document.getElementById('friday-helper-fab');
-        const sb = document.getElementById('app-sidebar');
-        if (!fab) return;
-        const isCompact = (sb && sb.classList.contains('collapsed')) || window.innerWidth <= 960;
-        fab.classList.toggle('compact', Boolean(isCompact));
-    }
+    let chipsUserExpanded = false;
 
     function updateChipsBar() {
         const chipsBar = document.getElementById('fh-chips-bar');
+        const toggleBtn = document.getElementById('fh-chips-toggle');
         if (!chipsBar) return;
+        const hasHistory = getHistory().length > 0;
+        const showChips = !hasHistory || chipsUserExpanded;
+        if (toggleBtn) {
+            toggleBtn.style.display = hasHistory ? 'flex' : 'none';
+            toggleBtn.textContent = showChips ? 'Quick Actions ▴' : 'Quick Actions ▾';
+        }
+        chipsBar.style.display = showChips ? 'flex' : 'none';
         chipsBar.innerHTML = '';
-        const list = currentMode === 'tactical' ? TACTICAL_CHIPS : COPILOT_CHIPS;
+        if (!showChips) return;
+        const list = [...COPILOT_CHIPS.slice(0, 4), ...TACTICAL_CHIPS.slice(0, 3)];
         list.forEach(c => {
             const btn = document.createElement('button');
             btn.type = 'button';
@@ -541,25 +609,7 @@
         });
     }
 
-    function setHelperMode(mode) {
-        currentMode = mode === 'tactical' ? 'tactical' : 'copilot';
-        try { sessionStorage.setItem(MODE_STATE_KEY, currentMode); } catch (_) {}
-        const btnCopilot = document.getElementById('fh-mode-copilot');
-        const btnTactical = document.getElementById('fh-mode-tactical');
-        const subEl = document.getElementById('fh-header-sub');
-        const inpEl = document.getElementById('fh-input');
-        if (btnCopilot) btnCopilot.classList.toggle('active', currentMode === 'copilot');
-        if (btnTactical) btnTactical.classList.toggle('active', currentMode === 'tactical');
-        if (subEl) {
-            subEl.textContent = currentMode === 'tactical'
-                ? 'Torn City combat, gym, company & war strategy analyst'
-                : 'Finds pages, changes settings & filters for you';
-        }
-        if (inpEl) {
-            inpEl.placeholder = currentMode === 'tactical'
-                ? 'Ask any Torn combat, gym, war, or company strategy question...'
-                : 'Tell me what to find, filter, or change...';
-        }
+    function setHelperMode() {
         updateChipsBar();
     }
 
@@ -744,39 +794,75 @@
                 align-items: center;
                 gap: 5px;
             }
-            .fh-mode-bar {
-                display: grid;
-                grid-template-columns: 1fr 1fr;
-                gap: 4px;
-                background: rgba(5, 8, 15, 0.75);
-                padding: 3px;
-                border-radius: 8px;
-                border: 1px solid rgba(255, 255, 255, 0.08);
-            }
-            body.light-mode .fh-mode-bar {
-                background: #e2e8f0;
-                border-color: #cbd5e1;
-            }
-            .fh-mode-btn {
+            .fh-chips-toggle {
+                width: 100%;
                 border: none;
-                background: transparent;
+                border-bottom: 1px solid rgba(255,255,255,0.08);
+                background: rgba(6, 10, 18, 0.95);
                 color: #94a3b8;
-                font-size: 0.71rem;
-                font-weight: 800;
-                padding: 4px 8px;
-                border-radius: 6px;
+                font-size: 0.7rem;
+                font-weight: 700;
+                padding: 5px 12px;
+                display: none;
+                align-items: center;
+                justify-content: space-between;
                 cursor: pointer;
-                transition: all 0.15s ease;
-                font-family: inherit;
             }
-            .fh-mode-btn.active {
-                background: rgba(6, 182, 212, 0.22);
+            body.light-mode .fh-chips-toggle {
+                background: #f8fafc;
+                border-bottom-color: #e2e8f0;
+                color: #475569;
+            }
+            .fh-md-h4 {
+                margin: 6px 0 4px 0;
+                font-size: 0.84rem;
+                font-weight: 800;
                 color: #38bdf8;
-                box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
             }
-            body.light-mode .fh-mode-btn.active {
-                background: #ffffff;
-                color: #0284c7;
+            body.light-mode .fh-md-h4 { color: #0284c7; }
+            .fh-md-p { margin: 0 0 5px 0; }
+            .fh-md-p:last-child { margin-bottom: 0; }
+            .fh-md-spacer { height: 4px; }
+            .fh-md-list {
+                margin: 3px 0 6px 0;
+                padding-left: 18px;
+            }
+            .fh-md-list li { margin-bottom: 3px; }
+            .fh-md-pre {
+                background: rgba(0,0,0,0.35);
+                padding: 8px;
+                border-radius: 7px;
+                overflow-x: auto;
+                font-size: 0.74rem;
+                margin: 6px 0;
+            }
+            body.light-mode .fh-md-pre { background: #e2e8f0; color: #0f172a; }
+            .fh-md-link { color: #38bdf8; text-decoration: underline; }
+            body.light-mode .fh-md-link { color: #0284c7; }
+            .fh-suggestions-row {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+                margin-top: 8px;
+            }
+            .fh-suggestion-pill {
+                background: rgba(14, 165, 233, 0.14);
+                border: 1px solid rgba(56, 189, 248, 0.42);
+                color: #38bdf8;
+                border-radius: 999px;
+                padding: 4px 10px;
+                font-size: 0.72rem;
+                font-weight: 700;
+                cursor: pointer;
+            }
+            .fh-suggestion-pill:hover {
+                background: #0ea5e9;
+                color: #031522;
+            }
+            body.light-mode .fh-suggestion-pill {
+                background: rgba(2, 132, 199, 0.10);
+                border-color: rgba(2, 132, 199, 0.35);
+                color: #0369a1;
             }
             .fh-icon-btn {
                 background: rgba(255,255,255,0.06);
@@ -1056,8 +1142,8 @@
                     <div class="fh-header-left">
                         <span class="fh-fab-core">${CORE_SVG}</span>
                         <div>
-                            <div class="fh-header-title">F.R.I.D.A.Y. Site Co-Pilot</div>
-                            <div class="fh-header-sub" id="fh-header-sub">Finds pages, changes settings &amp; filters for you</div>
+                            <div class="fh-header-title">F.R.I.D.A.Y. Co-Pilot</div>
+                            <div class="fh-header-sub" id="fh-header-sub">Smart site actions, live telemetry &amp; Torn strategist</div>
                         </div>
                     </div>
                     <div class="fh-header-actions">
@@ -1066,15 +1152,12 @@
                         <button type="button" class="fh-icon-btn" id="fh-close-btn" aria-label="Close helper">${CLOSE_SVG}</button>
                     </div>
                 </div>
-                <div class="fh-mode-bar" role="tablist" aria-label="F.R.I.D.A.Y. Assistant Mode">
-                    <button type="button" class="fh-mode-btn active" id="fh-mode-copilot" role="tab">⚡ Site Co-Pilot</button>
-                    <button type="button" class="fh-mode-btn" id="fh-mode-tactical" role="tab">🧠 Tactical AI</button>
-                </div>
             </div>
+            <button type="button" class="fh-chips-toggle" id="fh-chips-toggle">Quick Actions ▾</button>
             <div class="fh-chips-bar" id="fh-chips-bar"></div>
             <div class="fh-messages" id="fh-messages"></div>
             <form class="fh-input-row" id="fh-form">
-                <input type="text" class="fh-input" id="fh-input" placeholder="Tell me what to find, filter, or change..." autocomplete="off">
+                <input type="text" class="fh-input" id="fh-input" placeholder="Ask live faction intel, Torn strategy, or a command..." autocomplete="off">
                 <button type="submit" class="fh-send-btn" id="fh-send-btn" aria-label="Send">${SEND_SVG}</button>
             </form>
         `;
@@ -1082,8 +1165,10 @@
         document.body.appendChild(fab);
         document.body.appendChild(panel);
 
-        document.getElementById('fh-mode-copilot').addEventListener('click', () => setHelperMode('copilot'));
-        document.getElementById('fh-mode-tactical').addEventListener('click', () => setHelperMode('tactical'));
+        document.getElementById('fh-chips-toggle').addEventListener('click', () => {
+            chipsUserExpanded = !chipsUserExpanded;
+            updateChipsBar();
+        });
         document.getElementById('fh-expand-btn').addEventListener('click', () => toggleExpandPanel());
         document.getElementById('fh-close-btn').addEventListener('click', () => toggleHelperPanel(false));
 
@@ -1130,14 +1215,9 @@
             sendHelperPrompt(val);
         });
 
-        window.addEventListener('resize', syncFabSidebarState);
-        const sb = document.getElementById('app-sidebar');
-        if (sb && typeof MutationObserver !== 'undefined') {
-            new MutationObserver(syncFabSidebarState).observe(sb, { attributes: true, attributeFilter: ['class'] });
-        }
-        syncFabSidebarState();
-        setHelperMode(currentMode);
+        updateChipsBar();
         renderMessages();
+        scrollMessagesToBottom(true);
 
         // Restore expanded/open states & execute any pending cross-page action
         try {
@@ -1154,6 +1234,16 @@
         } catch (_) {}
     }
 
+    function scrollMessagesToBottom(force = false) {
+        const container = document.getElementById('fh-messages');
+        if (!container) return;
+        const nearBottom = (container.scrollHeight - container.scrollTop - container.clientHeight) < 110;
+        if (!force && !nearBottom) return;
+        requestAnimationFrame(() => {
+            container.scrollTop = container.scrollHeight;
+        });
+    }
+
     function toggleHelperPanel(forceState) {
         const panel = document.getElementById('friday-helper-panel');
         if (!panel) return;
@@ -1161,48 +1251,177 @@
         panel.classList.toggle('open', next);
         try { sessionStorage.setItem(OPEN_STATE_KEY, next ? '1' : '0'); } catch (_) {}
         if (next) {
+            scrollMessagesToBottom(true);
             setTimeout(() => document.getElementById('fh-input')?.focus(), 80);
         }
     }
 
     window.toggleFridayHelper = toggleHelperPanel;
 
-    function renderMessages() {
+    let streamStatusText = 'Reading live faction telemetry...';
+    let streamDraftText = '';
+
+    function renderMessages(forceScroll = false) {
         const container = document.getElementById('fh-messages');
         if (!container) return;
+        const wasNearBottom = forceScroll || (container.scrollHeight - container.scrollTop - container.clientHeight) < 110;
         const hist = getHistory();
         container.innerHTML = '';
 
         const welcome = document.createElement('div');
         welcome.className = 'fh-msg assistant';
-        welcome.innerHTML = `Hi! I'm <strong>F.R.I.D.A.Y.</strong> Use <strong>⚡ Site Co-Pilot</strong> to find pages or auto-apply filters/settings, or switch to <strong>🧠 Tactical AI</strong> to ask Torn City combat, gym, war, or company strategy questions.`;
+        welcome.innerHTML = `Hi! I'm <strong>F.R.I.D.A.Y.</strong> Ask me anything about <strong>live faction status</strong> (who's flying, vault cash, armory stock), <strong>Torn mechanics</strong>, or tell me where to navigate and what to filter.`;
         container.appendChild(welcome);
 
         hist.forEach(item => {
             const div = document.createElement('div');
             div.className = `fh-msg ${item.role === 'user' ? 'user' : 'assistant'}`;
             div.innerHTML = formatMsgHtml(item.text);
-            if (item.action && item.action.label) {
+            if (item.executed && item.action && item.action.label) {
                 const pill = document.createElement('button');
                 pill.type = 'button';
                 pill.className = 'fh-action-pill';
                 pill.innerHTML = `⚡ Executed: ${formatMsgHtml(item.action.label)}`;
                 pill.addEventListener('click', () => executeHelperAction(item.action));
-                div.appendChild(document.createElement('br'));
                 div.appendChild(pill);
+            }
+            if (Array.isArray(item.suggestions) && item.suggestions.length > 0) {
+                const row = document.createElement('div');
+                row.className = 'fh-suggestions-row';
+                item.suggestions.forEach(sug => {
+                    if (!sug || !sug.label || !sug.action) return;
+                    const sBtn = document.createElement('button');
+                    sBtn.type = 'button';
+                    sBtn.className = 'fh-suggestion-pill';
+                    sBtn.textContent = sug.label;
+                    sBtn.addEventListener('click', () => executeHelperAction(sug.action));
+                    row.appendChild(sBtn);
+                });
+                if (row.children.length > 0) div.appendChild(row);
             }
             container.appendChild(div);
         });
 
         if (isHelperBusy) {
-            const typing = document.createElement('div');
-            typing.className = 'fh-typing-bubble';
-            typing.id = 'fh-typing-indicator';
-            typing.innerHTML = `<span class="fh-spinner"></span> <span>F.R.I.D.A.Y. is executing...</span>`;
-            container.appendChild(typing);
+            if (streamDraftText) {
+                const draft = document.createElement('div');
+                draft.className = 'fh-msg assistant';
+                draft.id = 'fh-stream-draft';
+                draft.innerHTML = formatMsgHtml(streamDraftText);
+                container.appendChild(draft);
+            } else {
+                const typing = document.createElement('div');
+                typing.className = 'fh-typing-bubble';
+                typing.id = 'fh-typing-indicator';
+                typing.innerHTML = `<span class="fh-spinner"></span> <span>${streamStatusText}</span>`;
+                container.appendChild(typing);
+            }
         }
 
-        container.scrollTop = container.scrollHeight;
+        scrollMessagesToBottom(wasNearBottom);
+    }
+
+    async function buildFridayTelemetrySnapshot() {
+        const userObj = (() => {
+            try {
+                const u = window.svAuth?.getUser?.() || JSON.parse(sessionStorage.getItem('sv_user') || 'null');
+                return {
+                    name: u?.playerName || localStorage.getItem('tornUserName') || 'Operative',
+                    id: u?.playerId || localStorage.getItem('tornUserId') || '',
+                    currentPage: window.location.pathname + window.location.hash
+                };
+            } catch (_) {
+                return { name: 'Operative', id: '', currentPage: window.location.pathname + window.location.hash };
+            }
+        })();
+
+        let wb = window.currentWarboardData || null;
+        let dash = window.wbHomeState?.dashData || null;
+
+        const apiKey = localStorage.getItem('tornApiKey') || '';
+        const headers = apiKey ? { 'x-api-key': apiKey } : {};
+        const fetches = [];
+        if (!dash) fetches.push(fetch('/api/dashboard-data', { headers }).then(r => r.ok ? r.json() : null).catch(() => null));
+        else fetches.push(Promise.resolve(dash));
+        if (!wb) fetches.push(fetch('/api/warboard', { headers }).then(r => r.ok ? r.json() : null).catch(() => null));
+        else fetches.push(Promise.resolve(wb));
+
+        const [resolvedDash, resolvedWb] = await Promise.all(fetches);
+        dash = resolvedDash || {};
+        wb = resolvedWb || {};
+
+        const friendly = Array.isArray(wb.friendly) ? wb.friendly : [];
+        const membersObj = dash.members || {};
+        const memberList = friendly.length > 0
+            ? friendly.map(m => ({
+                id: m.id, name: m.name, state: m.state || 'Okay', online: m.onlineStatus || 'Offline',
+                statusDesc: m.statusDescription || '', until: m.until || 0
+            }))
+            : Object.entries(membersObj).map(([id, m]) => ({
+                id, name: m.name, state: m.status?.state || 'Okay', online: m.last_action?.status || 'Offline',
+                statusDesc: m.status?.description || '', until: m.status?.until || 0
+            }));
+
+        const statusCounts = { online: 0, idle: 0, okay: 0, traveling: 0, abroad: 0, hospital: 0 };
+        const travelingAndAbroad = [];
+        const hospitalized = [];
+        memberList.forEach(m => {
+            if (m.online === 'Online') statusCounts.online++;
+            else if (m.online === 'Idle') statusCounts.idle++;
+            if (m.state === 'Traveling') {
+                statusCounts.traveling++;
+                travelingAndAbroad.push({ name: m.name, id: m.id, state: 'Traveling', detail: m.statusDesc });
+            } else if (m.state === 'Abroad') {
+                statusCounts.abroad++;
+                travelingAndAbroad.push({ name: m.name, id: m.id, state: 'Abroad', detail: m.statusDesc });
+            } else if (m.state === 'Hospital') {
+                statusCounts.hospital++;
+                hospitalized.push({ name: m.name, id: m.id, detail: m.statusDesc });
+            } else {
+                statusCounts.okay++;
+            }
+        });
+
+        const cashRaw = Number(dash.armory?.vaultCash ?? dash.faction?.money ?? 0);
+        const points = Number(dash.armory?.vaultPoints ?? dash.faction?.points ?? 0);
+        const cashFormatted = cashRaw >= 1e9 ? `$${(cashRaw / 1e9).toFixed(2)}B` : cashRaw >= 1e6 ? `$${(cashRaw / 1e6).toFixed(1)}M` : `$${Math.round(cashRaw).toLocaleString()}`;
+        const lowItems = Array.isArray(dash.armory?.lowStockItems) ? dash.armory.lowStockItems.map(i => ({ name: i.name, qty: i.quantity ?? i.qty ?? 0, min: i.min ?? i.threshold ?? 0 })) : [];
+        const war = wb.warInfo || {};
+        const recent = war.recentWar || null;
+
+        return {
+            user: userObj,
+            faction: {
+                name: war.myFaction?.name || dash.faction?.name || 'Faction',
+                id: war.myFaction?.id || dash.faction?.ID || '',
+                respect: Number(dash.faction?.respect || 0),
+                members: memberList.length,
+                capacity: Number(dash.faction?.capacity || 50),
+                bestChain: Number(dash.faction?.best_chain || 0)
+            },
+            statusCounts,
+            travelingAndAbroad: travelingAndAbroad.slice(0, 25),
+            hospitalized: hospitalized.slice(0, 20),
+            vault: { cashFormatted, cashRaw, points },
+            armory: {
+                healthText: String(dash.armory?.armoryHealth || '').split('•')[0].trim() || 'Unknown',
+                lowStockCount: lowItems.length,
+                lowItems
+            },
+            war: {
+                status: war.active ? 'active' : 'peacetime',
+                opponent: war.enemyFaction?.name || null,
+                ourScore: Number(war.myFaction?.score || 0),
+                enemyScore: Number(war.enemyFaction?.score || 0),
+                target: Number(war.target || 0),
+                activeChain: Number(war.myFaction?.chain || dash.chain?.current || 0),
+                lastWar: recent ? {
+                    result: recent.isWon ? 'Won' : 'Lost',
+                    opponent: recent.enemyName || recent.enemyFaction?.name || 'Opponent',
+                    score: `${Number(recent.ourScore ?? 0).toLocaleString()} - ${Number(recent.theirScore ?? 0).toLocaleString()}`
+                } : null
+            }
+        };
     }
 
     // Instant client-side execution (<100ms) for the 8 built-in quick-prompt pills
@@ -1213,10 +1432,10 @@
         }
         const hist = getHistory();
         hist.push({ role: 'user', text: chip.label });
-        hist.push({ role: 'assistant', text: chip.instantReply, action: chip.instantAction });
+        const executed = Boolean(chip.instantAction && executeHelperAction(chip.instantAction));
+        hist.push({ role: 'assistant', text: chip.instantReply, action: chip.instantAction, executed });
         saveHistory(hist);
-        renderMessages();
-        executeHelperAction(chip.instantAction);
+        renderMessages(true);
     }
 
     async function sendHelperPrompt(text) {
@@ -1479,42 +1698,85 @@
         }
 
         isHelperBusy = true;
+        streamStatusText = 'Reading live faction telemetry...';
+        streamDraftText = '';
         const sendBtn = document.getElementById('fh-send-btn');
         if (sendBtn) sendBtn.disabled = true;
         updateChipsBar();
-        renderMessages();
+        renderMessages(true);
 
         try {
+            const telemetrySnapshot = await buildFridayTelemetrySnapshot().catch(() => null);
             const res = await fetch('/api/ai/helper', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     message: text,
-                    mode: currentMode,
                     currentPage: window.location.pathname + window.location.hash,
                     history: hist.slice(-8),
-                    crimeIntel: crimeIntelObj || null
+                    crimeIntel: crimeIntelObj || null,
+                    telemetry: telemetrySnapshot,
+                    stream: true
                 })
             });
-            const data = await res.json();
-            const reply = data.reply || 'Done!';
-            const action = data.action || null;
 
-            const updated = getHistory();
-            updated.push({ role: 'assistant', text: reply, action });
-            saveHistory(updated);
-            isHelperBusy = false;
-            renderMessages();
+            const ct = res.headers.get('content-type') || '';
+            let finalReply = '';
+            let finalAction = null;
+            let finalSuggestions = [];
 
-            if (action) {
-                executeHelperAction(action);
+            if (ct.includes('text/event-stream') && res.body) {
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let sseBuf = '';
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    sseBuf += decoder.decode(value, { stream: true });
+                    const lines = sseBuf.split(/\r?\n/);
+                    sseBuf = lines.pop() || '';
+                    for (const line of lines) {
+                        if (!line.startsWith('data:')) continue;
+                        try {
+                            const evt = JSON.parse(line.slice(5).trim());
+                            if (evt.type === 'status' && evt.text) {
+                                streamStatusText = evt.text;
+                                renderMessages();
+                            } else if (evt.type === 'replace' && typeof evt.text === 'string') {
+                                streamDraftText = evt.text;
+                                renderMessages();
+                            } else if (evt.type === 'done') {
+                                finalReply = evt.reply || streamDraftText || 'Done!';
+                                finalAction = evt.action || null;
+                                finalSuggestions = Array.isArray(evt.suggestions) ? evt.suggestions : [];
+                            }
+                        } catch (_) {}
+                    }
+                }
+            } else {
+                const data = await res.json();
+                finalReply = data.reply || 'Done!';
+                finalAction = data.action || null;
+                finalSuggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
             }
+
+            let didExec = false;
+            if (finalAction) {
+                didExec = Boolean(executeHelperAction(finalAction));
+            }
+            const updated = getHistory();
+            updated.push({ role: 'assistant', text: finalReply, action: finalAction, executed: didExec, suggestions: finalSuggestions });
+            saveHistory(updated);
+            streamDraftText = '';
+            isHelperBusy = false;
+            renderMessages(true);
         } catch (err) {
             const updated = getHistory();
             updated.push({ role: 'assistant', text: 'Connection error reaching F.R.I.D.A.Y. helper: ' + (err.message || 'Network error') });
             saveHistory(updated);
+            streamDraftText = '';
             isHelperBusy = false;
-            renderMessages();
+            renderMessages(true);
         } finally {
             isHelperBusy = false;
             if (sendBtn) sendBtn.disabled = false;
