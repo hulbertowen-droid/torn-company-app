@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.4.0
+// @version      1.4.1
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.4.0';
+    const SCRIPT_VERSION = '1.4.1';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -391,7 +391,7 @@
                 kind,
                 priority,
                 dirs: dirs.map((d) => d.label),
-                dirText: dirs.map((d) => d.label).join('/'),
+                dirText: dirs.map((d) => d.label).join(', '),
                 angle: dirs[0].angle,
                 compass: dirs[0].label,
                 detail: clause
@@ -400,7 +400,9 @@
 
         // Sort HIGH (items/objectives) > MEDIUM (exits) > LOW (ambient flavor)
         pois.sort((a, b) => b.priority - a.priority);
-        return pois;
+        // Drop low-priority ambient flavor (e.g. "trail of vomit") whenever actionable clues exist
+        const actionable = pois.filter((p) => p.priority >= 2);
+        return actionable.length ? actionable : [];
     }
 
     function findWalkableStepBFS(fromX, fromY, targetX, targetY, maxRadius = 18) {
@@ -1395,20 +1397,20 @@
         if (banner) {
             const icon = wp.kind === 'warn' ? '⚠️' : wp.kind === 'hint' ? '💡' : '🧭';
             banner.dataset.kind = wp.kind;
-            const poiChipsHtml = Array.isArray(wp.pois) && wp.pois.length
-                ? `<div class="cths-poi-chips" id="cths-poi-chips">${wp.pois.map((p, idx) => `<button type="button" class="cths-poi-chip ${idx === (wp.selectedPoiIdx || 0) ? 'active' : ''}" data-poi-kind="${p.kind}" data-poi-idx="${idx}">${escapeHtml(p.icon)} ${escapeHtml(p.label)} · ${escapeHtml(p.dirText)}</button>`).join('')}</div>`
-                : '';
+            const hasPois = Array.isArray(wp.pois) && wp.pois.length > 0;
+            const isDetour = titleText.startsWith('Around wall:') || titleText.startsWith('Wall ');
+            const contentHtml = hasPois
+                ? `<div class="cths-poi-chips" id="cths-poi-chips">${
+                    isDetour ? `<span class="cths-poi-chip cths-detour-chip">🧭 ${escapeHtml(titleText)}</span>` : ''
+                }${wp.pois.map((p, idx) => `<button type="button" class="cths-poi-chip ${idx === (wp.selectedPoiIdx || 0) ? 'active' : ''}" data-poi-kind="${p.kind}" data-poi-idx="${idx}">${escapeHtml(p.icon)} ${escapeHtml(p.label)} · ${escapeHtml(p.dirText)}</button>`).join('')}</div>`
+                : `<div class="cths-guide-title">${escapeHtml(titleText)}</div>`;
             banner.innerHTML = `
                 <div class="cths-guide-left">
                     ${angle !== null
                         ? `<span class="cths-guide-arrow" style="transform: rotate(${angle.toFixed(1)}deg)">▲</span>`
                         : `<span class="cths-guide-icon">${icon}</span>`
                     }
-                    <div class="cths-guide-text">
-                        <div class="cths-guide-title">${escapeHtml(titleText)}</div>
-                        ${poiChipsHtml}
-                        ${subText && subText !== titleText ? `<div class="cths-guide-sub">${escapeHtml(subText)}</div>` : ''}
-                    </div>
+                    <div class="cths-guide-text">${contentHtml}</div>
                 </div>
                 ${wp.source !== 'auto' ? '<button type="button" class="cths-guide-close" title="Dismiss guidance">✕</button>' : ''}
             `;
