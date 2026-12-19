@@ -232,8 +232,8 @@
   {
     "id": "factionos-christmas-town",
     "name": "Christmas Town Helper Smooth",
-    "description": "Fast, GPU-smooth Torn Christmas Town toolkit with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Combination Chest Decoder, all 7 minigame helpers, Extended Map View, Virtual Joystick, and Loot Tracker. Works on Desktop Tampermonkey and Mobile TornPDA.",
-    "version": "1.2.0",
+    "description": "Fast, GPU-smooth Torn Christmas Town toolkit with Compact Prompt Mode, Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Combination Chest Decoder with mobile keypad, all 7 minigame helpers, Extended Map View, Snow Fog Border, Virtual Joystick, and Loot Tracker. Works on Desktop Tampermonkey and Mobile TornPDA.",
+    "version": "1.3.0",
     "author": "FactionOS",
     "total_installs": 0,
     "daily_installs": 0,

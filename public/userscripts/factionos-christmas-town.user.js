@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.2.0
+// @version      1.3.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.2.0';
+    const SCRIPT_VERSION = '1.3.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -158,6 +158,7 @@
         typoGame: { name: 'Typocalypse Helper', def: 'yes', group: 'Games Helper' },
         garland: { name: 'Garland Assemble Helper', def: 'yes', group: 'Games Helper' },
         prompt_navigator: { name: 'Smart Prompt Navigator & Compass', def: 'yes', group: 'Navigation & Smoothness' },
+        compact_prompt: { name: 'Compact Prompt / Status Panel', def: 'yes', group: 'Navigation & Smoothness' },
         auto_track_nearest: { name: 'Auto-Track Nearest Chest / Item', def: 'no', group: 'Navigation & Smoothness' },
         smooth_transitions: { name: 'Smooth Map & UI Transitions', def: 'yes', group: 'Navigation & Smoothness' },
         chirp_alert_ct: { name: 'Chirp Alert on Item Found', def: 'no', group: 'Alerts' },
@@ -236,6 +237,8 @@
         lastPromptText: '',
         promptLog: [],         // Last 5 useful prompts/clues [{ label, detail, ts, kind }]
         promptLogOpen: false,
+        promptExpandedOverride: false,
+        inInteractiveStatus: false,
         hangman: { list: [], chars: new Set(), len: null },
         itemObserver: null,
         statusObserver: null,
@@ -1521,6 +1524,50 @@
 
     const isToggleOn = (key) => localStorage.getItem(key) === 'true';
 
+    function ensureMapFogAndCompass() {
+        const mapHost = document.querySelector('#christmastownroot .map-overview')
+            || document.querySelector('#christmastownroot .user-map-container')
+            || document.getElementById('map');
+        if (!mapHost) return;
+        if (getComputedStyle(mapHost).position === 'static') {
+            mapHost.style.position = 'relative';
+        }
+        if (!mapHost.querySelector('.wb_fog')) {
+            mapHost.insertAdjacentHTML(
+                'afterbegin',
+                '<div class="wb_fog left"></div><div class="wb_fog right"></div><div class="wb_fog top"></div><div class="wb_fog bottom"></div>'
+            );
+        }
+        ensureMapCompass();
+    }
+
+    function ensureCompactPill() {
+        const statusEl = document.querySelector('#christmastownroot .status-area')
+            || document.querySelector('#christmastownroot [class*="statusArea"]');
+        if (!statusEl) return;
+        if (getComputedStyle(statusEl).position === 'static') {
+            statusEl.style.position = 'relative';
+        }
+        let pill = document.getElementById('cths-compact-pill');
+        if (!pill) {
+            pill = document.createElement('button');
+            pill.id = 'cths-compact-pill';
+            pill.type = 'button';
+            pill.className = 'cths-compact-pill';
+            pill.addEventListener('click', (e) => {
+                e.stopPropagation();
+                state.promptExpandedOverride = !state.promptExpandedOverride;
+                applyUIState();
+            });
+            statusEl.appendChild(pill);
+        } else if (pill.parentNode !== statusEl) {
+            statusEl.appendChild(pill);
+        }
+        const showPill = state.prefs.checkbox.compact_prompt === 'yes' && !state.inInteractiveStatus;
+        pill.style.display = showPill ? 'inline-flex' : 'none';
+        pill.textContent = state.promptExpandedOverride ? 'Compact ▴' : 'Expand ▾';
+    }
+
     function applyUIState() {
         const wrap = document.querySelector('.content-wrapper');
         const exOn = isToggleOn('wb_ct_ex_on');
@@ -1530,8 +1577,13 @@
         const smoothOn = state.prefs.checkbox.smooth_transitions === 'yes';
         const navOn = state.prefs.checkbox.prompt_navigator === 'yes';
         const autoTrackOn = state.prefs.checkbox.auto_track_nearest === 'yes';
+        const compactOn = state.prefs.checkbox.compact_prompt === 'yes';
+        const isItemsRoute = window.location.href.includes('page=ctitemsFound');
+        const shouldCompact = compactOn && !state.promptExpandedOverride && !state.inInteractiveStatus && !isItemsRoute;
 
         document.documentElement.classList.toggle('cths-smooth-on', smoothOn);
+        document.documentElement.classList.toggle('cths-compact-prompt', shouldCompact);
+        document.documentElement.classList.toggle('cths-fog-on', fogOn && !isItemsRoute);
 
         if (wrap) {
             wrap.classList.toggle('wb-extended', exOn);
@@ -1539,10 +1591,26 @@
         }
 
         const joyEl = document.getElementById('cths-joystick');
-        if (joyEl) joyEl.classList.toggle('cths-open', joyOn);
+        if (joyEl) {
+            joyEl.style.display = '';
+            joyEl.classList.toggle('cths-open', joyOn && !isItemsRoute);
+        }
 
         const chestEl = document.getElementById('cths-chest-panel');
-        if (chestEl) chestEl.classList.toggle('cths-open', chestOn);
+        if (chestEl) {
+            chestEl.style.display = '';
+            if (chestOn && !isItemsRoute) {
+                const rect = chestEl.getBoundingClientRect();
+                if (rect.right < 40 || rect.left > window.innerWidth - 40 || rect.top > window.innerHeight - 40 || rect.bottom < 20) {
+                    chestEl.style.setProperty('--drag-x', '0px');
+                    chestEl.style.setProperty('--drag-y', '0px');
+                }
+            }
+            chestEl.classList.toggle('cths-open', chestOn && !isItemsRoute);
+        }
+
+        ensureMapFogAndCompass();
+        ensureCompactPill();
 
         const setBtnActive = (id, active) => {
             const b = document.getElementById(id);
@@ -1550,6 +1618,7 @@
         };
         setBtnActive('toggleSmooth', smoothOn);
         setBtnActive('toggleNav', navOn);
+        setBtnActive('toggleCompactPrompt', compactOn);
         setBtnActive('toggleAutoTrack', autoTrackOn);
         setBtnActive('toggleEx', exOn);
         setBtnActive('toggleFog', fogOn);
@@ -1621,19 +1690,37 @@
             state.statusRaf = 0;
 
             const statusTitle = ctRoot.querySelector('.status-title');
+            let inMiniGame = false;
             if (statusTitle) {
                 const clean = (statusTitle.textContent || '').trim().toLowerCase().replace(/\s+/g, ' ');
-                if (clean && clean !== lastTitle) {
-                    lastTitle = clean;
-                    const inMiniGame = MINI_GAMES.some((g) => clean.includes(g));
-                    if (inMiniGame) {
-                        if (isToggleOn('wb_ct_ex_on') || isToggleOn('wb_ct_joystick')) {
-                            setMiniGameAutoMinimize(true);
+                if (clean) {
+                    inMiniGame = MINI_GAMES.some((g) => g !== 'status area' && clean.includes(g));
+                    if (clean !== lastTitle) {
+                        lastTitle = clean;
+                        if (inMiniGame) {
+                            if (isToggleOn('wb_ct_ex_on') || isToggleOn('wb_ct_joystick')) {
+                                setMiniGameAutoMinimize(true);
+                            }
+                        } else if (localStorage.getItem('wb_ct_helper_snapshot')) {
+                            setMiniGameAutoMinimize(false);
                         }
-                    } else if (localStorage.getItem('wb_ct_helper_snapshot')) {
-                        setMiniGameAutoMinimize(false);
                     }
                 }
+            }
+
+            // Detect interactive controls inside the status area (auto-expand Compact Prompt Mode)
+            const statusArea = ctRoot.querySelector('.status-area') || ctRoot.querySelector('[class*="statusArea"]');
+            const hasInteractiveCtrl = statusArea
+                ? Boolean(statusArea.querySelector('input, select, textarea, form, button:not(#cths-compact-pill)'))
+                : false;
+            const hasSantaDialog = Boolean(ctRoot.querySelector('[class*="santaMessageWrapper"]'));
+            const nextInteractive = inMiniGame || hasInteractiveCtrl || hasSantaDialog;
+            if (nextInteractive !== state.inInteractiveStatus) {
+                state.inInteractiveStatus = nextInteractive;
+                applyUIState();
+            } else {
+                ensureMapFogAndCompass();
+                ensureCompactPill();
             }
 
             const promptText = extractBelowMapPrompt(ctRoot);
@@ -1677,6 +1764,7 @@
                 <div class="cths-hud-title">CT Helper <span class="cths-badge">Smooth v${SCRIPT_VERSION}</span></div>
                 <div class="cths-hud-controls">
                     <button type="button" id="toggleNav" class="cths-btn" title="Smart Prompt Navigator &amp; Compass">🧭</button>
+                    <button type="button" id="toggleCompactPrompt" class="cths-btn" title="Compact Prompt / Status Panel">🗜️</button>
                     <button type="button" id="toggleAutoTrack" class="cths-btn" title="Auto-Track Nearest Chest / Item">🎯</button>
                     <button type="button" id="toggleSmooth" class="cths-btn" title="Smooth Map &amp; UI Transitions">⚡</button>
                     <button type="button" id="toggleJoystick" class="cths-btn" title="Virtual Joystick">🎮</button>
@@ -1728,6 +1816,14 @@
             if (btn.id === 'toggleNav') {
                 state.prefs.checkbox.prompt_navigator =
                     state.prefs.checkbox.prompt_navigator === 'yes' ? 'no' : 'yes';
+                savePrefs();
+                applyUIState();
+                return;
+            }
+            if (btn.id === 'toggleCompactPrompt') {
+                state.prefs.checkbox.compact_prompt =
+                    state.prefs.checkbox.compact_prompt === 'yes' ? 'no' : 'yes';
+                state.promptExpandedOverride = false;
                 savePrefs();
                 applyUIState();
                 return;
@@ -1804,14 +1900,8 @@
             hud.style.display = 'none';
         }
 
-        waitForElement('#map', 15000).then((mapEl) => {
-            if (!mapEl.querySelector('.wb_fog')) {
-                mapEl.insertAdjacentHTML(
-                    'afterbegin',
-                    '<div class="wb_fog left"></div><div class="wb_fog right"></div><div class="wb_fog top"></div><div class="wb_fog bottom"></div>'
-                );
-            }
-            ensureMapCompass();
+        waitForElement('#map', 15000).then(() => {
+            ensureMapFogAndCompass();
             renderGuidanceUI();
         }).catch(() => {});
 
@@ -1937,6 +2027,10 @@
                         <div class="cths-digit" id="cths-d2">-</div>
                     </div>
                 </div>
+                <div class="cths-keypad" id="cths-keypad">
+                    ${[1,2,3,4,5,6,7,8,9].map((n) => `<button type="button" class="cths-key-btn" data-k="${n}">${n}</button>`).join('')}
+                    <button type="button" class="cths-key-btn cths-key-bk" data-k="bk">⌫</button>
+                </div>
                 <div class="cths-fb-row">
                     <button type="button" class="cths-fb-btn" data-idx="0" data-val="red">R</button>
                     <button type="button" class="cths-fb-btn" data-idx="1" data-val="red">R</button>
@@ -2027,6 +2121,17 @@
         });
 
         panel.querySelector('#cths-lock-wrap').addEventListener('click', () => inputEl.focus());
+        panel.querySelector('#cths-keypad').addEventListener('click', (e) => {
+            const kBtn = e.target.closest('.cths-key-btn');
+            if (!kBtn) return;
+            const k = kBtn.dataset.k;
+            if (k === 'bk') {
+                inputEl.value = inputEl.value.slice(0, -1);
+            } else if (inputEl.value.length < 3) {
+                inputEl.value += k;
+            }
+            syncVisualDigits();
+        });
         inputEl.addEventListener('input', () => {
             inputEl.value = inputEl.value.replace(/[^1-9]/g, '').slice(0, 3);
             syncVisualDigits();
@@ -2706,15 +2811,66 @@
                 pointer-events: none;
             }
 
-            /* === EXTENDED MAP VIEW & FOG === */
+            /* === COMPACT PROMPT / STATUS PANEL MODE === */
+            html.cths-compact-prompt #christmastownroot .status-area,
+            html.cths-compact-prompt #christmastownroot [class*="statusArea"] {
+                max-height: 88px !important;
+                min-height: 0 !important;
+                overflow-y: auto !important;
+                padding: 8px 72px 8px 12px !important;
+                background-image: none !important;
+                position: relative !important;
+            }
+            html.cths-compact-prompt #christmastownroot .status-area [class*="bg"],
+            html.cths-compact-prompt #christmastownroot .status-area [class*="background"],
+            html.cths-compact-prompt #christmastownroot .status-area [class*="image"],
+            html.cths-compact-prompt #christmastownroot [class*="statusArea"] [class*="bg"],
+            html.cths-compact-prompt #christmastownroot [class*="statusArea"] [class*="image"] {
+                display: none !important;
+            }
+            html.cths-compact-prompt #christmastownroot .ct-wrap {
+                flex-direction: column !important;
+            }
+            .cths-compact-pill {
+                position: absolute;
+                top: 6px;
+                right: 6px;
+                z-index: 25;
+                display: inline-flex;
+                align-items: center;
+                padding: 2px 8px;
+                border-radius: 999px;
+                border: 1px solid rgba(56, 189, 248, 0.55);
+                background: rgba(15, 23, 42, 0.85);
+                color: #38bdf8;
+                font-size: 10.5px;
+                font-weight: 700;
+                cursor: pointer;
+                white-space: nowrap;
+            }
+            body:not(.dark-mode) .cths-compact-pill {
+                background: #f1f5f9;
+                color: #0369a1;
+            }
+
+            /* === EXTENDED MAP VIEW & FOG (Works with Extended View ON or OFF!) === */
             .wb-extended #ct-wrap { display: flex !important; flex-direction: column !important; }
-            .wb-extended.wb-extended-fog .wb_fog {
+            .wb_fog { display: none; pointer-events: none; }
+            .wb-extended-fog .wb_fog,
+            html.cths-fog-on .wb_fog {
+                display: block !important;
                 z-index: 99;
                 position: absolute;
                 background: url(/images/v2/christmas_town/snow.jpg) 0 0 repeat;
                 pointer-events: none;
-                border: 1px solid rgba(167, 190, 201, 0.3);
+                border: 1px solid rgba(167, 190, 201, 0.35);
+                box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.28);
             }
+            /* Standard Map (Extended View OFF) responsive snow-fog frame */
+            html.cths-fog-on .content-wrapper:not(.wb-extended) .wb_fog.left { left: 0; top: 0; width: 22px; height: 100%; }
+            html.cths-fog-on .content-wrapper:not(.wb-extended) .wb_fog.right { right: 0; top: 0; width: 22px; height: 100%; }
+            html.cths-fog-on .content-wrapper:not(.wb-extended) .wb_fog.top { left: 0; top: 0; width: 100%; height: 22px; }
+            html.cths-fog-on .content-wrapper:not(.wb-extended) .wb_fog.bottom { left: 0; bottom: 0; width: 100%; height: 22px; }
             @media screen and (min-width: 785px) {
                 .wb-extended #ct-wrap .user-map-container,
                 .wb-extended #ct-wrap .map-overview { width: 784px !important; height: 600px !important; }
@@ -2809,21 +2965,42 @@
                 border: 1px solid var(--cths-border);
                 border-radius: 10px;
                 padding: 10px;
-                z-index: 99998;
+                z-index: 999999 !important;
                 box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
                 backdrop-filter: blur(8px);
                 font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
                 user-select: none;
                 opacity: 0;
+                visibility: hidden;
                 pointer-events: none;
                 transform: translate3d(var(--drag-x), calc(var(--drag-y) - 10px), 0) scale(0.96);
-                transition: opacity 180ms var(--cths-ease), transform 180ms var(--cths-ease);
+                transition: opacity 180ms var(--cths-ease), transform 180ms var(--cths-ease), visibility 180ms ease;
             }
             .cths-chest-panel.cths-open {
-                opacity: 1;
-                pointer-events: auto;
+                display: block !important;
+                opacity: 1 !important;
+                visibility: visible !important;
+                pointer-events: auto !important;
                 transform: translate3d(var(--drag-x), var(--drag-y), 0) scale(1);
             }
+            .cths-keypad {
+                display: grid;
+                grid-template-columns: repeat(5, 1fr);
+                gap: 4px;
+                margin-bottom: 8px;
+            }
+            .cths-key-btn {
+                height: 26px;
+                border: 1px solid rgba(255, 255, 255, 0.14);
+                border-radius: 5px;
+                background: rgba(255, 255, 255, 0.08);
+                color: #f8fafc;
+                font-size: 12px;
+                font-weight: 700;
+                cursor: pointer;
+            }
+            .cths-key-btn:active { transform: scale(0.93); background: rgba(56, 189, 248, 0.28); }
+            .cths-key-bk { color: #fca5a5; }
             .cths-chest-panel.cths-dragging { transition: none; }
             .cths-chest-panel.cths-minimized .cths-chest-body { display: none; }
             .cths-chest-header {
