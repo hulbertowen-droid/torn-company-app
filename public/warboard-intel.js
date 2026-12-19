@@ -480,7 +480,12 @@
                         plugins: { legend: { labels: { color: '#94a3b8', font: { size: 10 } } } },
                         scales: {
                             x: { grid: { display: false }, ticks: { color: '#64748b', font: { size: 9 } } },
-                            y: { beginAtZero: true, max: 100, grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#64748b', font: { size: 10 } } }
+                            y: {
+                                beginAtZero: true,
+                                max: Math.max(25, Math.ceil(Math.max(...oursP.map(x => x.avgOnlinePct || 0), ...theirsP.map(x => x.avgOnlinePct || 0), 0) / 5) * 5 + 5),
+                                grid: { color: 'rgba(255,255,255,0.04)' },
+                                ticks: { color: '#64748b', font: { size: 10 }, callback: v => v + '%' }
+                            }
                         }
                     }
                 }));
@@ -611,7 +616,19 @@
                         <span class="wb-card-icon">📡</span>
                         <div class="wb-card-title-wrap">
                             <div class="wb-card-title">24H Friendly Online Coverage &amp; Staffing Gaps</div>
-                            <div class="wb-card-sub">${gapHours.length > 0 ? `Thin Coverage (<15%): ${gapHours.slice(0, 6).join(', ')}` : 'Strong coverage across sampled TCT hours'}</div>
+                            <div class="wb-card-sub">${(() => {
+                                if (!gapHours.length) return 'Strong coverage across sampled TCT hours';
+                                const hrs = gapHours.map(g => parseInt(String(g), 10)).filter(n => !isNaN(n)).sort((a, b) => a - b);
+                                if (!hrs.length) return `Thin Coverage (<15%): ${gapHours.join(', ')}`;
+                                const ranges = [];
+                                let start = hrs[0], end = hrs[0];
+                                for (let i = 1; i < hrs.length; i++) {
+                                    if (hrs[i] === end + 1) { end = hrs[i]; }
+                                    else { ranges.push(start === end ? `${String(start).padStart(2,'0')}:00` : `${String(start).padStart(2,'0')}:00–${String(end).padStart(2,'0')}:00`); start = end = hrs[i]; }
+                                }
+                                ranges.push(start === end ? `${String(start).padStart(2,'0')}:00` : `${String(start).padStart(2,'0')}:00–${String(end).padStart(2,'0')}:00`);
+                                return `Thin Coverage (<15%): ${ranges.join(', ')} TCT`;
+                            })()}</div>
                         </div>
                     </div>
                 </div>
@@ -646,7 +663,12 @@
                         plugins: { legend: { display: false } },
                         scales: {
                             x: { grid: { display: false }, ticks: { color: '#64748b', font: { size: 9 } } },
-                            y: { beginAtZero: true, max: 100, grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#64748b', font: { size: 10 } } }
+                            y: {
+                                beginAtZero: true,
+                                max: Math.max(25, Math.ceil(Math.max(...oursP.map(h => h.avgOnlinePct || 0), 0) / 5) * 5 + 5),
+                                grid: { color: 'rgba(255,255,255,0.04)' },
+                                ticks: { color: '#64748b', font: { size: 10 }, callback: v => v + '%' }
+                            }
                         }
                     }
                 }));

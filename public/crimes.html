@@ -24,15 +24,16 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/global.css?v=4.4.0">
+    <link rel="stylesheet" href="/global.css?v=4.6.0">
 
     <!-- Scripts & Core Modules -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
-    <script src="/global-topbar.js?v=4.5.0"></script>
+    <script src="/global-topbar.js?v=4.6.0"></script>
+    <script src="/factionos-utils.js?v=1.0.0"></script>
     <script src="/instant-nav.js?v=4.5.0" defer></script>
-    <script src="/friday-helper.js?v=4.5.1" defer></script>
+    <script src="/friday-helper.js?v=5.1.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
     <script src="/crimes-db.js?v=1.3.0" defer></script>
     <script src="/crimes-engine.js?v=1.3.0" defer></script>
@@ -962,10 +963,6 @@
                     <span class="status-dot"></span>
                     <span id="global-ws-status">LOCAL IDB</span>
                 </div>
-                <div class="topbar-user-chip" id="topbar-user-badge" onclick="openGlobalSettings ? openGlobalSettings() : null" style="cursor:pointer;">
-                    <span class="topbar-user-avatar" id="nav-user-avatar">U</span>
-                    <span class="topbar-user-name" id="nav-user-name">Operative</span>
-                </div>
                 <button class="btn btn-secondary btn-sm" onclick="openGlobalSettings ? openGlobalSettings() : null" title="Settings" style="padding:4px 8px;">⚙️</button>
             </div>
         </header>
@@ -991,7 +988,7 @@
                         <span id="key-scope-badge" class="cr-badge amber">Detecting Key Scope...</span>
                         <div class="key-input-wrap" title="Full Access API key is saved in your browser (localStorage + IndexedDB) and encrypted in your FactionOS session vault so you never lose it.">
                             <span style="font-size:12px;">🔑</span>
-                            <input type="password" id="browser-full-key" placeholder="Full Access Key (Auto-Saves)" autocomplete="off">
+                            <input type="password" id="browser-full-key" placeholder="Full Access Key" style="min-width:170px;" autocomplete="off">
                             <button type="button" class="cr-btn" style="padding:2px 6px;font-size:11px;" onclick="toggleKeyMask()" id="btn-mask-key" title="Show/Hide key">👁️</button>
                             <button type="button" class="cr-btn primary" style="padding:2px 8px;font-size:11px;" onclick="saveBrowserFullKey()">Save &amp; Sync</button>
                         </div>

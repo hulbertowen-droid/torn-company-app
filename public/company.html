@@ -22,13 +22,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/global.css?v=4.4.0">
+    <link rel="stylesheet" href="/global.css?v=4.6.0">
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
-    <script src="/global-topbar.js?v=4.5.0"></script>
-    <script src="/friday-helper.js?v=4.5.0" defer></script>
+    <script src="/global-topbar.js?v=4.6.0"></script>
+    <script src="/factionos-utils.js?v=1.0.0"></script>
+    <script src="/friday-helper.js?v=5.1.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
 
     <style>
@@ -969,9 +970,20 @@ async function loadCompanyData(force = false) {
         renderDashboard();
     } catch (err) {
         document.getElementById('loading-state').style.display = 'none';
+        const ratingText = document.getElementById('c-rating-text');
+        if (ratingText) ratingText.textContent = 'Company feed unavailable';
+        const trainsPill = document.getElementById('c-trains-pill');
+        if (trainsPill) trainsPill.style.display = 'none';
+        const starsEl = document.getElementById('c-stars');
+        if (starsEl) starsEl.style.display = 'none';
+        const msg = String(err.message || '');
+        const friendly = /incorrect id-entity relation/i.test(msg)
+            ? 'Your API key does not have access to an active company (you may not own/manage a company, or the company ID changed).'
+            : msg;
         const box = document.getElementById('alert-box');
         box.style.display = 'block';
-        box.textContent = `Company feed unavailable: ${err.message}`;
+        box.innerHTML = `<strong>Company feed unavailable:</strong> ${friendly}`;
+        document.querySelectorAll('#btn-copy-report, #btn-ai-director, .company-requires-data').forEach(b => { b.disabled = true; b.style.opacity = '0.5'; });
     }
 }
 

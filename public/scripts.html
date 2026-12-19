@@ -15,12 +15,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/global.css?v=4.4.0">
+    <link rel="stylesheet" href="/global.css?v=4.6.0">
 
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
-    <script src="/global-topbar.js?v=4.5.0"></script>
-    <script src="/friday-helper.js?v=4.5.0" defer></script>
+    <script src="/global-topbar.js?v=4.6.0"></script>
+    <script src="/factionos-utils.js?v=1.0.0"></script>
+    <script src="/friday-helper.js?v=5.1.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
 
     <style>
@@ -1179,7 +1180,7 @@ function buildCardHtml(s) {
                 <div class="script-meta">
                     <span>by <span class="author-link" onclick="filterByAuthor('${escHtml(s.author || 'Unknown').replace(/'/g, "\\'")}')">${escHtml(s.author || 'Unknown')}</span></span>
                     <span>·</span>
-                    <span>${fmtInstalls(s.total_installs)} installs</span>
+                    <span>${fmtInstalls(s.total_installs)} ${Number(s.total_installs) === 1 ? 'install' : 'installs'}</span>
                     ${posPct !== null ? `<span>· ${posPct}% positive</span>` : ''}
                     ${updMs ? `<span>· ${fmtAgo(updMs)}</span>` : ''}
                 </div>
@@ -1206,7 +1207,7 @@ function renderResults(data) {
     const q = (document.getElementById('scripts-search-input').value || '').trim();
     const metaEl = document.getElementById('scripts-sync-meta');
     if (metaEl) {
-        metaEl.textContent = `${data.totalCount || data.count || 0} Torn Scripts Indexed · Synced ${data.lastUpdated ? fmtAgo(data.lastUpdated) : 'pending'}`;
+        metaEl.textContent = `${Number(data.totalCount || data.count || 0).toLocaleString('en-US')} Torn Scripts Indexed · Synced ${data.lastUpdated ? fmtAgo(data.lastUpdated) : 'pending'}`;
     }
 
     const fbBanner = document.getElementById('search-fallback-banner');

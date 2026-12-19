@@ -23,13 +23,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/global.css?v=4.4.0">
+    <link rel="stylesheet" href="/global.css?v=4.6.0">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
-    <script src="/global-topbar.js?v=4.5.0"></script>
-    <script src="/friday-helper.js?v=4.5.0" defer></script>
+    <script src="/global-topbar.js?v=4.6.0"></script>
+    <script src="/factionos-utils.js?v=1.0.0"></script>
+    <script src="/friday-helper.js?v=5.1.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
 
     <style>
@@ -632,7 +633,7 @@
 
                 <!-- AT MOST 3 STICKY KPI CARDS -->
                 <div class="kpi-ribbon-3">
-                    <div class="kpi-mini-card">
+                    <div class="kpi-mini-card" title="Linked personal Torn API keys out of total faction members with Gym tracking enabled">
                         <div class="kpi-mini-label"><span>Key Coverage</span><span>🔗</span></div>
                         <div class="kpi-mini-val" id="kpi-coverage">—</div>
                         <div class="kpi-mini-sub" id="kpi-coverage-sub">Auto-loaded cache</div>
@@ -762,7 +763,7 @@
                                     <option value="hank_dex">Hank's Ratio — Dex Primary (Dump Def 28/28/8/36)</option>
                                     <option value="custom">Custom Stat Ratios (%)</option>
                                 </select>
-                                <input type="number" id="target-total-goal" class="ctrl-input" placeholder="Optional Goal TBS" style="width:140px;" min="0">
+                                <input type="number" id="target-total-goal" class="ctrl-input" placeholder="Optional Goal" style="width:165px;" min="0">
                                 <button class="ctrl-btn primary" onclick="saveTargetBuild()">Save Goal</button>
                             </div>
 

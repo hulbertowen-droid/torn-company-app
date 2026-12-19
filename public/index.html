@@ -26,7 +26,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/global.css?v=4.4.1">
+    <link rel="stylesheet" href="/global.css?v=4.6.0">
     <link rel="stylesheet" href="/warboard.css?v=5.5.1">
     <link rel="stylesheet" href="/command-home.css?v=1.0.1">
     
@@ -55,12 +55,13 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
-    <script src="/global-topbar.js?v=4.5.1"></script>
+    <script src="/global-topbar.js?v=4.6.0"></script>
+    <script src="/factionos-utils.js?v=1.0.0"></script>
     <script src="/friday-intro.js?v=1.0.0"></script>
-    <script src="/friday-helper.js?v=5.0.2" defer></script>
+    <script src="/friday-helper.js?v=5.1.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
     <script src="/warboard-app.js?v=5.5.0"></script>
-    <script src="/command-home.js?v=1.0.1"></script>
+    <script src="/command-home.js?v=1.0.2"></script>
     <script src="/warboard-modules.js?v=5.4.0"></script>
     <script src="/warboard-strategy.js?v=5.4.0"></script>
     <script src="/warboard-intel.js?v=5.4.0"></script>
@@ -932,15 +933,15 @@
                     </div>
 
                     <div class="wb-cmd-telemetry">
-                        <span class="wb-cmd-chip" id="strip-ws-pill"><span style="color:var(--wb-caution);">●</span> <strong>POLL</strong></span>
+                        <span class="wb-cmd-chip" id="strip-ws-pill" style="display:none;"><span style="color:var(--wb-caution);">●</span> <strong>POLL</strong></span>
                         <span id="last-updated" style="font-size:0.72rem;color:var(--text-tertiary);white-space:nowrap;">—</span>
                     </div>
 
                     <div class="wb-cmd-actions">
-                        <button type="button" class="wb-icon-btn" onclick="fetchWarboard(true)" title="Force Refresh Now">↻</button>
-                        <button type="button" class="wb-icon-btn" id="btn-sim-mode" onclick="toggleWarSimulation()" title="Preview Active Ranked War Scenario">⚔️ Sim</button>
-                        <button type="button" class="wb-icon-btn" id="btn-strip-audio" onclick="toggleAudioAlerts()" title="Toggle Chain & War Alerts">🔔</button>
-                        <button type="button" class="wb-icon-btn" onclick="wbToggleRightRail()" title="Toggle Sitrep & Alerts Drawer">📋</button>
+                        <button type="button" class="wb-icon-btn" onclick="fetchWarboard(true)" title="Force Refresh Now" aria-label="Force Refresh Now">↻</button>
+                        <button type="button" class="wb-icon-btn" id="btn-sim-mode" onclick="toggleWarSimulation()" title="Preview Active Ranked War Scenario" aria-label="Toggle War Simulation Mode">⚔️ Sim</button>
+                        <button type="button" class="wb-icon-btn" id="btn-strip-audio" onclick="toggleAudioAlerts()" title="Toggle Chain &amp; War Alerts" aria-label="Toggle Chain and War Alerts">🔔</button>
+                        <button type="button" class="wb-icon-btn" onclick="wbToggleRightRail()" title="Toggle Sitrep &amp; Alerts Drawer" aria-label="Toggle Sitrep and Alerts Drawer">📋</button>
                     </div>
                 </div>
 
@@ -1021,9 +1022,9 @@
                                                 <div class="tug-bar-fill-them" id="cmd-bar-them" style="width: 50%;"></div>
                                             </div>
                                             <div class="tug-meta-row">
-                                                <span>Enemy Lead: <strong id="cmd-pct-them" style="color:var(--war-red);">0%</strong></span>
-                                                <span id="cmd-lead-center" style="font-weight:700;white-space:nowrap;">Lead: <strong id="cmd-lead-display" style="color:var(--war-green);">+0</strong> / <span id="cmd-target-val">15,000 pts</span> (<span id="cmd-target-lead-pct">0%</span> of Target)</span>
                                                 <span>Our Lead: <strong id="cmd-pct-us" style="color:var(--war-green);">0%</strong></span>
+                                                <span id="cmd-lead-center" style="font-weight:700;white-space:nowrap;">Lead: <strong id="cmd-lead-display" style="color:var(--war-green);">+0</strong> / <span id="cmd-target-val">15,000 pts</span> (<span id="cmd-target-lead-pct">0%</span> of Target)</span>
+                                                <span>Enemy Lead: <strong id="cmd-pct-them" style="color:var(--war-red);">0%</strong></span>
                                             </div>
                                         </div>
 
@@ -1082,7 +1083,7 @@
                                                 <div style="font-size:1.4rem;font-weight:900;font-family:var(--font-mono);" id="chain-timer-us">00:00</div>
                                             </div>
                                             <div style="display:flex;align-items:center;gap:8px;width:100%;margin-top:4px;border-top:1px solid rgba(255,255,255,0.06);padding-top:6px;">
-                                                <button id="btn-chain-watch" onclick="toggleChainWatch()" class="btn-filter" style="padding:3px 8px;font-size:0.72rem;">👁️ Watch Chain</button>
+                                                <button id="btn-chain-watch" onclick="toggleChainWatch()" class="btn-filter" style="padding:3px 8px;font-size:0.72rem;color:#f8fafc;border-color:rgba(255,255,255,0.22);background:rgba(255,255,255,0.08);">👁️ Watch Chain</button>
                                                 <span id="chain-watcher-label" style="font-size:0.72rem;color:var(--text-tertiary);">Watcher: None</span>
                                                 <button id="btn-chain-audio" onclick="toggleAudioAlerts()" class="btn-filter" style="padding:3px 8px;font-size:0.72rem;margin-left:auto;">🔔 Alerts ON</button>
                                             </div>
@@ -2662,6 +2663,8 @@ function renderTacticalQueues(enemies, friendly, attacks) {
     }).sort((a,b) => (a.landingTime || 9999999999) - (b.landingTime || 9999999999));
 
     if (badgeTravel) badgeTravel.textContent = traveling.length;
+    const flyingEl = document.getElementById('kpi-enemy-flying');
+    if (flyingEl) flyingEl.textContent = traveling.length;
     document.getElementById('kpi-abroad-sub').textContent = `${traveling.length} traveling / abroad`;
 
     if (travelList) {
@@ -3810,6 +3813,13 @@ function renderHeatmap(enemies, premium) {
 
     if (loaded === 0) {
         if (activityChartInstance) return;
+        const noEnemy = typeof currentWarData !== 'undefined' && (!currentWarData || !currentWarData.enemyFaction || !currentWarData.enemyFaction.id);
+        if (noEnemy) {
+            if (statusEl) { statusEl.textContent = "Peacetime Standby — No active Ranked War"; statusEl.style.color = "var(--text-tertiary)"; }
+            if (skeleton) skeleton.style.display = "none";
+            if (canvas) canvas.style.display = "none";
+            return;
+        }
         if (statusEl) { statusEl.textContent = "📡 Scanning deep intelligence..."; statusEl.style.color = "var(--war-amber)"; }
         if (skeleton) skeleton.style.display = "flex";
         if (canvas) canvas.style.display = "none";

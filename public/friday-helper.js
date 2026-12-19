@@ -583,6 +583,84 @@
 
     let chipsUserExpanded = false;
 
+    function getContextualChips() {
+        const p = (window.location.pathname || '/').toLowerCase();
+        const h = (window.location.hash || '').toLowerCase();
+        if (p.includes('chain')) {
+            return [
+                { label: '⏱️ Chain Timeout Rules', prompt: 'Explain chain timeout rules and milestone respect bonuses.' },
+                { label: '🔗 Best Chain Strategy', prompt: 'Give me 3 tips for keeping a chain alive with minimal wasted energy.' },
+                { label: '✈️ Who Is Flying?', prompt: 'Who is currently flying or abroad on our roster?' },
+                { label: '📡 Live Warboard', prompt: 'Open Live Warboard', instantReply: 'Opening **Live Warboard**.', instantAction: { type: 'warboard_action', page: '/#overview', label: 'Opened Live Warboard' } }
+            ];
+        }
+        if (p.includes('auctions')) {
+            return [
+                { label: '💰 Explain BB Floor', prompt: 'How is the Bunker Buck floor and max safe bid calculated for Ranked War weapons?' },
+                { label: '⚔️ Best War Bonuses', prompt: 'Which Ranked War weapon bonuses are most cost-effective for mid-level players?' },
+                { label: '🛡️ Open Armory', prompt: 'Open Armory', instantReply: 'Opening **Armory & Logistics**.', instantAction: { type: 'armory_filter', page: '/armory.html', tab: 'stock', label: 'Opened Armory' } },
+                { label: '🌍 Travel Profit Desk', prompt: 'Open Travel Profit Desk', instantReply: 'Opening **Travel Profit Desk**.', instantAction: { type: 'travel_action', page: '/travel.html', label: 'Opened Travel Profit Desk' } }
+            ];
+        }
+        if (p.includes('travel')) {
+            return [
+                { label: '🧸 Plushies In Stock', prompt: 'Filter travel desk to plushies in stock', instantReply: 'Filtering **Travel Profit Desk** to **Plushies** + **In Stock Only**.', instantAction: { type: 'travel_action', page: '/travel.html', filter: 'plushie', inStockOnly: true, scrollId: 'profits-tbody', label: 'Filtered Travel Desk to Plushies' } },
+                { label: '✈️ Best $/hr Route', prompt: 'Which Torn travel destination gives the best profit per hour right now?' },
+                { label: '🧳 Suitcase Capacity', prompt: 'How can I maximize my travel item carry capacity?' },
+                { label: '✈️ Who Is Flying?', prompt: 'Who is currently flying or abroad on our roster?' }
+            ];
+        }
+        if (p.includes('oc.html')) {
+            return [
+                { label: '💼 OC 2.0 CPR Rules', prompt: 'Explain OC 2.0 CPR requirements and how to avoid failing crimes.' },
+                { label: '👥 Unassigned Bench', prompt: 'Who is currently unassigned or available for our next OC?' },
+                { label: '📊 Ops Overview', prompt: 'Open Operations Overview', instantReply: 'Opening **Operations Overview**.', instantAction: { type: 'dashboard_action', page: '/dashboard.html', label: 'Opened Operations Overview' } },
+                { label: '🔗 Chain Sentinel', prompt: 'Open Chain Sentinel', instantReply: 'Opening **Chain Sentinel**.', instantAction: { type: 'navigate', page: '/chain.html', label: 'Opened Chain Sentinel' } }
+            ];
+        }
+        if (p.includes('armory')) {
+            return [
+                { label: '🩸 Blood Bag Fillers', prompt: 'Show me who filled empty blood bags in the armory', instantReply: 'Opening **Armory & Logistics → Blood Bags**.', instantAction: { type: 'armory_filter', page: '/armory.html#stock', tab: 'stock', segment: 'bloodfillers', actionFilter: 'filled', scrollId: 'blood-types-grid', label: 'Opened Blood Bag Fillers' } },
+                { label: '📦 Low-Stock Alert', prompt: 'Audit our current armory low-stock warnings and tell me what to restock first.' },
+                { label: '💊 Drug Usage Tips', prompt: 'What is a healthy Xanax and Blood Bag reserve for a 50-member faction?' },
+                { label: '💰 War Payouts', prompt: 'Open War Payouts', instantReply: 'Opening **War Payouts**.', instantAction: { type: 'navigate', page: '/payout.html', label: 'Opened War Payouts' } }
+            ];
+        }
+        if (p.includes('gym')) {
+            return [
+                { label: '🏋️ Gym Slackers', prompt: 'Show gym slackers on the roster', instantReply: 'Filtering **Gym & Stat Tracker** to **Slackers Only**.', instantAction: { type: 'gym_action', page: '/gym-stats.html#roster', view: 'roster', subFilter: 'slacker', scrollId: 'pane-roster', label: 'Filtered Gym Slackers' } },
+                { label: '💊 Idle Drug CD', prompt: 'Show members with drug cooldown off', instantReply: 'Filtering **Gym & Stat Tracker** to **Off Drug CD**.', instantAction: { type: 'gym_action', page: '/gym-stats.html#roster', view: 'roster', subFilter: 'cd_idle', sortCol: 'drugcd', scrollId: 'pane-roster', label: 'Filtered Off Drug CD' } },
+                { label: '📈 Happy Jump Advice', prompt: 'At what total battle stats should I switch from happy jumping to Xanax-only trains?' },
+                { label: '🎯 Fair Fight Math', prompt: 'Explain how the Torn Fair Fight multiplier is calculated.' }
+            ];
+        }
+        if (p.includes('crimes')) {
+            return [
+                { label: '🕵️ Best $/Nerve Crime', prompt: 'Which Crimes 2.0 crime gives the best money per nerve at mid skill?' },
+                { label: '📈 Fast CS 100 Tips', prompt: 'How do I reach Crime Skill 100 fastest without wasting nerve?' },
+                { label: '💼 OC Manager', prompt: 'Open OC Manager', instantReply: 'Opening **OC Manager**.', instantAction: { type: 'oc_action', page: '/oc.html', tab: 'recruiting', label: 'Opened OC Manager' } },
+                { label: '🌓 Toggle Theme', prompt: 'Toggle dark or light mode', instantReply: 'Toggling theme mode.', instantAction: { type: 'theme', mode: 'toggle', label: 'Toggled Theme' } }
+            ];
+        }
+        if (p.includes('gamble')) {
+            return [
+                { label: '🎲 Kelly Criterion', prompt: 'Explain how Half-Kelly bankroll sizing works in Torn casino games.' },
+                { label: '📉 Lowest House Edge', prompt: 'Which Torn City casino game has the lowest house edge?' },
+                { label: '💰 Auction Tracker', prompt: 'Open Auction House Tracker', instantReply: 'Opening **Auction House Tracker**.', instantAction: { type: 'navigate', page: '/auctions.html', label: 'Opened Auction House Tracker' } },
+                { label: '🌓 Toggle Theme', prompt: 'Toggle dark or light mode', instantReply: 'Toggling theme mode.', instantAction: { type: 'theme', mode: 'toggle', label: 'Toggled Theme' } }
+            ];
+        }
+        if (h.includes('sentinel') || p.includes('dashboard')) {
+            return [
+                { label: '✈️ Who Is Flying?', prompt: 'List everyone currently flying or abroad and their destinations.' },
+                { label: '📊 Faction Audit', prompt: 'Give me a quick executive audit of our vault cash, points, and armory stock.' },
+                { label: '🔗 Chain Sentinel', prompt: 'Open Chain Sentinel', instantReply: 'Opening **Chain Sentinel**.', instantAction: { type: 'navigate', page: '/chain.html', label: 'Opened Chain Sentinel' } },
+                { label: '🛡️ Open Armory', prompt: 'Open Armory', instantReply: 'Opening **Armory & Logistics**.', instantAction: { type: 'armory_filter', page: '/armory.html', tab: 'stock', label: 'Opened Armory' } }
+            ];
+        }
+        return [...COPILOT_CHIPS.slice(0, 2), ...TACTICAL_CHIPS.slice(0, 2)];
+    }
+
     function updateChipsBar() {
         const chipsBar = document.getElementById('fh-chips-bar');
         const toggleBtn = document.getElementById('fh-chips-toggle');
@@ -596,7 +674,7 @@
         chipsBar.style.display = showChips ? 'flex' : 'none';
         chipsBar.innerHTML = '';
         if (!showChips) return;
-        const list = [...COPILOT_CHIPS.slice(0, 4), ...TACTICAL_CHIPS.slice(0, 3)];
+        const list = getContextualChips();
         list.forEach(c => {
             const btn = document.createElement('button');
             btn.type = 'button';
@@ -641,43 +719,61 @@
         style.textContent = `
             #friday-helper-fab {
                 position: fixed;
-                bottom: 14px;
-                left: 14px;
+                bottom: 20px;
+                right: 20px;
+                left: auto;
                 z-index: 9990;
                 display: inline-flex;
                 align-items: center;
-                gap: 10px;
-                width: 212px;
-                padding: 9px 13px;
-                border-radius: 12px;
+                justify-content: center;
+                gap: 0;
+                width: 52px;
+                height: 52px;
+                padding: 0;
+                border-radius: 50%;
                 background: linear-gradient(135deg, rgba(13, 19, 30, 0.98), rgba(9, 14, 22, 0.99));
-                border: 1px solid rgba(56, 189, 248, 0.45);
-                box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65), 0 0 14px rgba(6, 182, 212, 0.18);
+                border: 1.5px solid rgba(56, 189, 248, 0.55);
+                box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65), 0 0 16px rgba(6, 182, 212, 0.25);
                 color: #f8fafc;
                 cursor: pointer;
                 font-family: var(--font-sans, 'Inter', sans-serif);
-                text-align: left;
+                text-align: center;
                 transition: all 0.2s ease;
                 box-sizing: border-box;
+            }
+            #friday-helper-fab .fh-fab-text {
+                display: none;
+            }
+            #friday-helper-fab .fh-fab-dot {
+                position: absolute;
+                top: 3px;
+                right: 3px;
+                width: 9px;
+                height: 9px;
+                border: 1.5px solid #090e16;
             }
             body.light-mode #friday-helper-fab {
                 background: linear-gradient(135deg, #ffffff, #f1f5f9);
                 color: #0f172a;
-                border-color: rgba(6, 182, 212, 0.55);
-                box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+                border-color: rgba(6, 182, 212, 0.65);
+                box-shadow: 0 6px 20px rgba(15, 23, 42, 0.16);
+            }
+            body.light-mode #friday-helper-fab .fh-fab-dot {
+                border-color: #ffffff;
             }
             #friday-helper-fab:hover {
                 border-color: #38bdf8;
-                box-shadow: 0 8px 28px rgba(0, 0, 0, 0.75), 0 0 20px rgba(56, 189, 248, 0.35);
-                transform: translateY(-1px);
+                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.75), 0 0 22px rgba(56, 189, 248, 0.4);
+                transform: translateY(-2px) scale(1.04);
             }
             #friday-helper-fab.compact {
-                width: 44px;
-                height: 44px;
+                width: 48px;
+                height: 48px;
                 padding: 0;
                 border-radius: 50%;
                 justify-content: center;
-                left: 12px;
+                right: 20px;
+                left: auto;
             }
             #friday-helper-fab.compact .fh-fab-text,
             #friday-helper-fab.compact .fh-fab-dot {
@@ -728,9 +824,10 @@
             /* High-contrast opaque surface so zero sidebar text bleeds through */
             #friday-helper-panel {
                 position: fixed;
-                bottom: 68px;
-                left: 14px;
-                width: 390px;
+                bottom: 82px;
+                right: 20px;
+                left: auto;
+                width: 400px;
                 max-width: calc(100vw - 28px);
                 height: 530px;
                 max-height: calc(100vh - 92px);
@@ -793,6 +890,11 @@
             .fh-header-sub {
                 font-size: 0.68rem;
                 color: var(--text-secondary, #94a3b8);
+                line-height: 1.3;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                max-width: 245px;
             }
             .fh-header-actions {
                 display: flex;
@@ -1126,12 +1228,12 @@
         const fab = document.createElement('button');
         fab.id = 'friday-helper-fab';
         fab.type = 'button';
-        fab.title = 'Ask F.R.I.D.A.Y. Helper AI to find features, auto-filter, or analyze Torn strategy';
-        fab.setAttribute('aria-label', 'Open F.R.I.D.A.Y. Helper AI');
+        fab.title = 'F.R.I.D.A.Y. Co-Pilot — Live telemetry, quick actions & Torn strategy';
+        fab.setAttribute('aria-label', 'Open F.R.I.D.A.Y. Co-Pilot');
         fab.innerHTML = `
             <span class="fh-fab-core">${CORE_SVG}</span>
             <span class="fh-fab-text">
-                <span class="fh-fab-title">F.R.I.D.A.Y. Helper</span>
+                <span class="fh-fab-title">F.R.I.D.A.Y. Co-Pilot</span>
                 <span class="fh-fab-sub">Ask or Auto-Filter</span>
             </span>
             <span class="fh-fab-dot"></span>
@@ -1140,7 +1242,7 @@
 
         const panel = document.createElement('section');
         panel.id = 'friday-helper-panel';
-        panel.setAttribute('aria-label', 'F.R.I.D.A.Y. Site Co-Pilot');
+        panel.setAttribute('aria-label', 'F.R.I.D.A.Y. Co-Pilot');
         panel.innerHTML = `
             <div class="fh-header">
                 <div class="fh-header-top">
@@ -1148,7 +1250,7 @@
                         <span class="fh-fab-core">${CORE_SVG}</span>
                         <div>
                             <div class="fh-header-title">F.R.I.D.A.Y. Co-Pilot</div>
-                            <div class="fh-header-sub" id="fh-header-sub">Smart site actions, live telemetry &amp; Torn strategist</div>
+                            <div class="fh-header-sub" id="fh-header-sub">Live telemetry, actions &amp; Torn strategy</div>
                         </div>
                     </div>
                     <div class="fh-header-actions">
@@ -1256,6 +1358,7 @@
         panel.classList.toggle('open', next);
         try { sessionStorage.setItem(OPEN_STATE_KEY, next ? '1' : '0'); } catch (_) {}
         if (next) {
+            updateChipsBar();
             scrollMessagesToBottom(true);
             setTimeout(() => document.getElementById('fh-input')?.focus(), 80);
         }

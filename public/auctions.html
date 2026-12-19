@@ -21,12 +21,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/global.css?v=4.4.0">
+    <link rel="stylesheet" href="/global.css?v=4.6.0">
 
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
-    <script src="/global-topbar.js?v=4.5.0"></script>
-    <script src="/friday-helper.js?v=4.5.0" defer></script>
+    <script src="/global-topbar.js?v=4.6.0"></script>
+    <script src="/factionos-utils.js?v=1.0.0"></script>
+    <script src="/friday-helper.js?v=5.1.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
     <script src="/instant-nav.js?v=1.0.0" defer></script>
 
@@ -272,6 +273,15 @@
             align-items: center;
             gap: 8px;
             flex-wrap: wrap;
+        }
+        .filter-row select,
+        .filter-row-bottom select,
+        .filter-row input[type="number"],
+        .filter-row input[type="text"],
+        .filter-row input[type="search"] {
+            width: auto !important;
+            min-width: 118px;
+            flex: 0 0 auto;
         }
         .filter-row-bottom {
             display: flex;
@@ -1349,7 +1359,7 @@
             if (scopeNote) {
                 scopeNote.textContent = userProfile.scopeLimited
                     ? '(Limited key scope — manual build overrides active)'
-                    : (userProfile.authenticated ? '(Live Torn profile synced)' : '(Guest mode — connect key or pick build)');
+                    : (userProfile.authenticated ? '(Live Torn profile synced)' : (userProfile._loading ? '(Syncing profile...)' : '(Connect key or pick build)'));
             }
             if (manualWrap) {
                 manualWrap.style.display = (userProfile.scopeLimited || !userProfile.battlestats) ? 'flex' : 'none';
@@ -1862,7 +1872,7 @@
                             <span style="color:var(--text-tertiary);">·</span>
                             <span style="color:var(--text-secondary);">Max Safe: ${fmtCompactMoney(item._maxSafeBid)}</span>
                         </div>
-                        <div class="est-worth" title="${escHtml(item.estimateSource)} · BB Floor ${fmtMoney(item.bbFloor)} · Quality factor ${item.valuationBreakdown?.qualityFactor ?? 1}">
+                        <div class="est-worth" title="${escHtml(item.estimateSource)} · BB Floor ${fmtMoney(item.bbFloor)} · BB Profit uses next min bid vs Bunker Buck melt value · Quality factor ${item.valuationBreakdown?.qualityFactor ?? 1}">
                             Est. Worth: ${fmtCompactMoney(item.estimatedWorth ?? item.estimated_worth)} · ${escHtml(formatCompactSource(item.estimateSource))}
                         </div>
                         <a href="${escHtml(item.torn_url)}" target="_blank" rel="noopener noreferrer" class="open-torn-btn" onclick="event.stopPropagation()">

@@ -23,12 +23,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/global.css?v=4.4.0">
+    <link rel="stylesheet" href="/global.css?v=4.6.0">
 
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
-    <script src="/global-topbar.js?v=4.5.0"></script>
-    <script src="/friday-helper.js?v=4.5.0" defer></script>
+    <script src="/global-topbar.js?v=4.6.0"></script>
+    <script src="/factionos-utils.js?v=1.0.0"></script>
+    <script src="/friday-helper.js?v=5.1.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
     <script src="/instant-nav.js?v=1.0.0" defer></script>
 
@@ -1796,7 +1797,7 @@ function renderArmory(d) {
         if (!isDataLoaded) kpiHealth.textContent = '⏳ Syncing...';
         else if (limitedAccess) kpiHealth.textContent = 'Gear & Loans Active';
         else if (lowCount === 0) kpiHealth.textContent = '100% Stocked (Optimal)';
-        else kpiHealth.textContent = `${lowCount} Low-Stock Warnings`;
+        else kpiHealth.textContent = 'Below target threshold';
     }
 
     // Burn Rate Banner
@@ -2583,7 +2584,7 @@ function renderItemUsageTracker() {
     const topDonor = [...memberList].sort((a, b) => b.totalDeposited - a.totalDeposited)[0];
     const totalBadge = document.getElementById('usage-total-badge');
     if (totalBadge) {
-        totalBadge.textContent = `${fmtNum(filteredEvents.length)} events • ${fmtNum(totalDeposited)} in / ${fmtNum(totalUsed)} out${isArmoryHistorySyncing ? ' · ⏳ Syncing full range...' : ''}`;
+        totalBadge.textContent = `${fmtNum(filteredEvents.length)} log events • ${fmtNum(totalDeposited)} items in / ${fmtNum(totalUsed)} items out${isArmoryHistorySyncing ? ' · ⏳ Syncing full range...' : ''}`;
     }
 
     const kpiXanax = document.getElementById('tkpi-xanax');
@@ -2611,7 +2612,7 @@ function renderItemUsageTracker() {
     }
 
     const kpiUsed = document.getElementById('ledger-kpi-used');
-    if (kpiUsed) kpiUsed.textContent = `-${fmtNum(totalUsed)}`;
+    if (kpiUsed) kpiUsed.textContent = totalUsed > 0 ? `-${fmtNum(totalUsed)}` : '0';
 
     const kpiNet = document.getElementById('ledger-kpi-net');
     const kpiNetSub = document.getElementById('ledger-kpi-net-sub');
@@ -2728,7 +2729,7 @@ function renderItemUsageTracker() {
                         ${depChips}
                     </td>
                     <td style="vertical-align:top;">
-                        <div style="font-family:var(--font-mono); font-weight:800; color:var(--accent-crimson); font-size:1.05em;">-${fmtNum(m.totalUsed)}</div>
+                        <div style="font-family:var(--font-mono); font-weight:800; color:${m.totalUsed > 0 ? 'var(--accent-crimson)' : 'var(--text-tertiary)'}; font-size:1.05em;">${m.totalUsed > 0 ? '-' + fmtNum(m.totalUsed) : '0'}</div>
                         ${usedChips}
                     </td>
                     <td style="vertical-align:top; font-family:var(--font-mono); font-weight:700; color:var(--accent-amber);">${fmtNum(m.itemsLoaned || 0)}</td>
@@ -2738,7 +2739,7 @@ function renderItemUsageTracker() {
                     <td style="vertical-align:top; font-family:var(--font-mono); font-weight:700; color:${m.medsTaken > 0 ? 'var(--accent-cobalt)' : 'var(--text-tertiary)'};">${fmtNum(m.medsTaken || 0)}</td>
                     <td style="vertical-align:top; font-family:var(--font-mono); font-weight:800; color:${(m.bloodBagsFilled || 0) > 0 ? '#06b6d4' : 'var(--text-tertiary)'};">${(m.bloodBagsFilled || 0) > 0 ? '+' + fmtNum(m.bloodBagsFilled) : '0'}</td>
                     <td style="vertical-align:top; font-family:var(--font-mono); font-weight:700; color:${m.boostersTaken > 0 ? 'var(--accent-amber)' : 'var(--text-tertiary)'};">${fmtNum(m.boostersTaken || 0)}</td>
-                    <td style="vertical-align:top; text-align:right; font-size:0.82em; color:var(--text-tertiary);" title="${m.lastActionTs ? new Date(m.lastActionTs * 1000).toUTCString() : ''}">${timeSince(m.lastActionTs)}</td>
+                    <td style="vertical-align:top; text-align:right; font-size:0.82em; color:var(--text-tertiary); white-space:nowrap;" title="${m.lastActionTs ? new Date(m.lastActionTs * 1000).toUTCString() : ''}">${timeSince(m.lastActionTs)}</td>
                     <td style="vertical-align:top; text-align:center;">
                         <div style="display:flex; flex-direction:column; gap:4px; align-items:center;">
                             <button class="btn btn-xs btn-outline" id="btn-drawer-${m.id}" onclick="toggleMemberRowDrawer('${m.id}')" style="min-width:64px;">▼ Items</button>
@@ -2786,7 +2787,7 @@ function renderItemUsageTracker() {
                     <td><div style="font-weight:700; color:var(--accent-amber); cursor:pointer;" onclick="setArmoryItemFilter('${escapeHtml(item.name)}')">${escapeHtml(item.name)} <span style="font-size:0.75em;">🔍</span></div></td>
                     <td><span class="badge-type">${escapeHtml(item.category)}</span></td>
                     <td style="font-family:var(--font-mono); font-weight:800; color:var(--accent-emerald);">+${fmtNum(item.totalDeposited)}</td>
-                    <td style="font-family:var(--font-mono); font-weight:800; color:var(--accent-crimson);">-${fmtNum(item.totalUsed)}</td>
+                    <td style="font-family:var(--font-mono); font-weight:800; color:${item.totalUsed > 0 ? 'var(--accent-crimson)' : 'var(--text-tertiary)'};">${item.totalUsed > 0 ? '-' + fmtNum(item.totalUsed) : '0'}</td>
                     <td>${flowBadge}</td>
                     <td><div style="display:flex; flex-wrap:wrap; gap:2px;">${depChips || '<span style="color:var(--text-tertiary);">—</span>'}</div></td>
                     <td><div style="display:flex; flex-wrap:wrap; gap:2px;">${userChips || '<span style="color:var(--text-tertiary);">—</span>'}</div></td>

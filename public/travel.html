@@ -26,14 +26,15 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/global.css?v=4.4.0">
+    <link rel="stylesheet" href="/global.css?v=4.6.0">
 
     <!-- Scripts & Auth -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
-    <script src="/global-topbar.js?v=4.5.0"></script>
-    <script src="/friday-helper.js?v=4.5.0" defer></script>
+    <script src="/global-topbar.js?v=4.6.0"></script>
+    <script src="/factionos-utils.js?v=1.0.0"></script>
+    <script src="/friday-helper.js?v=5.1.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
 
     <style>
@@ -3692,7 +3693,7 @@ function renderTable() {
             </td>
             <td class="flight-time trv-cell-flight" data-label="Round-Trip &amp; Timing">
                 <div class="primary-cell-val" style="font-family:var(--font-mono);">${fmtMins(item.roundTripMins)} <span style="font-size:11.5px;font-weight:500;color:var(--text-tertiary);">(${fmtMins(item.flightTimeMins)} 1W)</span></div>
-                <div class="sub-calc">${item.snipe.snipeBadge ? `${item.snipe.snipeBadge} <span title="Estimated return back to Torn if departing now">• Back ${item.snipe.retTct.replace(' TCT', '')}</span>` : `<span>Lands ${item.snipe.landTct.replace(' TCT', '')} • Back ${item.snipe.retTct}</span>`}</div>
+                <div class="sub-calc">${item.snipe.snipeBadge ? `${item.snipe.snipeBadge} <span title="Estimated return back to Torn if departing now">• Back ${item.snipe.retTct.replace(' TCT', '')} TCT</span>` : `<span>Lands ${item.snipe.landTct.replace(' TCT', '')} TCT • Back ${item.snipe.retTct}</span>`}</div>
             </td>
             <td class="trv-cell-stock" data-label="Live Stock">${stockHtml}</td>
             <td class="trv-cell-price" data-label="Buy → Net Sell" style="font-family:var(--font-mono);" title="Buy $${item.cost.toLocaleString()} → Net Sell $${item.netSellPrice.toLocaleString()} (${escHtml(item.sellArb.channelLabel)})">

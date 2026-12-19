@@ -26,13 +26,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/global.css?v=4.4.0">
+    <link rel="stylesheet" href="/global.css?v=4.6.0">
     
     <!-- Scripts & Auth -->
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
-    <script src="/global-topbar.js?v=4.5.0"></script>
-    <script src="/friday-helper.js?v=4.5.0" defer></script>
+    <script src="/global-topbar.js?v=4.6.0"></script>
+    <script src="/factionos-utils.js?v=1.0.0"></script>
+    <script src="/friday-helper.js?v=5.1.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
 
     <style>
@@ -95,6 +96,9 @@
         box-shadow: 0 0 0 3px var(--accent-cobalt-dim);
     }
     .cat-select {
+        width: auto !important;
+        min-width: 150px;
+        flex: 0 0 auto;
         padding: 8px 12px;
         border-radius: var(--radius-sm);
         border: 1px solid var(--border-default);
@@ -110,7 +114,7 @@
         border-radius: var(--radius-sm);
         border: 1px solid var(--accent-crimson);
         background: var(--accent-crimson);
-        color: #ffffff;
+        color: #ffffff !important;
         font-size: 0.88em;
         font-weight: 700;
         cursor: pointer;
@@ -118,8 +122,14 @@
         display: inline-flex;
         align-items: center;
         gap: 8px;
+        white-space: nowrap;
+        flex: 0 0 auto;
         font-family: inherit;
         box-shadow: 0 2px 8px rgba(230, 57, 70, 0.3);
+    }
+    .btn-report span {
+        color: #ffffff !important;
+        filter: brightness(0) invert(1);
     }
     .btn-report:hover {
         background: #f04856;

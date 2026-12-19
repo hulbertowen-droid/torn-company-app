@@ -3244,3 +3244,67 @@ body.light-mode .alert-box.alert-error { color: #b91c1c; }
         padding: 7px 11px;
     }
 }
+
+/* ==========================================================================
+   FACTIONOS SHARED INLINE FILTER BAR & SAFE BOTTOM SCROLL PADDING (v4.6)
+   ========================================================================== */
+.fos-inline-filters,
+.fos-filter-bar {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 10px !important;
+}
+
+.fos-inline-filters select,
+.fos-filter-bar select,
+select.fos-filter-select {
+    width: auto !important;
+    min-width: 120px;
+    max-width: 240px;
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm, 8px);
+    border: 1px solid var(--border-default, rgba(255, 255, 255, 0.12));
+    background: var(--bg-surface, #0c1017);
+    color: var(--text-primary, #f8fafc);
+    font-size: 0.8em;
+    font-family: inherit;
+    box-sizing: border-box;
+}
+
+.fos-inline-filters input[type="text"],
+.fos-inline-filters input[type="search"],
+.fos-inline-filters input[type="number"],
+.fos-filter-bar input[type="text"],
+.fos-filter-bar input[type="search"],
+.fos-filter-bar input[type="number"] {
+    width: auto !important;
+    flex: 0 1 200px;
+    min-width: 120px;
+    box-sizing: border-box;
+}
+
+.fos-filter-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.fos-filter-group label {
+    font-size: 0.78em;
+    font-weight: 600;
+    color: var(--text-secondary, #94a3b8);
+    white-space: nowrap;
+}
+
+/* Reserve safe scroll clearance so bottom-right F.R.I.D.A.Y. Co-Pilot FAB never covers rows */
+main,
+.main-content,
+.page-content,
+.content-wrapper,
+.content-area,
+.app-main {
+    padding-bottom: 84px !important;
+}

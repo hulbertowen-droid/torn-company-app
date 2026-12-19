@@ -21,12 +21,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/global.css?v=4.4.0">
+    <link rel="stylesheet" href="/global.css?v=4.6.0">
 
     <script src="/auth-gate.js?v=4.4.0"></script>
     <script src="/global_settings.js?v=4.4.0"></script>
-    <script src="/global-topbar.js?v=4.5.0"></script>
-    <script src="/friday-helper.js?v=4.5.0" defer></script>
+    <script src="/global-topbar.js?v=4.6.0"></script>
+    <script src="/factionos-utils.js?v=1.0.0"></script>
+    <script src="/friday-helper.js?v=5.1.0" defer></script>
     <script src="/pwa-helper.js?v=1.3.0" defer></script>
 
     <style>
@@ -87,7 +88,7 @@
     .chain-count {
         font-size: 3.1em;
         font-weight: 900;
-        color: var(--text-primary);
+        color: #f8fafc;
         line-height: 1;
         font-family: var(--font-mono);
         font-variant-numeric: tabular-nums;
@@ -148,7 +149,7 @@
         font-weight: 900;
         font-family: var(--font-mono);
         font-variant-numeric: tabular-nums;
-        color: var(--text-primary);
+        color: #ffffff;
         line-height: 1;
     }
     .chain-hero-strip.danger .timer-time {
@@ -228,7 +229,7 @@
     .sniper-target-bar {
         display: flex; align-items: center; gap: 6px; padding: 10px 16px;
         border-bottom: 1px solid var(--border-subtle);
-        background: rgba(15, 23, 42, 0.5);
+        background: var(--bg-surface);
         flex-wrap: wrap;
     }
     .sniper-input {
@@ -285,13 +286,13 @@
         justify-content: space-between;
         flex-wrap: wrap;
         gap: 8px;
-        background: rgba(15, 23, 42, 0.45);
+        background: var(--bg-surface);
     }
     .lineup-toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .lineup-btn {
         background: var(--bg-elevated);
         border: 1px solid var(--border-default);
-        color: var(--text-secondary);
+        color: var(--text-primary);
         padding: 5px 10px;
         border-radius: var(--radius-sm);
         cursor: pointer;
@@ -306,7 +307,7 @@
         gap: 4px;
     }
     .lineup-btn:hover { border-color: var(--accent-cyan); color: var(--accent-cyan); background: var(--bg-hover); }
-    .lineup-btn.active { background: var(--accent-cyan-dim); border-color: var(--accent-cyan-border); color: var(--accent-cyan); }
+    .lineup-btn.active { background: var(--accent-cyan-dim); border-color: var(--accent-cyan-border); color: #38bdf8; }
     .lineup-btn.danger:hover { border-color: var(--accent-crimson); color: var(--accent-crimson); }
 
     .auto-mode-toggle {
@@ -323,6 +324,8 @@
         display: inline-flex; align-items: center; gap: 5px;
         background: var(--bg-elevated); border: 1px solid var(--border-default);
         padding: 2px 8px; border-radius: var(--radius-sm);
+        white-space: nowrap;
+        flex-shrink: 0;
     }
     .hit-time-select {
         background: transparent; border: none; color: var(--accent-cyan);
@@ -1530,13 +1533,27 @@ function renderHitLog() {
         body.innerHTML = '<div style="padding:16px;color:var(--text-tertiary);font-style:italic;text-align:center;font-size:0.84em;">No chain hits detected yet.</div>';
         return;
     }
-    body.innerHTML = display.map(h => `
+    let lastDay = '';
+    const rows = [];
+    for (let i = 0; i < display.length; i++) {
+        const h = display[i];
+        const prev = i > 0 ? display[i - 1] : null;
+        const d = new Date(h.ts * 1000);
+        const dayStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+        const timeStr = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')} TCT`;
+        const isChainBreak = prev && ((h.chain > prev.chain) || (Math.abs(prev.ts - h.ts) > 600));
+        if (dayStr !== lastDay || isChainBreak) {
+            lastDay = dayStr;
+            rows.push(`<div class="hit-log-sep" style="padding:4px 10px;font-size:0.68em;font-weight:800;letter-spacing:0.6px;text-transform:uppercase;color:var(--text-tertiary);background:var(--bg-subtle);border-top:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle);">${isChainBreak ? 'Previous Chain • ' : ''}${dayStr} TCT</div>`);
+        }
+        rows.push(`
         <div class="hit-log-row">
             <span class="hit-log-chain">#${h.chain}</span>
             <span class="hit-log-name">${_esc(h.name)}</span>
-            <span class="hit-log-time">${new Date(h.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-        </div>
-    `).join('');
+            <span class="hit-log-time" style="white-space:nowrap;">${timeStr}</span>
+        </div>`);
+    }
+    body.innerHTML = rows.join('');
 }
 function clearHitLog() { chainHitLog = []; renderHitLog(); }
 

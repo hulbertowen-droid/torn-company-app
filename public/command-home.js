@@ -171,7 +171,7 @@
         const opsBadge = `${onlineCount} Online · ${flyingCount} Flying`;
         const armoryBadge = armory.pct !== null ? `${armory.pct}% · ${armory.lowItems.length} Low` : (armory.healthText !== '—' ? armory.healthText : 'Inventory');
         const travelBadge = `${flyingCount} Flying Now`;
-        const scriptsBadge = window.wbHomeState.scriptsCount ? `${window.wbHomeState.scriptsCount} Scripts` : 'Directory';
+        const scriptsBadge = window.wbHomeState.scriptsCount ? `${Number(window.wbHomeState.scriptsCount).toLocaleString('en-US')} Scripts` : 'Directory';
 
         const attacks = Array.isArray(wb.recentAttacks) ? wb.recentAttacks : (Array.isArray(wb.attacks) ? wb.attacks : []);
 

@@ -343,7 +343,7 @@ body.light-mode .home-hero {
     border: 1px solid var(--home-border);
     color: var(--home-text-main);
     border-radius: 10px;
-    padding: 9px 54px 9px 40px;
+    padding: 9px 54px 9px 42px !important;
     font-size: 0.84rem;
     outline: none;
     box-sizing: border-box;
@@ -386,7 +386,7 @@ body.light-mode .home-hero {
 
 .home-module-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
     gap: 12px;
 }
 @media (max-width: 1300px) {

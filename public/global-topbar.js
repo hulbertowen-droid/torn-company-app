@@ -88,19 +88,20 @@
     // 3. Sidebar Toggle, iOS Slide-Over Drawer & State Persistence
     function getPageShortTitle() {
         const p = window.location.pathname.toLowerCase();
-        if (p === '/' || p.includes('index')) return 'Warboard';
+        if (p === '/' || p.includes('index')) return 'Live Warboard';
         if (p.includes('chain')) return 'Chain Sentinel';
-        if (p.includes('dashboard')) return 'Operations';
-        if (p.includes('armory')) return 'Armory';
-        if (p.includes('gym')) return 'Gym Stats';
+        if (p.includes('dashboard')) return 'Operations Overview';
+        if (p.includes('armory')) return 'Armory & Logistics';
+        if (p.includes('gym')) return 'Gym & Stat Tracker';
         if (p.includes('payout')) return 'War Payouts';
-        if (p.includes('oc.html')) return 'OC 2.0';
-        if (p.includes('travel')) return 'Travel Radar';
-        if (p.includes('auctions')) return 'Auction Tracker';
-        if (p.includes('crimes')) return 'Crime Intel';
-        if (p.includes('company')) return 'Company';
-        if (p.includes('gamble')) return 'Casino Hub';
-        if (p.includes('discord')) return 'Discord Bot';
+        if (p.includes('oc.html')) return 'OC Manager';
+        if (p.includes('travel')) return 'Travel Profit Desk';
+        if (p.includes('auctions')) return 'Auction House Tracker';
+        if (p.includes('crimes')) return 'Crimes & Level Analytics';
+        if (p.includes('company')) return 'Company Hub';
+        if (p.includes('gamble')) return 'Casino Analytics';
+        if (p.includes('scripts')) return 'Scripts Hub';
+        if (p.includes('discord')) return 'Discord Sentinel';
         if (p.includes('bugs')) return 'Bug Tracker';
         return 'FactionOS';
     }
