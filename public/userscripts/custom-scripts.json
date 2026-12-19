@@ -232,8 +232,8 @@
   {
     "id": "factionos-christmas-town",
     "name": "Christmas Town Helper Smooth",
-    "description": "Fast, GPU-smooth Torn Christmas Town toolkit with Compact Prompt Mode & larger map, clause-level Smart Prompt Navigator with clickable POI chips, wall-aware local BFS pathfinding & bump-learning, hostile/guard NPC danger rings, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Combination Chest Decoder with mobile keypad, all 7 minigame helpers, Extended Map View, Snow Fog Border, Virtual Joystick, and Loot Tracker. Works on Desktop Tampermonkey and Mobile TornPDA.",
-    "version": "1.4.1",
+    "description": "Fast, GPU-smooth Torn Christmas Town toolkit with Compact Prompt Mode & larger map, Grid-Aware A* Pathfinding with on-map glowing route overlay & hazard avoidance, clues-only clickable POI pills, bump-learning, hostile/guard NPC danger rings, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Combination Chest Decoder with mobile keypad, all 7 minigame helpers, Extended Map View, Snow Fog Border, Virtual Joystick, and Loot Tracker. Works on Desktop Tampermonkey and Mobile TornPDA.",
+    "version": "1.5.0",
     "author": "FactionOS",
     "total_installs": 0,
     "daily_installs": 0,

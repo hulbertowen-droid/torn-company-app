@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.4.1
+// @version      1.5.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.4.1';
+    const SCRIPT_VERSION = '1.5.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -236,6 +236,11 @@
         lastMoveVec: null,     // { dx, dy }
         lastMoveAttempt: null, // { dx, dy, fromX, fromY, ts }
         blockedTiles: new Set(),
+        walkableTiles: new Set(),
+        hazardTiles: new Set(),
+        doorTiles: new Set(),
+        tileSize: 30,
+        activePath: null,
         activeWaypoint: null,  // { kind: 'coord'|'dir'|'hint'|'warn', x?, y?, angle?, label, detail, pois?, selectedPoiIdx?, source }
         lastPromptText: '',
         promptLog: [],         // Last 5 useful prompts/clues [{ label, detail, ts, kind }]
@@ -335,20 +340,33 @@
     }
 
     function shortPoiLabel(clause) {
-        const cleaned = clause
+        let cleaned = clause
             .replace(/\b(you think you spot|you spot|you see|you notice|there is|there are|leads?|leading|appears? to be|seems? to be|can be seen|to the|in the|on the|toward the|towards the)\b/gi, ' ')
             .replace(/\b(north-?east|north-?west|south-?east|south-?west|northward|southward|eastward|westward|northern|southern|eastern|western|north|south|east|west)\b/gi, ' ')
             .replace(/\b(a|an|the|some|very|quite|interesting)\b/gi, ' ')
-            .replace(/\b(and|or|with|from|of\s*$)\b/gi, (w, _g, off, str) => {
-                // Keep 'of' inside phrases like 'Trail of vomit', strip stray conjunctions
-                return w.toLowerCase() === 'of' && off > 0 ? w : ' ';
-            })
             .replace(/\s+/g, ' ')
-            .replace(/^\s*(and|or|,)\s*|\s*(and|or|,)\s*$/gi, '')
+            .trim();
+        // Keep clean concise noun phrases (e.g. "control room for flower misting system" -> "Control Room")
+        cleaned = cleaned.replace(/\b(for|with|from)\b.*$/i, '').trim();
+        // Strip leading/trailing stop-words
+        cleaned = cleaned
+            .replace(/^(is|are|was|were|and|or|to|of|in|at|on|by|for|,)+\s+/gi, '')
+            .replace(/\s+(is|are|was|were|and|or|to|of|in|at|on|by|for|,)+$/gi, '')
             .trim();
         if (!cleaned) return 'Clue';
-        const short = cleaned.length > 26 ? cleaned.slice(0, 26).trim() : cleaned;
-        return short.charAt(0).toUpperCase() + short.slice(1);
+        // Truncate ONLY on whole word boundaries (never mid-word)
+        const words = cleaned.split(/\s+/);
+        const kept = [];
+        let len = 0;
+        for (const w of words) {
+            if (kept.length > 0 && len + w.length + 1 > 22) break;
+            if (kept.length >= 3) break;
+            kept.push(w);
+            len += w.length + 1;
+        }
+        const result = kept.join(' ').replace(/\s+(is|are|was|were|and|or|to|of|in|at|on|by|for)$/i, '').trim();
+        if (!result) return 'Clue';
+        return result.split(' ').map((w) => w.length <= 3 && w === w.toUpperCase() ? w : (w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
     }
 
     function extractClausePois(text) {
@@ -405,56 +423,312 @@
         return actionable.length ? actionable : [];
     }
 
-    function findWalkableStepBFS(fromX, fromY, targetX, targetY, maxRadius = 18) {
+    function compressPathToLegs(path) {
+        if (!Array.isArray(path) || path.length < 2) return [];
+        const legs = [];
+        for (let i = 1; i < path.length; i++) {
+            const dx = path[i].x - path[i - 1].x;
+            const dy = path[i].y - path[i - 1].y;
+            let dir = '';
+            if (dx === 0 && dy > 0) dir = 'N';
+            else if (dx === 0 && dy < 0) dir = 'S';
+            else if (dx > 0 && dy === 0) dir = 'E';
+            else if (dx < 0 && dy === 0) dir = 'W';
+            else {
+                const b = calcBearing(0, 0, dx, dy);
+                dir = b.compass;
+            }
+            if (legs.length && legs[legs.length - 1].dir === dir) {
+                legs[legs.length - 1].steps += 1;
+            } else {
+                legs.push({ dir, steps: 1, angle: COMPASS_ANGLES[dir.toLowerCase()] ?? 0 });
+            }
+        }
+        return legs;
+    }
+
+    function formatLegsSummary(legs) {
+        if (!Array.isArray(legs) || !legs.length) return '';
+        return legs.slice(0, 6).map((l) => `${l.dir} ${l.steps}`).join(' → ');
+    }
+
+    function findPathAStar(fromX, fromY, goalX, goalY, maxRadius = 24) {
         const key = (x, y) => `${x},${y}`;
-        if (fromX === targetX && fromY === targetY) return null;
-        if (!state.blockedTiles.size) return null;
+        if (fromX === goalX && fromY === goalY) return [{ x: fromX, y: fromY }];
 
-        const directDx = Math.sign(targetX - fromX);
-        const directDy = Math.sign(targetY - fromY);
-        const directBlocked =
-            (directDx !== 0 && state.blockedTiles.has(key(fromX + directDx, fromY))) &&
-            (directDy === 0 || state.blockedTiles.has(key(fromX, fromY + directDy)));
-        const straightBlocked =
-            (directDx === 0 && directDy !== 0 && state.blockedTiles.has(key(fromX, fromY + directDy))) ||
-            (directDy === 0 && directDx !== 0 && state.blockedTiles.has(key(fromX + directDx, fromY)));
+        const isPassable = (x, y) => {
+            const k = key(x, y);
+            if (state.blockedTiles.has(k)) return false;
+            // If we have an explicit walkable set from mapData and it's populated nearby, respect it
+            if (state.walkableTiles.size > 0 && !state.walkableTiles.has(k) && x !== fromX && y !== fromY) {
+                return state.doorTiles.has(k);
+            }
+            return true;
+        };
 
-        if (!directBlocked && !straightBlocked) return null;
-
+        const gScore = new Map([[key(fromX, fromY), 0]]);
+        const cameFrom = new Map();
+        const open = [{ x: fromX, y: fromY, f: Math.abs(goalX - fromX) + Math.abs(goalY - fromY) }];
+        const closed = new Set();
         const dirs = [
-            { dx: 0, dy: 1 }, { dx: 1, dy: 0 }, { dx: 0, dy: -1 }, { dx: -1, dy: 0 },
-            { dx: 1, dy: 1 }, { dx: 1, dy: -1 }, { dx: -1, dy: 1 }, { dx: -1, dy: -1 }
+            { dx: 0, dy: 1 }, { dx: 1, dy: 0 }, { dx: 0, dy: -1 }, { dx: -1, dy: 0 }
         ];
-        const q = [{ x: fromX, y: fromY, firstDx: 0, firstDy: 0 }];
-        const seen = new Set([key(fromX, fromY)]);
 
-        while (q.length) {
-            const cur = q.shift();
+        let bestNode = { x: fromX, y: fromY };
+        let bestDist = Math.abs(goalX - fromX) + Math.abs(goalY - fromY);
+        let iters = 0;
+
+        while (open.length && iters < 2500) {
+            iters++;
+            let bestIdx = 0;
+            for (let i = 1; i < open.length; i++) {
+                if (open[i].f < open[bestIdx].f) bestIdx = i;
+            }
+            const cur = open.splice(bestIdx, 1)[0];
+            const ck = key(cur.x, cur.y);
+            if (closed.has(ck)) continue;
+            closed.add(ck);
+
+            const curDist = Math.abs(goalX - cur.x) + Math.abs(goalY - cur.y);
+            if (curDist < bestDist) {
+                bestDist = curDist;
+                bestNode = { x: cur.x, y: cur.y };
+            }
+
+            if (cur.x === goalX && cur.y === goalY) {
+                const path = [];
+                let trace = ck;
+                while (trace) {
+                    const [tx, ty] = trace.split(',').map(Number);
+                    path.push({ x: tx, y: ty });
+                    trace = cameFrom.get(trace);
+                }
+                path.reverse();
+                return path;
+            }
+
+            const cg = gScore.get(ck) ?? 0;
             for (const d of dirs) {
                 const nx = cur.x + d.dx;
                 const ny = cur.y + d.dy;
                 if (Math.abs(nx - fromX) > maxRadius || Math.abs(ny - fromY) > maxRadius) continue;
-                const k = key(nx, ny);
-                if (seen.has(k) || state.blockedTiles.has(k)) continue;
-                seen.add(k);
-                const fdx = cur.firstDx || d.dx;
-                const fdy = cur.firstDy || d.dy;
-                if (nx === targetX && ny === targetY) {
-                    const b = calcBearing(0, 0, fdx, fdy);
-                    const finalB = calcBearing(0, 0, directDx, directDy);
-                    return {
-                        firstDx: fdx,
-                        firstDy: fdy,
-                        angle: b.angle,
-                        compass: b.compass,
-                        thenCompass: finalB.compass,
-                        detoured: true
-                    };
+                const nk = key(nx, ny);
+                if (closed.has(nk)) continue;
+                if (!(nx === goalX && ny === goalY) && !isPassable(nx, ny)) continue;
+                // Strongly prefer avoiding hazard/alarm/guard tiles (+12 penalty) unless no safe path exists
+                const stepCost = state.hazardTiles.has(nk) ? 13 : 1;
+                const tentG = cg + stepCost;
+                if (tentG < (gScore.get(nk) ?? Infinity)) {
+                    cameFrom.set(nk, ck);
+                    gScore.set(nk, tentG);
+                    const h = Math.abs(goalX - nx) + Math.abs(goalY - ny);
+                    open.push({ x: nx, y: ny, f: tentG + h });
                 }
-                q.push({ x: nx, y: ny, firstDx: fdx, firstDy: fdy });
             }
         }
+
+        // Fallback: return path to closest reachable tile toward goal
+        if (bestNode.x !== fromX || bestNode.y !== fromY) {
+            const path = [];
+            let trace = key(bestNode.x, bestNode.y);
+            while (trace) {
+                const [tx, ty] = trace.split(',').map(Number);
+                path.push({ x: tx, y: ty });
+                trace = cameFrom.get(trace);
+            }
+            path.reverse();
+            return path;
+        }
         return null;
+    }
+
+    function findDirectionalGoal(fromX, fromY, angle) {
+        const rad = (angle * Math.PI) / 180;
+        const vx = Math.sin(rad);
+        const vy = Math.cos(rad);
+        const key = (x, y) => `${x},${y}`;
+
+        // 1. Prefer explicit doorway/opening tiles in the target direction
+        let bestDoor = null;
+        let bestDoorScore = -Infinity;
+        for (const dk of state.doorTiles) {
+            const [dx, dy] = dk.split(',').map(Number);
+            const dot = (dx - fromX) * vx + (dy - fromY) * vy;
+            if (dot <= 0.5) continue;
+            const dist = Math.abs(dx - fromX) + Math.abs(dy - fromY);
+            const score = dot * 10 - dist;
+            if (score > bestDoorScore) {
+                bestDoorScore = score;
+                bestDoor = { x: dx, y: dy };
+            }
+        }
+        if (bestDoor) return bestDoor;
+
+        // 2. Otherwise pick the furthest reachable walkable frontier tile along the target vector
+        if (state.walkableTiles.size > 0) {
+            let bestTile = null;
+            let bestScore = -Infinity;
+            for (const wk of state.walkableTiles) {
+                if (state.blockedTiles.has(wk)) continue;
+                const [wx, wy] = wk.split(',').map(Number);
+                const dot = (wx - fromX) * vx + (wy - fromY) * vy;
+                if (dot <= 0.5) continue;
+                const perp = Math.abs((wx - fromX) * (-vy) + (wy - fromY) * vx);
+                const score = dot * 10 - perp * 0.5;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestTile = { x: wx, y: wy };
+                }
+            }
+            if (bestTile) return bestTile;
+        }
+
+        // 3. Fallback when only bump-learned walls exist: probe 8 tiles ahead along vector
+        return {
+            x: fromX + Math.round(vx * 8),
+            y: fromY + Math.round(vy * 8)
+        };
+    }
+
+    function ingestMapGridData(mapData) {
+        if (!mapData || typeof mapData !== 'object') return;
+        const key = (x, y) => `${x},${y}`;
+
+        // Explicit walls / obstacles / blocked arrays
+        const rawBlocked = mapData.obstacles || mapData.walls || mapData.blocked || mapData.collisions;
+        if (Array.isArray(rawBlocked)) {
+            for (const t of rawBlocked) {
+                const tx = Number(t?.x ?? t?.position?.x);
+                const ty = Number(t?.y ?? t?.position?.y);
+                if (!Number.isNaN(tx) && !Number.isNaN(ty)) state.blockedTiles.add(key(tx, ty));
+            }
+        }
+
+        // Tiles matrix or list
+        if (Array.isArray(mapData.tiles)) {
+            for (const t of mapData.tiles) {
+                const tx = Number(t?.x ?? t?.position?.x);
+                const ty = Number(t?.y ?? t?.position?.y);
+                if (Number.isNaN(tx) || Number.isNaN(ty)) continue;
+                const k = key(tx, ty);
+                if (t.walkable === false || t.blocked === true || t.solid === true || t.passable === false) {
+                    state.blockedTiles.add(k);
+                    state.walkableTiles.delete(k);
+                } else {
+                    state.walkableTiles.add(k);
+                }
+                if (t.door || t.portal || t.teleport || t.type === 'door' || t.type === 'portal') {
+                    state.doorTiles.add(k);
+                }
+                if (t.hazard || t.trap || t.alarm || t.danger) {
+                    state.hazardTiles.add(k);
+                }
+            }
+        }
+
+        // Triggers & objects (doors, hazards, alarms)
+        const objs = [].concat(
+            Array.isArray(mapData.objects) ? mapData.objects : [],
+            Array.isArray(mapData.triggers) ? mapData.triggers : []
+        );
+        for (const o of objs) {
+            const ox = Number(o?.x ?? o?.position?.x);
+            const oy = Number(o?.y ?? o?.position?.y);
+            if (Number.isNaN(ox) || Number.isNaN(oy)) continue;
+            const k = key(ox, oy);
+            const hint = `${o.type || ''} ${o.name || ''} ${o.image?.url || ''} ${o.message || ''}`.toLowerCase();
+            if (/\b(door|portal|teleport|exit|entrance|stairs|gate|passage|control room)\b/.test(hint)) {
+                state.doorTiles.add(k);
+                state.walkableTiles.add(k);
+            } else if (/\b(alarm|sensor|laser|trap|hazard|grinch|guard|police|enemy)\b/.test(hint)) {
+                state.hazardTiles.add(k);
+            } else if (o.solid === true || o.walkable === false) {
+                state.blockedTiles.add(k);
+            }
+        }
+
+        // Hostile / patrol NPC positions + 1-tile danger aura
+        if (Array.isArray(mapData.npcs)) {
+            for (const n of mapData.npcs) {
+                const nx = Number(n?.x ?? n?.position?.x);
+                const ny = Number(n?.y ?? n?.position?.y);
+                if (Number.isNaN(nx) || Number.isNaN(ny)) continue;
+                const hint = `${n.name || ''} ${n.type || ''} ${n.role || ''}`;
+                if (HOSTILE_NPC_RX.test(hint)) {
+                    for (let dx = -1; dx <= 1; dx++) {
+                        for (let dy = -1; dy <= 1; dy++) {
+                            state.hazardTiles.add(key(nx + dx, ny + dy));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    function renderMapPathOverlay(path) {
+        const old = document.getElementById('cths-path-svg');
+        if (!Array.isArray(path) || path.length < 2 || !state.playerPos) {
+            if (old) old.remove();
+            return;
+        }
+        const world = document.querySelector('#christmastownroot #world');
+        if (!world) return;
+
+        const ts = state.tileSize || 30;
+        const playerEl = world.querySelector('.ct-user:not(.npc)');
+        let originX = 0;
+        let originY = 0;
+        if (playerEl) {
+            originX = parseFloat(playerEl.style.left) || 0;
+            originY = parseFloat(playerEl.style.top) || 0;
+        } else {
+            return;
+        }
+
+        let svg = old;
+        if (!svg || svg.parentElement !== world) {
+            if (old) old.remove();
+            svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.id = 'cths-path-svg';
+            svg.setAttribute('class', 'cths-path-svg');
+            svg.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:45;';
+            world.appendChild(svg);
+        }
+
+        const half = ts / 2;
+        const pts = path.map((p) => {
+            const sx = originX + (p.x - state.playerPos.x) * ts + half;
+            const sy = originY - (p.y - state.playerPos.y) * ts + half;
+            return { x: sx, y: sy };
+        });
+        const polyPts = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+        const goal = pts[pts.length - 1];
+        const dotsHtml = pts.slice(1, -1).map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#38bdf8" opacity="0.85" />`).join('');
+        svg.innerHTML = `
+            <polyline points="${polyPts}" fill="none" stroke="rgba(56,189,248,0.88)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" />
+            ${dotsHtml}
+            <circle cx="${goal.x.toFixed(1)}" cy="${goal.y.toFixed(1)}" r="7" fill="rgba(34,197,94,0.28)" stroke="#22c55e" stroke-width="2.5" />
+        `;
+    }
+
+    function findWalkableStepBFS(fromX, fromY, targetX, targetY, maxRadius = 24) {
+        const path = findPathAStar(fromX, fromY, targetX, targetY, maxRadius);
+        if (!path || path.length < 2) return null;
+        const legs = compressPathToLegs(path);
+        if (!legs.length) return null;
+        const first = legs[0];
+        const directB = calcBearing(fromX, fromY, targetX, targetY);
+        return {
+            firstDx: Math.sign(path[1].x - fromX),
+            firstDy: Math.sign(path[1].y - fromY),
+            angle: first.angle,
+            compass: first.dir,
+            thenCompass: directB.compass,
+            legs,
+            summary: formatLegsSummary(legs),
+            path,
+            detoured: first.dir !== directB.compass
+        };
     }
 
     function parsePromptGuidance(rawText, lastMoveVec = null) {
@@ -1349,6 +1623,7 @@
         if (!enabled || !wp) {
             if (banner) banner.classList.remove('cths-open');
             if (compass) compass.classList.remove('cths-open');
+            renderMapPathOverlay(null);
             return;
         }
 
@@ -1356,6 +1631,8 @@
         let titleText = wp.label;
         let subText = wp.detail || '';
         let compassLabel = wp.compass || '';
+        let routeSummary = '';
+        let activePath = null;
 
         if (wp.kind === 'coord' && state.playerPos) {
             const b = calcBearing(state.playerPos.x, state.playerPos.y, wp.x, wp.y);
@@ -1369,39 +1646,40 @@
                     }, 3500);
                 }
             } else {
-                const detour = findWalkableStepBFS(state.playerPos.x, state.playerPos.y, wp.x, wp.y);
-                if (detour) {
-                    angle = detour.angle;
-                    compassLabel = `${detour.compass} ↻`;
-                    titleText = `Around wall: Go ${detour.compass} → then ${detour.thenCompass} (${b.deltaText})`;
+                const route = findWalkableStepBFS(state.playerPos.x, state.playerPos.y, wp.x, wp.y);
+                if (route) {
+                    angle = route.angle;
+                    activePath = route.path;
+                    routeSummary = route.summary;
+                    compassLabel = `${route.compass} · ${route.path.length - 1}t`;
+                    titleText = route.detoured ? `${route.summary}` : `${wp.label} · ${route.summary}`;
                 } else {
                     angle = b.angle;
                     compassLabel = `${b.compass} · ${b.manhattan}t`;
-                    titleText = `${wp.label} — Head ${b.compass} (${b.deltaText})`;
+                    titleText = `${wp.label} · ${b.compass}`;
                 }
             }
         } else if (wp.angle !== null && state.playerPos) {
-            const rad = (wp.angle * Math.PI) / 180;
-            const stepDx = Math.round(Math.sin(rad));
-            const stepDy = Math.round(Math.cos(rad));
-            if ((stepDx !== 0 || stepDy !== 0) && state.blockedTiles.has(`${state.playerPos.x + stepDx},${state.playerPos.y + stepDy}`)) {
-                const detour = findWalkableStepBFS(state.playerPos.x, state.playerPos.y, state.playerPos.x + stepDx * 5, state.playerPos.y + stepDy * 5);
-                if (detour) {
-                    angle = detour.angle;
-                    compassLabel = `${detour.compass} ↻`;
-                    titleText = `Wall ${wp.compass || ''} — Go ${detour.compass} around wall`;
-                }
+            const dirGoal = findDirectionalGoal(state.playerPos.x, state.playerPos.y, wp.angle);
+            const route = dirGoal ? findWalkableStepBFS(state.playerPos.x, state.playerPos.y, dirGoal.x, dirGoal.y) : null;
+            if (route) {
+                angle = route.angle;
+                activePath = route.path;
+                routeSummary = route.summary;
+                compassLabel = `${route.compass} ${route.detoured ? '↻' : ''}`.trim();
+                titleText = route.summary;
             }
         }
+
+        renderMapPathOverlay(activePath);
 
         if (banner) {
             const icon = wp.kind === 'warn' ? '⚠️' : wp.kind === 'hint' ? '💡' : '🧭';
             banner.dataset.kind = wp.kind;
             const hasPois = Array.isArray(wp.pois) && wp.pois.length > 0;
-            const isDetour = titleText.startsWith('Around wall:') || titleText.startsWith('Wall ');
             const contentHtml = hasPois
                 ? `<div class="cths-poi-chips" id="cths-poi-chips">${
-                    isDetour ? `<span class="cths-poi-chip cths-detour-chip">🧭 ${escapeHtml(titleText)}</span>` : ''
+                    routeSummary ? `<span class="cths-poi-chip cths-detour-chip">🧭 ${escapeHtml(routeSummary)}</span>` : ''
                 }${wp.pois.map((p, idx) => `<button type="button" class="cths-poi-chip ${idx === (wp.selectedPoiIdx || 0) ? 'active' : ''}" data-poi-kind="${p.kind}" data-poi-idx="${idx}">${escapeHtml(p.icon)} ${escapeHtml(p.label)} · ${escapeHtml(p.dirText)}</button>`).join('')}</div>`
                 : `<div class="cths-guide-title">${escapeHtml(titleText)}</div>`;
             banner.innerHTML = `
@@ -1531,6 +1809,10 @@
                         state.lastMoveVec = { dx, dy };
                     } else if (jump > 3) {
                         state.blockedTiles.clear();
+                        state.walkableTiles.clear();
+                        state.hazardTiles.clear();
+                        state.doorTiles.clear();
+                        renderMapPathOverlay(null);
                         document.documentElement.classList.add('cths-snap-frame');
                         requestAnimationFrame(() => {
                             requestAnimationFrame(() => document.documentElement.classList.remove('cths-snap-frame'));
@@ -1538,15 +1820,7 @@
                     }
                 }
                 state.playerPos = { x: nx, y: ny };
-                // Ingest any explicit solid/blocked tiles from mapData
-                const rawTiles = mapData.obstacles || mapData.walls || mapData.blocked;
-                if (Array.isArray(rawTiles)) {
-                    for (const t of rawTiles) {
-                        const tx = Number(t?.x ?? t?.position?.x);
-                        const ty = Number(t?.y ?? t?.position?.y);
-                        if (!Number.isNaN(tx) && !Number.isNaN(ty)) state.blockedTiles.add(`${tx},${ty}`);
-                    }
-                }
+                ingestMapGridData(mapData);
                 renderGuidanceUI();
             }
         }
