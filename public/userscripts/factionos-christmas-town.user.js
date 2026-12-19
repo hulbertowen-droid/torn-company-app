@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.3.0
+// @version      1.4.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.3.0';
+    const SCRIPT_VERSION = '1.4.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -149,7 +149,8 @@
         combo_chest: { name: 'Highlight Combination Chests', def: 'yes', color: '#4fc3f7', group: 'Highlighter' },
         chest_keys: { name: 'Highlight Keys', def: 'yes', color: '#e4e461', group: 'Highlighter' },
         highlight_santa: { name: 'Highlight Santa', def: 'yes', color: '#ff6200', group: 'Highlighter' },
-        highlight_npc: { name: 'Highlight Other NPCs', def: 'yes', color: '#ff6200', group: 'Highlighter' },
+        highlight_hostile: { name: 'Highlight Hostile / Guard NPCs', def: 'yes', color: '#ef4444', group: 'Highlighter' },
+        highlight_npc: { name: 'Highlight Friendly / Quest NPCs', def: 'yes', color: '#22c55e', group: 'Highlighter' },
         wreath: { name: 'Christmas Wreath Helper', def: 'yes', group: 'Games Helper' },
         snowball_shooter: { name: 'Snowball Shooter Helper', def: 'yes', group: 'Games Helper' },
         santa_clawz: { name: 'Santa Clawz Helper', def: 'yes', group: 'Games Helper' },
@@ -233,7 +234,9 @@
         lastNearbyEntries: [], // [{ name, x, y, priority }]
         playerPos: null,       // { x, y }
         lastMoveVec: null,     // { dx, dy }
-        activeWaypoint: null,  // { kind: 'coord'|'dir'|'hint'|'warn', x?, y?, angle?, label, detail, steps?, source }
+        lastMoveAttempt: null, // { dx, dy, fromX, fromY, ts }
+        blockedTiles: new Set(),
+        activeWaypoint: null,  // { kind: 'coord'|'dir'|'hint'|'warn', x?, y?, angle?, label, detail, pois?, selectedPoiIdx?, source }
         lastPromptText: '',
         promptLog: [],         // Last 5 useful prompts/clues [{ label, detail, ts, kind }]
         promptLogOpen: false,
@@ -320,16 +323,147 @@
         return { dx, dy, dist, manhattan, angle, compass, deltaText: parts.join(', ') || 'Here!' };
     }
 
+    const POI_HIGH_RX = /\b(dvd|key|keys|chest|gift|present|snowglobe|globe|note|letter|paper|code|combo|lever|switch|button|console|computer|monitor|terminal|elf|santa|rudolph|reindeer|penguin|tape|badge|card|id|item|tool|document|file|clue|coupon|scroll|book|map|phone|radio)\b/i;
+    const POI_MED_RX = /\b(doors?|gates?|stairs?|staircase|hole|vents?|portal|teleporter|cave|bridge|hallway|corridor|passage|exit|entrance|ladder|arch|tunnel|window|alley|road|path)\b/i;
+    const POI_LOW_RX = /\b(vomit|trail|smell|odor|noise|sound|drone|blood|puddle|stain|shadow|smoke|fog|wind|draft|mess|trash|garbage|debris)\b/i;
+
+    function scorePoiText(clause) {
+        if (POI_HIGH_RX.test(clause)) return { priority: 3, kind: 'obj', icon: '⭐' };
+        if (POI_MED_RX.test(clause)) return { priority: 2, kind: 'exit', icon: '🚪' };
+        if (POI_LOW_RX.test(clause)) return { priority: 1, kind: 'flavor', icon: '•' };
+        return { priority: 1, kind: 'flavor', icon: '•' };
+    }
+
+    function shortPoiLabel(clause) {
+        const cleaned = clause
+            .replace(/\b(you think you spot|you spot|you see|you notice|there is|there are|leads?|leading|appears? to be|seems? to be|can be seen|to the|in the|on the|toward the|towards the)\b/gi, ' ')
+            .replace(/\b(north-?east|north-?west|south-?east|south-?west|northward|southward|eastward|westward|northern|southern|eastern|western|north|south|east|west)\b/gi, ' ')
+            .replace(/\b(a|an|the|some|very|quite|interesting)\b/gi, ' ')
+            .replace(/\b(and|or|with|from|of\s*$)\b/gi, (w, _g, off, str) => {
+                // Keep 'of' inside phrases like 'Trail of vomit', strip stray conjunctions
+                return w.toLowerCase() === 'of' && off > 0 ? w : ' ';
+            })
+            .replace(/\s+/g, ' ')
+            .replace(/^\s*(and|or|,)\s*|\s*(and|or|,)\s*$/gi, '')
+            .trim();
+        if (!cleaned) return 'Clue';
+        const short = cleaned.length > 26 ? cleaned.slice(0, 26).trim() : cleaned;
+        return short.charAt(0).toUpperCase() + short.slice(1);
+    }
+
+    function extractClausePois(text) {
+        const dirWordRx = /\b(north-?east|north-?west|south-?east|south-?west|northward|southward|eastward|westward|northern|southern|eastern|western|north|south|east|west)\b/gi;
+        // Split sentences and comma clauses first, then split on ' and ' ONLY when the right side isn't a bare direction
+        const rawSegments = text
+            .split(/[.!?;,]+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+
+        const clauses = [];
+        for (const seg of rawSegments) {
+            const parts = seg.split(/\s+and\s+(?=(?:you\s|there\s|a\s|an\s|the\s|some\s|to\s+the\s+(?!north|south|east|west)))/i);
+            for (const p of parts) {
+                const t = p.trim();
+                if (t) clauses.push(t);
+            }
+        }
+
+        const pois = [];
+        for (const clause of clauses) {
+            const dirs = [];
+            let m;
+            dirWordRx.lastIndex = 0;
+            while ((m = dirWordRx.exec(clause)) !== null) {
+                const angle = COMPASS_ANGLES[m[1].toLowerCase()];
+                if (angle !== undefined) {
+                    const label = COMPASS_LABELS[Math.round(angle / 45) % 8];
+                    if (!dirs.some((d) => d.label === label)) dirs.push({ label, angle });
+                }
+            }
+            if (!dirs.length) continue;
+
+            // Check if clause specifies a real object; skip pure conjunction fragments
+            const { priority, kind, icon } = scorePoiText(clause);
+            const label = shortPoiLabel(clause);
+            pois.push({
+                label,
+                icon,
+                kind,
+                priority,
+                dirs: dirs.map((d) => d.label),
+                dirText: dirs.map((d) => d.label).join('/'),
+                angle: dirs[0].angle,
+                compass: dirs[0].label,
+                detail: clause
+            });
+        }
+
+        // Sort HIGH (items/objectives) > MEDIUM (exits) > LOW (ambient flavor)
+        pois.sort((a, b) => b.priority - a.priority);
+        return pois;
+    }
+
+    function findWalkableStepBFS(fromX, fromY, targetX, targetY, maxRadius = 18) {
+        const key = (x, y) => `${x},${y}`;
+        if (fromX === targetX && fromY === targetY) return null;
+        if (!state.blockedTiles.size) return null;
+
+        const directDx = Math.sign(targetX - fromX);
+        const directDy = Math.sign(targetY - fromY);
+        const directBlocked =
+            (directDx !== 0 && state.blockedTiles.has(key(fromX + directDx, fromY))) &&
+            (directDy === 0 || state.blockedTiles.has(key(fromX, fromY + directDy)));
+        const straightBlocked =
+            (directDx === 0 && directDy !== 0 && state.blockedTiles.has(key(fromX, fromY + directDy))) ||
+            (directDy === 0 && directDx !== 0 && state.blockedTiles.has(key(fromX + directDx, fromY)));
+
+        if (!directBlocked && !straightBlocked) return null;
+
+        const dirs = [
+            { dx: 0, dy: 1 }, { dx: 1, dy: 0 }, { dx: 0, dy: -1 }, { dx: -1, dy: 0 },
+            { dx: 1, dy: 1 }, { dx: 1, dy: -1 }, { dx: -1, dy: 1 }, { dx: -1, dy: -1 }
+        ];
+        const q = [{ x: fromX, y: fromY, firstDx: 0, firstDy: 0 }];
+        const seen = new Set([key(fromX, fromY)]);
+
+        while (q.length) {
+            const cur = q.shift();
+            for (const d of dirs) {
+                const nx = cur.x + d.dx;
+                const ny = cur.y + d.dy;
+                if (Math.abs(nx - fromX) > maxRadius || Math.abs(ny - fromY) > maxRadius) continue;
+                const k = key(nx, ny);
+                if (seen.has(k) || state.blockedTiles.has(k)) continue;
+                seen.add(k);
+                const fdx = cur.firstDx || d.dx;
+                const fdy = cur.firstDy || d.dy;
+                if (nx === targetX && ny === targetY) {
+                    const b = calcBearing(0, 0, fdx, fdy);
+                    const finalB = calcBearing(0, 0, directDx, directDy);
+                    return {
+                        firstDx: fdx,
+                        firstDy: fdy,
+                        angle: b.angle,
+                        compass: b.compass,
+                        thenCompass: finalB.compass,
+                        detoured: true
+                    };
+                }
+                q.push({ x: nx, y: ny, firstDx: fdx, firstDy: fdy });
+            }
+        }
+        return null;
+    }
+
     function parsePromptGuidance(rawText, lastMoveVec = null) {
         const text = String(rawText || '').replace(/\s+/g, ' ').trim();
         if (!text || text.length < 4) return null;
 
-        // Ignore generic boilerplate / empty status lines
         if (/^(status area|christmas town|loading|you are at|welcome to christmas town|no new notifications?|nearby items|nearby chests)$/i.test(text)) {
             return null;
         }
 
-        // 1. Explicit Coordinates: "(49, 72)", "[121, -29]", "x: 14, y: -22", "at 88, 65"
+        // 1. Explicit Coordinates
         const coordPatterns = [
             /(?:x\s*[:=]\s*(-?\d+)\s*[,;\s]+y\s*[:=]\s*(-?\d+))/i,
             /[\(\[]\s*(-?\d{1,3})\s*,\s*(-?\d{1,3})\s*[\)\]]/,
@@ -353,42 +487,40 @@
             }
         }
 
-        // 2. Step-sequence or Compass Directions: "head east, then north", "glints to the southwest", "3N, 2W"
-        const stepMatches = [];
-        const stepRx = /\b(\d+)?\s*(north-?east|north-?west|south-?east|south-?west|northward|southward|eastward|westward|northern|southern|eastern|western|north|south|east|west)\b/gi;
-        let sm;
-        while ((sm = stepRx.exec(text)) !== null) {
-            const count = sm[1] ? Number(sm[1]) : null;
-            const word = sm[2].toLowerCase();
-            const angle = COMPASS_ANGLES[word];
+        // 2. Clause-level POI extraction (prioritizes items/objectives over exits over flavor)
+        const pois = extractClausePois(text);
+        if (pois.length) {
+            const top = pois[0];
+            return {
+                kind: top.kind === 'flavor' ? 'hint' : 'dir',
+                angle: top.angle,
+                compass: top.compass,
+                label: `${top.icon} ${top.label} → ${top.dirText}`,
+                detail: text,
+                pois,
+                selectedPoiIdx: 0,
+                source: 'prompt'
+            };
+        }
+
+        // 2b. Shorthand directions like "4W, 3N, 2SE"
+        const shortMatches = [];
+        const shortRx = /\b(\d+)\s*(NE|NW|SE|SW|N|S|E|W)\b/g;
+        let sh;
+        while ((sh = shortRx.exec(text)) !== null) {
+            const angle = COMPASS_ANGLES[sh[2].toLowerCase()];
             if (angle !== undefined) {
-                const label = COMPASS_LABELS[Math.round(angle / 45) % 8];
-                stepMatches.push({ count, word, label, angle });
+                shortMatches.push({ count: Number(sh[1]), label: sh[2], angle });
             }
         }
-
-        if (!stepMatches.length) {
-            const shortRx = /\b(\d+)\s*(NE|NW|SE|SW|N|S|E|W)\b/g;
-            let sh;
-            while ((sh = shortRx.exec(text)) !== null) {
-                const angle = COMPASS_ANGLES[sh[2].toLowerCase()];
-                if (angle !== undefined) {
-                    stepMatches.push({ count: Number(sh[1]), word: sh[2], label: sh[2], angle });
-                }
-            }
-        }
-
-        if (stepMatches.length) {
-            const first = stepMatches[0];
-            const stepsStr = stepMatches
-                .map((s) => (s.count ? `${s.count}${s.label}` : s.label))
-                .join(' → ');
+        if (shortMatches.length) {
+            const first = shortMatches[0];
+            const stepsStr = shortMatches.map((s) => `${s.count}${s.label}`).join(' → ');
             return {
                 kind: 'dir',
                 angle: first.angle,
                 compass: first.label,
-                steps: stepsStr,
-                label: stepMatches.length > 1 ? `Route: ${stepsStr}` : `Head ${first.label}`,
+                label: `Route: ${stepsStr}`,
                 detail: text,
                 source: 'prompt'
             };
@@ -806,16 +938,27 @@
         }
     }
 
+    const HOSTILE_NPC_RX = /\b(grinch|guard|police|patrol|hostile|monster|bad|evil|robber|thief|enemy|krampus|security|cop|navidad|mugger|trap)\b/i;
+
     function highlightNPCs() {
-        const npcs = document.querySelectorAll('.ct-user.npc');
+        const npcs = document.querySelectorAll('.ct-user.npc, #world [class*="npc"], .items-layer [class*="npc"], .objects-layer [class*="npc"]');
         for (let i = 0; i < npcs.length; i++) {
             const npc = npcs[i];
             const svg = npc.querySelector('svg');
+            const img = npc.querySelector('img');
             const fill = svg ? (svg.getAttribute('fill') || '').toUpperCase() : '';
-            if (npc.dataset.cthsFill === fill) continue;
-            npc.dataset.cthsFill = fill;
+            const hint = `${img?.getAttribute('src') || ''} ${img?.getAttribute('alt') || ''} ${npc.getAttribute('title') || ''} ${npc.getAttribute('aria-label') || ''} ${npc.dataset?.name || ''}`;
+            const sig = `${fill}|${hint}`;
+            if (npc.dataset.cthsNpcSig === sig) continue;
+            npc.dataset.cthsNpcSig = sig;
 
-            if (fill === '#FA5B27') {
+            const isSanta = fill === '#FA5B27' || /\bsanta\b/i.test(hint);
+            const isHostile = !isSanta && (HOSTILE_NPC_RX.test(hint) || fill === '#E53935' || fill === '#DC2626' || fill === '#EF4444' || fill === '#CC0000' || fill === '#FF0000');
+
+            if (isHostile) {
+                if (state.prefs.checkbox.highlight_hostile === 'yes') npc.setAttribute('data-cths-npc', 'hostile');
+                else npc.removeAttribute('data-cths-npc');
+            } else if (isSanta) {
                 if (state.prefs.checkbox.highlight_santa === 'yes') npc.setAttribute('data-cths-npc', 'santa');
                 else npc.removeAttribute('data-cths-npc');
             } else {
@@ -830,8 +973,8 @@
             delete el.dataset.cthsSrc;
             el.removeAttribute('data-cths-hl');
         });
-        document.querySelectorAll('.ct-user.npc').forEach((el) => {
-            delete el.dataset.cthsFill;
+        document.querySelectorAll('.ct-user.npc, #world [class*="npc"], .items-layer [class*="npc"], .objects-layer [class*="npc"]').forEach((el) => {
+            delete el.dataset.cthsNpcSig;
             el.removeAttribute('data-cths-npc');
         });
         highlightItems();
@@ -1224,15 +1367,37 @@
                     }, 3500);
                 }
             } else {
-                angle = b.angle;
-                compassLabel = `${b.compass} · ${b.manhattan}t`;
-                titleText = `${wp.label} — Head ${b.compass} (${b.deltaText})`;
+                const detour = findWalkableStepBFS(state.playerPos.x, state.playerPos.y, wp.x, wp.y);
+                if (detour) {
+                    angle = detour.angle;
+                    compassLabel = `${detour.compass} ↻`;
+                    titleText = `Around wall: Go ${detour.compass} → then ${detour.thenCompass} (${b.deltaText})`;
+                } else {
+                    angle = b.angle;
+                    compassLabel = `${b.compass} · ${b.manhattan}t`;
+                    titleText = `${wp.label} — Head ${b.compass} (${b.deltaText})`;
+                }
+            }
+        } else if (wp.angle !== null && state.playerPos) {
+            const rad = (wp.angle * Math.PI) / 180;
+            const stepDx = Math.round(Math.sin(rad));
+            const stepDy = Math.round(Math.cos(rad));
+            if ((stepDx !== 0 || stepDy !== 0) && state.blockedTiles.has(`${state.playerPos.x + stepDx},${state.playerPos.y + stepDy}`)) {
+                const detour = findWalkableStepBFS(state.playerPos.x, state.playerPos.y, state.playerPos.x + stepDx * 5, state.playerPos.y + stepDy * 5);
+                if (detour) {
+                    angle = detour.angle;
+                    compassLabel = `${detour.compass} ↻`;
+                    titleText = `Wall ${wp.compass || ''} — Go ${detour.compass} around wall`;
+                }
             }
         }
 
         if (banner) {
             const icon = wp.kind === 'warn' ? '⚠️' : wp.kind === 'hint' ? '💡' : '🧭';
             banner.dataset.kind = wp.kind;
+            const poiChipsHtml = Array.isArray(wp.pois) && wp.pois.length
+                ? `<div class="cths-poi-chips" id="cths-poi-chips">${wp.pois.map((p, idx) => `<button type="button" class="cths-poi-chip ${idx === (wp.selectedPoiIdx || 0) ? 'active' : ''}" data-poi-kind="${p.kind}" data-poi-idx="${idx}">${escapeHtml(p.icon)} ${escapeHtml(p.label)} · ${escapeHtml(p.dirText)}</button>`).join('')}</div>`
+                : '';
             banner.innerHTML = `
                 <div class="cths-guide-left">
                     ${angle !== null
@@ -1241,6 +1406,7 @@
                     }
                     <div class="cths-guide-text">
                         <div class="cths-guide-title">${escapeHtml(titleText)}</div>
+                        ${poiChipsHtml}
                         ${subText && subText !== titleText ? `<div class="cths-guide-sub">${escapeHtml(subText)}</div>` : ''}
                     </div>
                 </div>
@@ -1345,7 +1511,7 @@
     function handleMapData(mapData) {
         if (!mapData || typeof mapData !== 'object') return;
 
-        // 0. Live player position tracking & teleport snap detection
+        // 0. Live player position tracking, bump-learning & teleport snap detection
         const pos = mapData.position || mapData.user?.position;
         if (pos && pos.x !== undefined && pos.y !== undefined) {
             const nx = Number(pos.x);
@@ -1355,9 +1521,14 @@
                     const dx = nx - state.playerPos.x;
                     const dy = ny - state.playerPos.y;
                     const jump = Math.hypot(dx, dy);
-                    if (jump > 0 && jump <= 3) {
+                    if (jump === 0 && state.lastMoveAttempt && (Date.now() - state.lastMoveAttempt.ts < 1800)) {
+                        const bx = state.lastMoveAttempt.fromX + state.lastMoveAttempt.dx;
+                        const by = state.lastMoveAttempt.fromY + state.lastMoveAttempt.dy;
+                        state.blockedTiles.add(`${bx},${by}`);
+                    } else if (jump > 0 && jump <= 3) {
                         state.lastMoveVec = { dx, dy };
                     } else if (jump > 3) {
+                        state.blockedTiles.clear();
                         document.documentElement.classList.add('cths-snap-frame');
                         requestAnimationFrame(() => {
                             requestAnimationFrame(() => document.documentElement.classList.remove('cths-snap-frame'));
@@ -1365,6 +1536,15 @@
                     }
                 }
                 state.playerPos = { x: nx, y: ny };
+                // Ingest any explicit solid/blocked tiles from mapData
+                const rawTiles = mapData.obstacles || mapData.walls || mapData.blocked;
+                if (Array.isArray(rawTiles)) {
+                    for (const t of rawTiles) {
+                        const tx = Number(t?.x ?? t?.position?.x);
+                        const ty = Number(t?.y ?? t?.position?.y);
+                        if (!Number.isNaN(tx) && !Number.isNaN(ty)) state.blockedTiles.add(`${tx},${ty}`);
+                    }
+                }
                 renderGuidanceUI();
             }
         }
@@ -1541,7 +1721,39 @@
         ensureMapCompass();
     }
 
+    function tagLayoutColumns() {
+        const root = document.getElementById('christmastownroot');
+        if (!root) return;
+        const mapEl = root.querySelector('.user-map-container') || document.getElementById('map');
+        const promptEl = root.querySelector('.status-area') || root.querySelector('[class*="statusArea"]');
+        if (!mapEl || !promptEl) return;
+
+        // Walk up to find the direct shared parent container holding map column & prompt column
+        const ancestors = new Set();
+        let cur = mapEl.parentElement;
+        while (cur && cur !== document.body) {
+            ancestors.add(cur);
+            cur = cur.parentElement;
+        }
+        let shared = promptEl.parentElement;
+        while (shared && shared !== document.body && !ancestors.has(shared)) {
+            shared = shared.parentElement;
+        }
+        if (!shared || shared === document.body) return;
+
+        let mapCol = mapEl;
+        while (mapCol.parentElement && mapCol.parentElement !== shared) mapCol = mapCol.parentElement;
+        let promptCol = promptEl;
+        while (promptCol.parentElement && promptCol.parentElement !== shared) promptCol = promptCol.parentElement;
+
+        if (mapCol === promptCol) return;
+        shared.classList.add('cths-layout-parent');
+        mapCol.classList.add('cths-map-col');
+        promptCol.classList.add('cths-prompt-col');
+    }
+
     function ensureCompactPill() {
+        tagLayoutColumns();
         const statusEl = document.querySelector('#christmastownroot .status-area')
             || document.querySelector('#christmastownroot [class*="statusArea"]');
         if (!statusEl) return;
@@ -1892,7 +2104,19 @@
         });
 
         hud.querySelector('#cths-guidance-banner').addEventListener('click', (e) => {
-            if (e.target.closest('.cths-guide-close')) clearWaypoint();
+            if (e.target.closest('.cths-guide-close')) { clearWaypoint(); return; }
+            const chip = e.target.closest('.cths-poi-chip');
+            if (chip && state.activeWaypoint && Array.isArray(state.activeWaypoint.pois)) {
+                const idx = Number(chip.dataset.poiIdx);
+                const p = state.activeWaypoint.pois[idx];
+                if (p) {
+                    state.activeWaypoint.selectedPoiIdx = idx;
+                    state.activeWaypoint.angle = p.angle;
+                    state.activeWaypoint.compass = p.compass;
+                    state.activeWaypoint.label = `${p.icon} ${p.label} → ${p.dirText}`;
+                    renderGuidanceUI();
+                }
+            }
         });
 
         const href = window.location.href;
@@ -2627,12 +2851,34 @@
             .cths-guide-title { font-weight: 700; line-height: 1.3; }
             .cths-guide-sub {
                 font-size: 11px;
-                opacity: 0.82;
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                max-width: 560px;
+                opacity: 0.88;
+                line-height: 1.35;
+                white-space: normal;
+                margin-top: 3px;
             }
+            .cths-poi-chips {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 5px;
+                margin: 4px 0 2px;
+            }
+            .cths-poi-chip {
+                padding: 2px 8px;
+                border-radius: 999px;
+                border: 1px solid rgba(56, 189, 248, 0.45);
+                background: rgba(15, 23, 42, 0.55);
+                color: #e0f2fe;
+                font-size: 10.5px;
+                font-weight: 700;
+                cursor: pointer;
+            }
+            .cths-poi-chip.active {
+                background: rgba(56, 189, 248, 0.35);
+                border-color: #38bdf8;
+                color: #ffffff;
+            }
+            .cths-poi-chip[data-poi-kind="obj"] { border-color: rgba(250, 204, 21, 0.65); }
+            .cths-poi-chip[data-poi-kind="flavor"] { opacity: 0.72; }
             .cths-guide-close {
                 background: rgba(0, 0, 0, 0.2);
                 color: inherit;
@@ -2811,13 +3057,44 @@
                 pointer-events: none;
             }
 
-            /* === COMPACT PROMPT / STATUS PANEL MODE === */
-            html.cths-compact-prompt #christmastownroot .status-area,
-            html.cths-compact-prompt #christmastownroot [class*="statusArea"] {
+            /* === COMPACT PROMPT / STATUS PANEL MODE (Runtime-Tagged Columns) === */
+            html.cths-compact-prompt .cths-layout-parent {
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 8px !important;
+                width: 100% !important;
+            }
+            html.cths-compact-prompt .cths-map-col {
+                order: 1 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+            }
+            html.cths-compact-prompt .cths-prompt-col {
+                order: 2 !important;
+                width: 100% !important;
+                max-width: 100% !important;
                 max-height: 88px !important;
                 min-height: 0 !important;
                 overflow-y: auto !important;
-                padding: 8px 72px 8px 12px !important;
+                background-image: none !important;
+            }
+            html.cths-compact-prompt .cths-prompt-col img {
+                display: none !important;
+            }
+            @media screen and (min-width: 785px) {
+                html.cths-compact-prompt .cths-map-col .user-map-container,
+                html.cths-compact-prompt .cths-map-col .map-overview {
+                    width: 100% !important;
+                    min-height: 500px !important;
+                    height: 540px !important;
+                }
+            }
+            html.cths-compact-prompt #christmastownroot .status-area,
+            html.cths-compact-prompt #christmastownroot [class*="statusArea"] {
+                max-height: 84px !important;
+                min-height: 0 !important;
+                overflow-y: auto !important;
+                padding: 8px 76px 8px 12px !important;
                 background-image: none !important;
                 position: relative !important;
             }
@@ -3303,10 +3580,10 @@
             }
         }
 
-        if (cb.highlight_santa === 'yes' || cb.highlight_npc === 'yes') {
+        if (cb.highlight_santa === 'yes' || cb.highlight_hostile === 'yes' || cb.highlight_npc === 'yes') {
             rules.push(`
-                .ct-user[data-cths-npc] { z-index: 10; }
-                .ct-user[data-cths-npc]::before {
+                .ct-user[data-cths-npc], #world [data-cths-npc], .items-layer [data-cths-npc], .objects-layer [data-cths-npc] { z-index: 10; }
+                [data-cths-npc]::before {
                     content: "";
                     position: absolute;
                     top: 15px;
@@ -3318,16 +3595,35 @@
                     will-change: transform, opacity;
                     animation: cths-npc-pulse 1.5s ease-in-out infinite;
                 }
+                [data-cths-npc="hostile"]::after {
+                    content: "!";
+                    position: absolute;
+                    top: -6px;
+                    right: -4px;
+                    width: 15px;
+                    height: 15px;
+                    border-radius: 50%;
+                    background: #ef4444;
+                    color: #ffffff;
+                    font-size: 10px;
+                    font-weight: 900;
+                    line-height: 15px;
+                    text-align: center;
+                    pointer-events: none;
+                }
                 @keyframes cths-npc-pulse {
                     0%, 100% { transform: translate3d(-50%, -50%, 0) scale(1); opacity: 0.85; }
                     50% { transform: translate3d(-50%, -50%, 0) scale(1.85); opacity: 0.35; }
                 }
             `);
+            if (cb.highlight_hostile === 'yes') {
+                rules.push(`[data-cths-npc="hostile"]::before { border: 4px solid ${col.color_highlight_hostile || '#ef4444'}; }`);
+            }
             if (cb.highlight_santa === 'yes') {
-                rules.push(`.ct-user[data-cths-npc="santa"]::before { border: 4px solid ${col.color_highlight_santa}; }`);
+                rules.push(`[data-cths-npc="santa"]::before { border: 4px solid ${col.color_highlight_santa}; }`);
             }
             if (cb.highlight_npc === 'yes') {
-                rules.push(`.ct-user[data-cths-npc="other"]::before { border: 4px solid ${col.color_highlight_npc}; }`);
+                rules.push(`[data-cths-npc="other"]::before { border: 4px solid ${col.color_highlight_npc || '#22c55e'}; }`);
             }
         }
 
@@ -3389,6 +3685,25 @@
     function init() {
         loadPrefs();
         window.addEventListener('hashchange', mountForCurrentRoute);
+        document.addEventListener('keydown', (e) => {
+            if (!state.playerPos) return;
+            const tag = (e.target && e.target.tagName) || '';
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+            const map = {
+                ArrowUp: [0, 1], w: [0, 1], W: [0, 1],
+                ArrowDown: [0, -1], s: [0, -1], S: [0, -1],
+                ArrowLeft: [-1, 0], a: [-1, 0], A: [-1, 0],
+                ArrowRight: [1, 0], d: [1, 0], D: [1, 0]
+            };
+            const d = map[e.key];
+            if (d) {
+                state.lastMoveAttempt = {
+                    dx: d[0], dy: d[1],
+                    fromX: state.playerPos.x, fromY: state.playerPos.y,
+                    ts: Date.now()
+                };
+            }
+        }, { passive: true });
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', mountForCurrentRoute, { once: true });
         } else {
