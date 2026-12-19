@@ -162,6 +162,7 @@
         compact_prompt: { name: 'Compact Prompt / Status Panel', def: 'yes', group: 'Navigation & Smoothness' },
         auto_track_nearest: { name: 'Auto-Track Nearest Chest / Item', def: 'no', group: 'Navigation & Smoothness' },
         visited_breadcrumbs: { name: 'Visited Breadcrumb Trail', def: 'yes', group: 'Navigation & Smoothness' },
+        guard_sight_zones: { name: 'Guard Sight Zones', def: 'yes', group: 'Navigation & Smoothness' },
         smooth_transitions: { name: 'Smooth Map & UI Transitions', def: 'yes', group: 'Navigation & Smoothness' },
         chirp_alert_ct: { name: 'Chirp Alert on Item Found', def: 'no', group: 'Alerts' },
         vibrate_alert_ct: { name: 'Vibrate on Item Found (Mobile)', def: 'yes', group: 'Alerts' }
@@ -239,9 +240,13 @@
         blockedTiles: new Set(),
         walkableTiles: new Set(),
         hazardTiles: new Set(),
+        guardSightTiles: new Set(),
         doorTiles: new Set(),
         visitedTiles: new Set(),
         mapPois: [],
+        guardPositions: [],
+        guardSightRadius: 1,
+        overlayRaf: 0,
         pinMode: false,
         tileSize: 30,
         activePath: null,
@@ -456,13 +461,57 @@
         return legs.slice(0, 6).map((l) => `${l.dir} ${l.steps}`).join(' → ');
     }
 
-    function findPathAStar(fromX, fromY, goalX, goalY, maxRadius = 24) {
+    function hasLineOfSight(x0, y0, x1, y1) {
+        let cx = x0;
+        let cy = y0;
+        const dx = Math.abs(x1 - x0);
+        const dy = Math.abs(y1 - y0);
+        const sx = x0 < x1 ? 1 : -1;
+        const sy = y0 < y1 ? 1 : -1;
+        let err = dx - dy;
+        while (cx !== x1 || cy !== y1) {
+            const e2 = 2 * err;
+            if (e2 > -dy) { err -= dy; cx += sx; }
+            if (e2 < dx) { err += dx; cy += sy; }
+            if (cx === x1 && cy === y1) return true;
+            if (state.blockedTiles.has(`${cx},${cy}`)) return false;
+        }
+        return true;
+    }
+
+    function computeGuardSightZones(radius = state.guardSightRadius || 1) {
+        const next = new Set();
+        const key = (x, y) => `${x},${y}`;
+        for (const g of state.guardPositions) {
+            for (let dx = -radius; dx <= radius; dx++) {
+                for (let dy = -radius; dy <= radius; dy++) {
+                    const tx = g.x + dx;
+                    const ty = g.y + dy;
+                    if (dx === 0 && dy === 0) {
+                        next.add(key(tx, ty));
+                    } else if (!state.blockedTiles.has(key(tx, ty)) && hasLineOfSight(g.x, g.y, tx, ty)) {
+                        next.add(key(tx, ty));
+                    }
+                }
+            }
+        }
+        state.guardSightTiles = next;
+        return next;
+    }
+
+    function isTileGuarded(x, y) {
+        if (state.guardSightTiles.has(`${x},${y}`)) return true;
+        return false;
+    }
+
+    function findPathAStar(fromX, fromY, goalX, goalY, maxRadius = 24, forbidHazards = false) {
         const key = (x, y) => `${x},${y}`;
         if (fromX === goalX && fromY === goalY) return [{ x: fromX, y: fromY }];
 
         const isPassable = (x, y) => {
             const k = key(x, y);
             if (state.blockedTiles.has(k)) return false;
+            if (forbidHazards && (state.hazardTiles.has(k) || state.guardSightTiles.has(k))) return false;
             // If we have an explicit walkable set from mapData and it's populated nearby, respect it
             if (state.walkableTiles.size > 0 && !state.walkableTiles.has(k) && x !== fromX && y !== fromY) {
                 return state.doorTiles.has(k);
@@ -520,7 +569,8 @@
                 if (closed.has(nk)) continue;
                 if (!(nx === goalX && ny === goalY) && !isPassable(nx, ny)) continue;
                 // Strongly prefer avoiding hazard/alarm/guard tiles (+12 penalty) unless no safe path exists
-                const stepCost = state.hazardTiles.has(nk) ? 13 : 1;
+                const isDanger = state.hazardTiles.has(nk) || state.guardSightTiles.has(nk);
+                const stepCost = isDanger ? 13 : 1;
                 const tentG = cg + stepCost;
                 if (tentG < (gScore.get(nk) ?? Infinity)) {
                     cameFrom.set(nk, ck);
@@ -552,11 +602,12 @@
         const vy = Math.cos(rad);
         const key = (x, y) => `${x},${y}`;
 
-        // 1. Prefer explicit doorway/opening tiles in the target direction
+        // 1. Prefer explicit UNGUARDED doorway/opening tiles in the target direction
         let bestDoor = null;
         let bestDoorScore = -Infinity;
         for (const dk of state.doorTiles) {
             const [dx, dy] = dk.split(',').map(Number);
+            if (isTileGuarded(dx, dy)) continue;
             const dot = (dx - fromX) * vx + (dy - fromY) * vy;
             if (dot <= 0.5) continue;
             const dist = Math.abs(dx - fromX) + Math.abs(dy - fromY);
@@ -663,6 +714,7 @@
                 nextMapPois.push({ x: ox, y: oy, icon: '✨', label: labelRaw ? labelRaw.slice(0, 14) : 'Object', kind: 'obj' });
             }
         }
+        const nextGuards = [];
         if (Array.isArray(mapData.npcs)) {
             for (const n of mapData.npcs) {
                 const nx = Number(n?.x ?? n?.position?.x);
@@ -671,19 +723,62 @@
                 const name = String(n.name || n.type || 'NPC').trim();
                 const hint = `${name} ${n.type || ''} ${n.role || ''}`;
                 if (HOSTILE_NPC_RX.test(hint)) {
+                    nextGuards.push({ x: nx, y: ny, name });
                     nextMapPois.push({ x: nx, y: ny, icon: '⚠️', label: name.slice(0, 14) || 'Guard', kind: 'hostile' });
-                    for (let dx = -1; dx <= 1; dx++) {
-                        for (let dy = -1; dy <= 1; dy++) {
-                            state.hazardTiles.add(key(nx + dx, ny + dy));
-                        }
-                    }
                 } else {
                     const icon = /\bsanta\b/i.test(hint) ? '🎅' : '🧝';
                     nextMapPois.push({ x: nx, y: ny, icon, label: name.slice(0, 14) || 'Elf', kind: 'npc' });
                 }
             }
         }
+        state.guardPositions = nextGuards;
+        computeGuardSightZones(state.guardSightRadius || 1);
         state.mapPois = nextMapPois;
+    }
+
+    function renderGuardSightOverlay() {
+        const old = document.getElementById('cths-guard-sight-svg');
+        const enabled = state.prefs.checkbox.guard_sight_zones === 'yes';
+        if (!enabled || !state.playerPos || !state.guardSightTiles.size) {
+            if (old) old.remove();
+            return;
+        }
+        const world = document.querySelector('#christmastownroot #world');
+        if (!world) return;
+        const playerEl = world.querySelector('.ct-user:not(.npc)');
+        if (!playerEl) return;
+        const originX = parseFloat(playerEl.style.left) || 0;
+        const originY = parseFloat(playerEl.style.top) || 0;
+        const ts = state.tileSize || 30;
+
+        let svg = old;
+        if (!svg || svg.parentElement !== world) {
+            if (old) old.remove();
+            svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.id = 'cths-guard-sight-svg';
+            svg.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:42;';
+            world.appendChild(svg);
+        }
+
+        const rects = [];
+        for (const gk of state.guardSightTiles) {
+            const [gx, gy] = gk.split(',').map(Number);
+            const sx = originX + (gx - state.playerPos.x) * ts;
+            const sy = originY - (gy - state.playerPos.y) * ts;
+            rects.push(`<rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${ts}" height="${ts}" rx="3" fill="rgba(239,68,68,0.22)" stroke="rgba(239,68,68,0.85)" stroke-width="1.5" stroke-dasharray="4 3" />`);
+        }
+        svg.innerHTML = rects.join('');
+    }
+
+    function scheduleOverlays(path) {
+        state.activePath = path || null;
+        if (state.overlayRaf) return;
+        state.overlayRaf = requestAnimationFrame(() => {
+            state.overlayRaf = 0;
+            renderGuardSightOverlay();
+            renderBreadcrumbOverlay();
+            renderMapPathOverlay(state.activePath);
+        });
     }
 
     function scanAutoNavPills() {
@@ -709,7 +804,15 @@
         for (const d of sortedDoors) {
             if (doorCount >= 3) break;
             const b = calcBearing(px, py, d.x, d.y);
-            pills.push({ x: d.x, y: d.y, icon: '🚪', label: 'Exit', dirText: `${b.compass} (${d.dist}t)`, kind: 'exit', dist: d.dist });
+            const guarded = isTileGuarded(d.x, d.y);
+            pills.push({
+                x: d.x, y: d.y,
+                icon: guarded ? '🚫' : '🚪',
+                label: guarded ? 'Guarded Door' : 'Exit',
+                dirText: `${b.compass} (${d.dist}t)`,
+                kind: guarded ? 'guarded' : 'exit',
+                dist: d.dist
+            });
             doorCount++;
         }
 
@@ -821,7 +924,18 @@
     }
 
     function findWalkableStepBFS(fromX, fromY, targetX, targetY, maxRadius = 24) {
-        const path = findPathAStar(fromX, fromY, targetX, targetY, maxRadius);
+        // Pass 1: Strictly avoid all guard sight zones & hazards
+        let path = findPathAStar(fromX, fromY, targetX, targetY, maxRadius, true);
+        let guardedWarning = false;
+        const reached = path && path.length > 0 && path[path.length - 1].x === targetX && path[path.length - 1].y === targetY;
+        if (!reached && (state.guardSightTiles.size > 0 || state.hazardTiles.size > 0)) {
+            // Pass 2: Allow high-cost traversal only if literally zero safe path exists
+            const fallback = findPathAStar(fromX, fromY, targetX, targetY, maxRadius, false);
+            if (fallback && fallback.length >= 2) {
+                path = fallback;
+                guardedWarning = fallback.some((pt) => state.guardSightTiles.has(`${pt.x},${pt.y}`) || state.hazardTiles.has(`${pt.x},${pt.y}`));
+            }
+        }
         if (!path || path.length < 2) return null;
         const legs = compressPathToLegs(path);
         if (!legs.length) return null;
@@ -836,6 +950,7 @@
             legs,
             summary: formatLegsSummary(legs),
             path,
+            guardedWarning,
             detoured: first.dir !== directB.compass
         };
     }
@@ -1812,8 +1927,7 @@
             }
         }
 
-        renderMapPathOverlay(activePath);
-        renderBreadcrumbOverlay();
+        scheduleOverlays(activePath);
 
         if (banner) {
             const kind = wp ? wp.kind : 'hint';
@@ -1957,11 +2071,12 @@
                         state.blockedTiles.clear();
                         state.walkableTiles.clear();
                         state.hazardTiles.clear();
+                        state.guardSightTiles.clear();
+                        state.guardPositions = [];
                         state.doorTiles.clear();
                         state.visitedTiles.clear();
                         state.mapPois = [];
-                        renderMapPathOverlay(null);
-                        renderBreadcrumbOverlay();
+                        scheduleOverlays(null);
                         document.documentElement.classList.add('cths-snap-frame');
                         requestAnimationFrame(() => {
                             requestAnimationFrame(() => document.documentElement.classList.remove('cths-snap-frame'));
@@ -3518,10 +3633,22 @@
                 order: 2 !important;
                 width: 100% !important;
                 max-width: 100% !important;
-                max-height: 88px !important;
+                height: auto !important;
+                max-height: 76px !important;
                 min-height: 0 !important;
                 overflow-y: auto !important;
                 background-image: none !important;
+                padding: 0 !important;
+            }
+            html.cths-compact-prompt .cths-prompt-col > div {
+                height: auto !important;
+                min-height: 0 !important;
+                background-image: none !important;
+            }
+            .cths-poi-chip[data-poi-kind="guarded"] {
+                opacity: 0.55;
+                border-color: rgba(239, 68, 68, 0.55);
+                text-decoration: line-through;
             }
             html.cths-compact-prompt .cths-prompt-col img {
                 display: none !important;
