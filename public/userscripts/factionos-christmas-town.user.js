@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.6.0
+// @version      1.6.1
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.6.0';
+    const SCRIPT_VERSION = '1.6.1';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -246,6 +246,7 @@
         mapPois: [],
         guardPositions: [],
         guardSightRadius: 1,
+        lastMapDataKeys: [],
         overlayRaf: 0,
         pinMode: false,
         tileSize: 30,
@@ -378,58 +379,82 @@
         return result.split(' ').map((w) => w.length <= 3 && w === w.toUpperCase() ? w : (w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
     }
 
+    const GUARDED_CLAUSE_RX = /\b(guarded|blocked|officers?|police|patrol(?:ling)?|guards?|sentr(?:y|ies)|grinch|hostile|trap)\b/i;
+
     function extractClausePois(text) {
         const dirWordRx = /\b(north-?east|north-?west|south-?east|south-?west|northward|southward|eastward|westward|northern|southern|eastern|western|north|south|east|west)\b/gi;
-        // Split sentences and comma clauses first, then split on ' and ' ONLY when the right side isn't a bare direction
-        const rawSegments = text
-            .split(/[.!?;,]+/)
-            .map((s) => s.trim())
-            .filter(Boolean);
-
-        const clauses = [];
-        for (const seg of rawSegments) {
-            const parts = seg.split(/\s+and\s+(?=(?:you\s|there\s|a\s|an\s|the\s|some\s|to\s+the\s+(?!north|south|east|west)))/i);
-            for (const p of parts) {
-                const t = p.trim();
-                if (t) clauses.push(t);
-            }
-        }
-
+        // Split sentences and comma clauses first, keeping sentence boundaries so we can propagate "guarded by ..." to the previous comma-clause
+        const sentences = String(text || '').split(/[.!?;]+/).map((s) => s.trim()).filter(Boolean);
         const pois = [];
-        for (const clause of clauses) {
-            const dirs = [];
-            let m;
-            dirWordRx.lastIndex = 0;
-            while ((m = dirWordRx.exec(clause)) !== null) {
-                const angle = COMPASS_ANGLES[m[1].toLowerCase()];
-                if (angle !== undefined) {
-                    const label = COMPASS_LABELS[Math.round(angle / 45) % 8];
-                    if (!dirs.some((d) => d.label === label)) dirs.push({ label, angle });
+
+        for (const sent of sentences) {
+            const rawSegments = sent.split(/,+/).map((s) => s.trim()).filter(Boolean);
+            const clauses = [];
+            for (const seg of rawSegments) {
+                const parts = seg.split(/\s+and\s+(?=(?:you\s|there\s|a\s|an\s|the\s|some\s|to\s+the\s+(?!north|south|east|west)))/i);
+                for (const p of parts) {
+                    const t = p.trim();
+                    if (t) clauses.push(t);
                 }
             }
-            if (!dirs.length) continue;
 
-            // Check if clause specifies a real object; skip pure conjunction fragments
-            const { priority, kind, icon } = scorePoiText(clause);
-            const label = shortPoiLabel(clause);
-            pois.push({
-                label,
-                icon,
-                kind,
-                priority,
-                dirs: dirs.map((d) => d.label),
-                dirText: dirs.map((d) => d.label).join(', '),
-                angle: dirs[0].angle,
-                compass: dirs[0].label,
-                detail: clause
-            });
+            for (let ci = 0; ci < clauses.length; ci++) {
+                const clause = clauses[ci];
+                const dirs = [];
+                let m;
+                dirWordRx.lastIndex = 0;
+                while ((m = dirWordRx.exec(clause)) !== null) {
+                    const angle = COMPASS_ANGLES[m[1].toLowerCase()];
+                    if (angle !== undefined) {
+                        const label = COMPASS_LABELS[Math.round(angle / 45) % 8];
+                        if (!dirs.some((d) => d.label === label)) dirs.push({ label, angle });
+                    }
+                }
+                if (!dirs.length) continue;
+
+                // Check if this clause OR a trailing directionless modifier clause (e.g., ", guarded by Police Navidad officers") flags it as guarded
+                const nextClause = clauses[ci + 1] || '';
+                const nextHasDir = nextClause ? (dirWordRx.lastIndex = 0, dirWordRx.test(nextClause)) : false;
+                const isGuarded = GUARDED_CLAUSE_RX.test(clause) || (Boolean(nextClause) && !nextHasDir && GUARDED_CLAUSE_RX.test(nextClause));
+
+                if (isGuarded) {
+                    const label = shortPoiLabel(clause);
+                    pois.push({
+                        label: `Guarded ${label}`.trim(),
+                        icon: '🚫',
+                        kind: 'guarded',
+                        priority: 0,
+                        guarded: true,
+                        dirs: dirs.map((d) => d.label),
+                        dirText: dirs.map((d) => d.label).join(', '),
+                        angle: dirs[0].angle,
+                        compass: dirs[0].label,
+                        detail: clause
+                    });
+                    continue;
+                }
+
+                const { priority, kind, icon } = scorePoiText(clause);
+                const label = shortPoiLabel(clause);
+                pois.push({
+                    label,
+                    icon,
+                    kind,
+                    priority,
+                    guarded: false,
+                    dirs: dirs.map((d) => d.label),
+                    dirText: dirs.map((d) => d.label).join(', '),
+                    angle: dirs[0].angle,
+                    compass: dirs[0].label,
+                    detail: clause
+                });
+            }
         }
 
-        // Sort HIGH (items/objectives) > MEDIUM (exits) > LOW (ambient flavor)
+        // Put unguarded HIGH (3) > MEDIUM (2) first; keep guarded (0) ONLY as non-primary dimmed warning chips
         pois.sort((a, b) => b.priority - a.priority);
-        // Drop low-priority ambient flavor (e.g. "trail of vomit") whenever actionable clues exist
-        const actionable = pois.filter((p) => p.priority >= 2);
-        return actionable.length ? actionable : [];
+        const keep = pois.filter((p) => p.priority >= 2 || p.guarded);
+        return keep.length ? keep : [];
     }
 
     function compressPathToLegs(path) {
@@ -500,7 +525,21 @@
     }
 
     function isTileGuarded(x, y) {
-        if (state.guardSightTiles.has(`${x},${y}`)) return true;
+        const key = (a, b) => `${a},${b}`;
+        if (state.guardSightTiles.has(key(x, y))) return true;
+        // Flanking check: ANY guard within Chebyshev distance <= 2 marks the door/exit GUARDED
+        for (const g of state.guardPositions) {
+            if (Math.max(Math.abs(g.x - x), Math.abs(g.y - y)) <= 2) return true;
+        }
+        // Check 4-way approach tiles against guard sight box
+        if (
+            state.guardSightTiles.has(key(x + 1, y)) ||
+            state.guardSightTiles.has(key(x - 1, y)) ||
+            state.guardSightTiles.has(key(x, y + 1)) ||
+            state.guardSightTiles.has(key(x, y - 1))
+        ) {
+            return true;
+        }
         return false;
     }
 
@@ -731,9 +770,57 @@
                 }
             }
         }
+        state.lastMapDataKeys = Object.keys(mapData);
+        const domGuards = scanDomGuardSprites();
+        for (const dg of domGuards) {
+            if (!nextGuards.some((g) => g.x === dg.x && g.y === dg.y)) nextGuards.push(dg);
+        }
         state.guardPositions = nextGuards;
         computeGuardSightZones(state.guardSightRadius || 1);
         state.mapPois = nextMapPois;
+    }
+
+    const GUARD_SPRITE_RX = /\b(elf|guard|grinch|police|officer|enemy|monster|patrol|santa_evil|krampus|skeleton|slime|goose|navidad|cop)\b/i;
+
+    function scanDomGuardSprites() {
+        const found = [];
+        if (!state.playerPos) return found;
+        const world = document.querySelector('#christmastownroot #world');
+        if (!world) return found;
+        const playerEl = world.querySelector('.ct-user:not(.npc)');
+        if (!playerEl) return found;
+        const originX = parseFloat(playerEl.style.left) || 0;
+        const originY = parseFloat(playerEl.style.top) || 0;
+        const ts = state.tileSize || 30;
+        const nodes = world.querySelectorAll('.ct-user.npc, .items-layer img, [class*="object"] img, [class*="sprite"] img, [style*="background-image"]');
+
+        for (let i = 0; i < nodes.length; i++) {
+            const el = nodes[i];
+            if (el === playerEl || (el.classList && el.classList.contains('ct-user') && !el.classList.contains('npc'))) continue;
+            if (el.closest && el.closest('.ct-user:not(.npc)')) continue;
+            // Exclude friendly Santa (#FA5B27 SVG)
+            const svg = el.querySelector && el.querySelector('svg');
+            if (svg && String(svg.getAttribute('fill') || '').toUpperCase() === '#FA5B27') continue;
+
+            const bg = (el.style && el.style.backgroundImage) || '';
+            const hint = `${el.getAttribute?.('src') || ''} ${bg} ${el.getAttribute?.('alt') || ''} ${el.getAttribute?.('title') || ''} ${el.className || ''}`;
+            // Skip collectible chests/keys/gifts
+            if (/\/(chests|keys|combinationChest|items)\//i.test(hint) && !GUARD_SPRITE_RX.test(hint)) continue;
+            if (!GUARD_SPRITE_RX.test(hint)) continue;
+
+            const host = (el.style && el.style.left) ? el : (el.closest?.('[style*="left"]') || el);
+            const lx = parseFloat(host.style?.left);
+            const ty = parseFloat(host.style?.top);
+            if (!Number.isFinite(lx) || !Number.isFinite(ty)) continue;
+
+            const gx = state.playerPos.x + Math.round((lx - originX) / ts);
+            const gy = state.playerPos.y - Math.round((ty - originY) / ts);
+            if (gx === state.playerPos.x && gy === state.playerPos.y) continue;
+            if (!found.some((g) => g.x === gx && g.y === gy)) {
+                found.push({ x: gx, y: gy, name: el.getAttribute?.('alt') || 'Guard' });
+            }
+        }
+        return found;
     }
 
     function renderGuardSightOverlay() {
@@ -924,18 +1011,11 @@
     }
 
     function findWalkableStepBFS(fromX, fromY, targetX, targetY, maxRadius = 24) {
-        // Pass 1: Strictly avoid all guard sight zones & hazards
-        let path = findPathAStar(fromX, fromY, targetX, targetY, maxRadius, true);
-        let guardedWarning = false;
-        const reached = path && path.length > 0 && path[path.length - 1].x === targetX && path[path.length - 1].y === targetY;
-        if (!reached && (state.guardSightTiles.size > 0 || state.hazardTiles.size > 0)) {
-            // Pass 2: Allow high-cost traversal only if literally zero safe path exists
-            const fallback = findPathAStar(fromX, fromY, targetX, targetY, maxRadius, false);
-            if (fallback && fallback.length >= 2) {
-                path = fallback;
-                guardedWarning = fallback.some((pt) => state.guardSightTiles.has(`${pt.x},${pt.y}`) || state.hazardTiles.has(`${pt.x},${pt.y}`));
-            }
+        // HARD REJECTION: never route through guard tiles or guard sight zones
+        if (isTileGuarded(targetX, targetY) && state.doorTiles.has(`${targetX},${targetY}`)) {
+            return null;
         }
+        const path = findPathAStar(fromX, fromY, targetX, targetY, maxRadius, true);
         if (!path || path.length < 2) return null;
         const legs = compressPathToLegs(path);
         if (!legs.length) return null;
@@ -950,7 +1030,7 @@
             legs,
             summary: formatLegsSummary(legs),
             path,
-            guardedWarning,
+            guardedWarning: false,
             detoured: first.dir !== directB.compass
         };
     }
@@ -3023,6 +3103,7 @@
                 <div class="cths-modal-footer">
                     <span id="cths-modal-msg"></span>
                     <div>
+                        <button type="button" id="cths-copy-debug" class="cths-btn-secondary">Copy Debug JSON</button>
                         <button type="button" id="cths-open-items" class="cths-btn-secondary">Items Table</button>
                         <button type="button" id="cths-save-prefs" class="cths-btn-primary">Save &amp; Apply</button>
                     </div>
@@ -3037,6 +3118,31 @@
         modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
         modal.querySelector('#cths-modal-close').addEventListener('click', close);
 
+        modal.querySelector('#cths-copy-debug').addEventListener('click', () => {
+            const world = document.querySelector('#christmastownroot #world');
+            const sampleSprites = world
+                ? Array.from(world.querySelectorAll('img')).slice(0, 25).map((img) => ({
+                    src: img.getAttribute('src') || '',
+                    alt: img.getAttribute('alt') || ''
+                }))
+                : [];
+            const payload = {
+                version: SCRIPT_VERSION,
+                playerPos: state.playerPos,
+                tileSize: state.tileSize,
+                guardPositions: state.guardPositions,
+                guardSightCount: state.guardSightTiles.size,
+                doorTiles: Array.from(state.doorTiles),
+                mapDataKeys: state.lastMapDataKeys,
+                sampleWorldSprites: sampleSprites
+            };
+            copyText(JSON.stringify(payload, null, 2));
+            const msg = modal.querySelector('#cths-modal-msg');
+            if (msg) {
+                msg.textContent = 'Debug JSON copied!';
+                setTimeout(() => { if (msg) msg.textContent = ''; }, 2500);
+            }
+        });
         modal.querySelector('#cths-open-items').addEventListener('click', () => {
             close();
             window.location.href = 'https://www.torn.com/christmas_town.php#/page=ctitemsFound';
