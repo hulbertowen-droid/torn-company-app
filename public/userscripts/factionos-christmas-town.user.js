@@ -339,7 +339,7 @@
     }
 
     const POI_HIGH_RX = /\b(dvd|key|keys|chest|gift|present|snowglobe|globe|note|letter|paper|code|combo|lever|switch|button|console|computer|monitor|terminal|elf|santa|rudolph|reindeer|penguin|tape|badge|card|id|item|tool|document|file|clue|coupon|scroll|book|map|phone|radio)\b/i;
-    const POI_MED_RX = /\b(doors?|gates?|stairs?|staircase|hole|vents?|portal|teleporter|cave|bridge|hallway|corridor|passage|exit|entrance|ladder|arch|tunnel|window|alley|road|path)\b/i;
+    const POI_MED_RX = /\b(doors?|gates?|stairs?|staircase|hole|vents?|portal|teleporter|cave|bridge|hallway|corridor|passage|exit|entrance|ladder|arch|tunnel|window|alley|road|path|control\s+room|throne\s+room|room|office|chamber|vault|lab|garage|museum|basement|attic)\b/i;
     const POI_LOW_RX = /\b(vomit|trail|smell|odor|noise|sound|drone|blood|puddle|stain|shadow|smoke|fog|wind|draft|mess|trash|garbage|debris)\b/i;
 
     function scorePoiText(clause) {
