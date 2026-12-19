@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.5.0
+// @version      1.6.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.5.0';
+    const SCRIPT_VERSION = '1.6.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -161,6 +161,7 @@
         prompt_navigator: { name: 'Smart Prompt Navigator & Compass', def: 'yes', group: 'Navigation & Smoothness' },
         compact_prompt: { name: 'Compact Prompt / Status Panel', def: 'yes', group: 'Navigation & Smoothness' },
         auto_track_nearest: { name: 'Auto-Track Nearest Chest / Item', def: 'no', group: 'Navigation & Smoothness' },
+        visited_breadcrumbs: { name: 'Visited Breadcrumb Trail', def: 'yes', group: 'Navigation & Smoothness' },
         smooth_transitions: { name: 'Smooth Map & UI Transitions', def: 'yes', group: 'Navigation & Smoothness' },
         chirp_alert_ct: { name: 'Chirp Alert on Item Found', def: 'no', group: 'Alerts' },
         vibrate_alert_ct: { name: 'Vibrate on Item Found (Mobile)', def: 'yes', group: 'Alerts' }
@@ -239,6 +240,9 @@
         walkableTiles: new Set(),
         hazardTiles: new Set(),
         doorTiles: new Set(),
+        visitedTiles: new Set(),
+        mapPois: [],
+        pinMode: false,
         tileSize: 30,
         activePath: null,
         activeWaypoint: null,  // { kind: 'coord'|'dir'|'hint'|'warn', x?, y?, angle?, label, detail, pois?, selectedPoiIdx?, source }
@@ -647,22 +651,127 @@
             }
         }
 
-        // Hostile / patrol NPC positions + 1-tile danger aura
+        // Hostile / patrol NPC positions + 1-tile danger aura, plus clickable mapPois
+        const nextMapPois = [];
+        for (const o of objs) {
+            const ox = Number(o?.x ?? o?.position?.x);
+            const oy = Number(o?.y ?? o?.position?.y);
+            if (Number.isNaN(ox) || Number.isNaN(oy)) continue;
+            const labelRaw = String(o.name || o.type || '').trim();
+            const hint = `${labelRaw} ${o.image?.url || ''} ${o.message || ''}`.toLowerCase();
+            if (/\b(sparkle|glow|switch|lever|button|console|computer|note|bookcase|piano|chest|gift|present|key|dvd|glint)\b/.test(hint)) {
+                nextMapPois.push({ x: ox, y: oy, icon: '✨', label: labelRaw ? labelRaw.slice(0, 14) : 'Object', kind: 'obj' });
+            }
+        }
         if (Array.isArray(mapData.npcs)) {
             for (const n of mapData.npcs) {
                 const nx = Number(n?.x ?? n?.position?.x);
                 const ny = Number(n?.y ?? n?.position?.y);
                 if (Number.isNaN(nx) || Number.isNaN(ny)) continue;
-                const hint = `${n.name || ''} ${n.type || ''} ${n.role || ''}`;
+                const name = String(n.name || n.type || 'NPC').trim();
+                const hint = `${name} ${n.type || ''} ${n.role || ''}`;
                 if (HOSTILE_NPC_RX.test(hint)) {
+                    nextMapPois.push({ x: nx, y: ny, icon: '⚠️', label: name.slice(0, 14) || 'Guard', kind: 'hostile' });
                     for (let dx = -1; dx <= 1; dx++) {
                         for (let dy = -1; dy <= 1; dy++) {
                             state.hazardTiles.add(key(nx + dx, ny + dy));
                         }
                     }
+                } else {
+                    const icon = /\bsanta\b/i.test(hint) ? '🎅' : '🧝';
+                    nextMapPois.push({ x: nx, y: ny, icon, label: name.slice(0, 14) || 'Elf', kind: 'npc' });
                 }
             }
         }
+        state.mapPois = nextMapPois;
+    }
+
+    function scanAutoNavPills() {
+        if (!state.playerPos) return [];
+        const px = state.playerPos.x;
+        const py = state.playerPos.y;
+        const pills = [];
+
+        // 1. Visible NPCs & Interactive Objects
+        for (const p of state.mapPois) {
+            const dist = Math.abs(p.x - px) + Math.abs(p.y - py);
+            if (dist < 1 || dist > 26) continue;
+            const b = calcBearing(px, py, p.x, p.y);
+            pills.push({ x: p.x, y: p.y, icon: p.icon, label: p.label, dirText: `${b.compass} (${dist}t)`, kind: p.kind, dist });
+        }
+
+        // 2. Room Exits / Doorways
+        let doorCount = 0;
+        const sortedDoors = Array.from(state.doorTiles).map((dk) => {
+            const [dx, dy] = dk.split(',').map(Number);
+            return { x: dx, y: dy, dist: Math.abs(dx - px) + Math.abs(dy - py) };
+        }).filter((d) => d.dist >= 1 && d.dist <= 26).sort((a, b) => a.dist - b.dist);
+        for (const d of sortedDoors) {
+            if (doorCount >= 3) break;
+            const b = calcBearing(px, py, d.x, d.y);
+            pills.push({ x: d.x, y: d.y, icon: '🚪', label: 'Exit', dirText: `${b.compass} (${d.dist}t)`, kind: 'exit', dist: d.dist });
+            doorCount++;
+        }
+
+        // 3. Hidden walkable pockets separated by a 1-tile wall/bookcase
+        if (state.walkableTiles.size > 0 && state.blockedTiles.size > 0) {
+            const dirs = [{ dx: 0, dy: 1 }, { dx: 1, dy: 0 }, { dx: 0, dy: -1 }, { dx: -1, dy: 0 }];
+            let hiddenCount = 0;
+            for (const bk of state.blockedTiles) {
+                if (hiddenCount >= 2) break;
+                const [bx, by] = bk.split(',').map(Number);
+                const dist = Math.abs(bx - px) + Math.abs(by - py);
+                if (dist > 14) continue;
+                for (const d of dirs) {
+                    const sideA = `${bx + d.dx},${by + d.dy}`;
+                    const sideB = `${bx - d.dx},${by - d.dy}`;
+                    if (state.walkableTiles.has(sideA) && state.walkableTiles.has(sideB)) {
+                        const b = calcBearing(px, py, bx, by);
+                        pills.push({ x: bx, y: by, icon: '🔍', label: 'Hidden Path', dirText: `${b.compass} (${dist}t)`, kind: 'hidden', dist });
+                        hiddenCount++;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return pills.slice(0, 6);
+    }
+
+    function renderBreadcrumbOverlay() {
+        const old = document.getElementById('cths-breadcrumbs-svg');
+        const enabled = state.prefs.checkbox.visited_breadcrumbs === 'yes';
+        if (!enabled || !state.playerPos || state.visitedTiles.size < 2) {
+            if (old) old.remove();
+            return;
+        }
+        const world = document.querySelector('#christmastownroot #world');
+        if (!world) return;
+        const playerEl = world.querySelector('.ct-user:not(.npc)');
+        if (!playerEl) return;
+        const originX = parseFloat(playerEl.style.left) || 0;
+        const originY = parseFloat(playerEl.style.top) || 0;
+        const ts = state.tileSize || 30;
+        const half = ts / 2;
+
+        let svg = old;
+        if (!svg || svg.parentElement !== world) {
+            if (old) old.remove();
+            svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.id = 'cths-breadcrumbs-svg';
+            svg.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:40;';
+            world.appendChild(svg);
+        }
+
+        const dots = [];
+        for (const vk of state.visitedTiles) {
+            const [vx, vy] = vk.split(',').map(Number);
+            if (vx === state.playerPos.x && vy === state.playerPos.y) continue;
+            const sx = originX + (vx - state.playerPos.x) * ts + half;
+            const sy = originY - (vy - state.playerPos.y) * ts + half;
+            dots.push(`<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="2.6" fill="rgba(148,163,184,0.38)" />`);
+        }
+        svg.innerHTML = dots.join('');
     }
 
     function renderMapPathOverlay(path) {
@@ -825,40 +934,71 @@
             return { kind: 'warn', angle, label, detail: text, source: 'prompt' };
         }
 
-        // 4. Hazards / Warnings
-        if (/\b(avoid|don't touch|do not touch|careful|watch out|trap|grinch|lose|stole|steal|mug|hospital|poison|fell|fall|slip|hole|back to the start|respawn|dead end|locked|blocked)\b/.test(lower)) {
-            return {
-                kind: 'warn',
-                angle: null,
-                label: 'Warning / Hazard',
-                detail: text,
-                source: 'prompt'
-            };
+        // 4. Hazards / Warnings (never emit blank generic "Warning / Hazard")
+        const warnRx = /\b(avoid|don't touch|do not touch|careful|watch out|trap|grinch|lose|stole|steal|mug|hospital|poison|fell|fall|slip|hole|back to the start|respawn|dead end|locked|blocked|patrol|guard)\b/i;
+        if (warnRx.test(text)) {
+            const distilled = extractDistilledClue(text, warnRx);
+            if (distilled) {
+                return {
+                    kind: 'warn',
+                    angle: null,
+                    label: distilled,
+                    detail: text,
+                    source: 'prompt'
+                };
+            }
         }
 
-        // 5. Useful Clues: codes, sequences, keys, snowglobes, chests, portals, NPCs, items
+        // 5. Codes / Sequences
         const codeMatch = text.match(/\b(\d{3,8})\b/);
         if (codeMatch && /\b(code|combo|combination|pin|password|order|number|sequence|dial|lock|pad)\b/.test(lower)) {
             return {
                 kind: 'hint',
                 angle: null,
-                label: `Code / Sequence: ${codeMatch[1]}`,
+                label: `Code: ${codeMatch[1]}`,
                 detail: text,
                 source: 'prompt'
             };
         }
 
-        if (/\b(key|chest|snowglobe|globe|elf|santa|rudolph|reindeer|penguin|portal|teleporter|door|gate|cave|bridge|cottage|house|barn|igloo|coupon|present|gift|clue|hint|secret|hidden|trail|path|follow|find|search|speak|talk to|look for|glint|sparkle|shimmer|jingle)\b/.test(lower)) {
-            return {
-                kind: 'hint',
-                angle: null,
-                label: 'Helpful Clue',
-                detail: text,
-                source: 'prompt'
-            };
+        // 6. Specific Actionable Hints (never emit blank generic "Helpful Clue")
+        const clueRx = /\b(key|chest|snowglobe|globe|bookcase|bookshelf|piano|switch|lever|button|console|computer|dvd|elf|santa|rudolph|reindeer|penguin|portal|teleporter|coupon|present|gift|secret|hidden|behind|underneath|beneath|inspect|search|speak|talk to|press|pull|push|unlock|open)\b/i;
+        if (clueRx.test(text)) {
+            const distilled = extractDistilledClue(text, clueRx);
+            if (distilled) {
+                return {
+                    kind: 'hint',
+                    angle: null,
+                    label: distilled,
+                    detail: text,
+                    source: 'prompt'
+                };
+            }
         }
 
         return null;
+    }
+
+    function extractDistilledClue(text, matchRx) {
+        const sentences = String(text || '')
+            .split(/(?<=[.!?])\s+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+        const target = sentences.find((s) => matchRx.test(s)) || '';
+        if (!target) return null;
+        let clean = target
+            .replace(/^(this is|it looks like|it seems like|it appears|you notice that|you notice|you realize|you think you|you see|there is|there are|here is|welcome to)\s+/i, '')
+            .replace(/[.!?]+$/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        if (!clean || clean.length < 4) return null;
+        // Truncate strictly on whole word boundary (max ~52 chars)
+        if (clean.length > 52) {
+            const cut = clean.slice(0, 52);
+            const lastSp = cut.lastIndexOf(' ');
+            clean = (lastSp > 16 ? cut.slice(0, lastSp) : cut).trim() + '…';
+        }
+        return clean.charAt(0).toUpperCase() + clean.slice(1);
     }
 
     function pushPromptLog(wp) {
@@ -1620,21 +1760,22 @@
         const enabled = state.prefs.checkbox.prompt_navigator === 'yes';
         const wp = state.activeWaypoint || getAutoNearestWaypoint();
 
-        if (!enabled || !wp) {
+        const autoPills = enabled ? scanAutoNavPills() : [];
+        if (!enabled || (!wp && !autoPills.length)) {
             if (banner) banner.classList.remove('cths-open');
             if (compass) compass.classList.remove('cths-open');
             renderMapPathOverlay(null);
+            renderBreadcrumbOverlay();
             return;
         }
 
-        let angle = typeof wp.angle === 'number' ? wp.angle : null;
-        let titleText = wp.label;
-        let subText = wp.detail || '';
-        let compassLabel = wp.compass || '';
+        let angle = (wp && typeof wp.angle === 'number') ? wp.angle : null;
+        let titleText = wp ? wp.label : '';
+        let compassLabel = (wp && wp.compass) || '';
         let routeSummary = '';
         let activePath = null;
 
-        if (wp.kind === 'coord' && state.playerPos) {
+        if (wp && wp.kind === 'coord' && state.playerPos) {
             const b = calcBearing(state.playerPos.x, state.playerPos.y, wp.x, wp.y);
             if (b.manhattan <= 1) {
                 titleText = `Arrived at (${wp.x}, ${wp.y})!`;
@@ -1659,7 +1800,7 @@
                     titleText = `${wp.label} · ${b.compass}`;
                 }
             }
-        } else if (wp.angle !== null && state.playerPos) {
+        } else if (wp && wp.angle !== null && state.playerPos) {
             const dirGoal = findDirectionalGoal(state.playerPos.x, state.playerPos.y, wp.angle);
             const route = dirGoal ? findWalkableStepBFS(state.playerPos.x, state.playerPos.y, dirGoal.x, dirGoal.y) : null;
             if (route) {
@@ -1672,16 +1813,21 @@
         }
 
         renderMapPathOverlay(activePath);
+        renderBreadcrumbOverlay();
 
         if (banner) {
-            const icon = wp.kind === 'warn' ? '⚠️' : wp.kind === 'hint' ? '💡' : '🧭';
-            banner.dataset.kind = wp.kind;
-            const hasPois = Array.isArray(wp.pois) && wp.pois.length > 0;
-            const contentHtml = hasPois
-                ? `<div class="cths-poi-chips" id="cths-poi-chips">${
-                    routeSummary ? `<span class="cths-poi-chip cths-detour-chip">🧭 ${escapeHtml(routeSummary)}</span>` : ''
-                }${wp.pois.map((p, idx) => `<button type="button" class="cths-poi-chip ${idx === (wp.selectedPoiIdx || 0) ? 'active' : ''}" data-poi-kind="${p.kind}" data-poi-idx="${idx}">${escapeHtml(p.icon)} ${escapeHtml(p.label)} · ${escapeHtml(p.dirText)}</button>`).join('')}</div>`
-                : `<div class="cths-guide-title">${escapeHtml(titleText)}</div>`;
+            const kind = wp ? wp.kind : 'hint';
+            const icon = kind === 'warn' ? '⚠️' : kind === 'hint' ? '💡' : '🧭';
+            banner.dataset.kind = kind;
+            const hasPois = wp && Array.isArray(wp.pois) && wp.pois.length > 0;
+            const autoChipsHtml = autoPills.map((ap) => `<button type="button" class="cths-poi-chip cths-auto-chip" data-ax="${ap.x}" data-ay="${ap.y}" data-alabel="${escapeHtml(ap.label)}" data-poi-kind="${ap.kind}">${escapeHtml(ap.icon)} ${escapeHtml(ap.label)} · ${escapeHtml(ap.dirText)}</button>`).join('');
+            const contentHtml = `<div class="cths-poi-chips" id="cths-poi-chips">${
+                routeSummary ? `<span class="cths-poi-chip cths-detour-chip">🧭 ${escapeHtml(routeSummary)}</span>` : ''
+            }${
+                hasPois
+                    ? wp.pois.map((p, idx) => `<button type="button" class="cths-poi-chip ${idx === (wp.selectedPoiIdx || 0) ? 'active' : ''}" data-poi-kind="${p.kind}" data-poi-idx="${idx}">${escapeHtml(p.icon)} ${escapeHtml(p.label)} · ${escapeHtml(p.dirText)}</button>`).join('')
+                    : (titleText ? `<span class="cths-guide-title">${escapeHtml(titleText)}</span>` : '')
+            }${autoChipsHtml}</div>`;
             banner.innerHTML = `
                 <div class="cths-guide-left">
                     ${angle !== null
@@ -1690,7 +1836,7 @@
                     }
                     <div class="cths-guide-text">${contentHtml}</div>
                 </div>
-                ${wp.source !== 'auto' ? '<button type="button" class="cths-guide-close" title="Dismiss guidance">✕</button>' : ''}
+                ${wp && wp.source !== 'auto' ? '<button type="button" class="cths-guide-close" title="Dismiss guidance">✕</button>' : ''}
             `;
             banner.classList.add('cths-open');
         }
@@ -1812,7 +1958,10 @@
                         state.walkableTiles.clear();
                         state.hazardTiles.clear();
                         state.doorTiles.clear();
+                        state.visitedTiles.clear();
+                        state.mapPois = [];
                         renderMapPathOverlay(null);
+                        renderBreadcrumbOverlay();
                         document.documentElement.classList.add('cths-snap-frame');
                         requestAnimationFrame(() => {
                             requestAnimationFrame(() => document.documentElement.classList.remove('cths-snap-frame'));
@@ -1820,6 +1969,7 @@
                     }
                 }
                 state.playerPos = { x: nx, y: ny };
+                state.visitedTiles.add(`${nx},${ny}`);
                 ingestMapGridData(mapData);
                 renderGuidanceUI();
             }
@@ -2253,6 +2403,7 @@
                 <div class="cths-hud-controls">
                     <button type="button" id="toggleNav" class="cths-btn" title="Smart Prompt Navigator &amp; Compass">🧭</button>
                     <button type="button" id="toggleCompactPrompt" class="cths-btn" title="Compact Prompt / Status Panel">🗜️</button>
+                    <button type="button" id="togglePin" class="cths-btn" title="Pin Mode: Click any map tile to route A* (or Shift+Click)">📌</button>
                     <button type="button" id="toggleAutoTrack" class="cths-btn" title="Auto-Track Nearest Chest / Item">🎯</button>
                     <button type="button" id="toggleSmooth" class="cths-btn" title="Smooth Map &amp; UI Transitions">⚡</button>
                     <button type="button" id="toggleJoystick" class="cths-btn" title="Virtual Joystick">🎮</button>
@@ -2314,6 +2465,11 @@
                 state.promptExpandedOverride = false;
                 savePrefs();
                 applyUIState();
+                return;
+            }
+            if (btn.id === 'togglePin') {
+                state.pinMode = !state.pinMode;
+                btn.classList.toggle('cths-btn-active', state.pinMode);
                 return;
             }
             if (btn.id === 'toggleAutoTrack') {
@@ -2381,6 +2537,19 @@
 
         hud.querySelector('#cths-guidance-banner').addEventListener('click', (e) => {
             if (e.target.closest('.cths-guide-close')) { clearWaypoint(); return; }
+            const autoChip = e.target.closest('.cths-auto-chip');
+            if (autoChip) {
+                const ax = Number(autoChip.dataset.ax);
+                const ay = Number(autoChip.dataset.ay);
+                if (!Number.isNaN(ax) && !Number.isNaN(ay)) {
+                    setWaypoint({
+                        kind: 'coord', x: ax, y: ay,
+                        label: `${autoChip.dataset.alabel || 'Target'} (${ax}, ${ay})`,
+                        detail: 'Auto-detected map target', source: 'auto_pill'
+                    });
+                }
+                return;
+            }
             const chip = e.target.closest('.cths-poi-chip');
             if (chip && state.activeWaypoint && Array.isArray(state.activeWaypoint.pois)) {
                 const idx = Number(chip.dataset.poiIdx);
@@ -3980,6 +4149,35 @@
                 };
             }
         }, { passive: true });
+        document.addEventListener('click', (e) => {
+            if (!state.playerPos) return;
+            if (!state.pinMode && !e.shiftKey) return;
+            const world = document.querySelector('#christmastownroot #world');
+            if (!world || !world.contains(e.target)) return;
+            const playerEl = world.querySelector('.ct-user:not(.npc)');
+            if (!playerEl) return;
+            const pRect = playerEl.getBoundingClientRect();
+            const ts = state.tileSize || 30;
+            const dx = Math.round((e.clientX - (pRect.left + pRect.width / 2)) / ts);
+            const dy = Math.round(((pRect.top + pRect.height / 2) - e.clientY) / ts);
+            if (dx === 0 && dy === 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const tx = state.playerPos.x + dx;
+            const ty = state.playerPos.y + dy;
+            setWaypoint({
+                kind: 'coord',
+                x: tx,
+                y: ty,
+                label: `Pin (${tx}, ${ty})`,
+                detail: 'Pinned map tile',
+                source: 'pin'
+            });
+            if (state.pinMode) {
+                state.pinMode = false;
+                document.getElementById('togglePin')?.classList.remove('cths-btn-active');
+            }
+        }, true);
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', mountForCurrentRoute, { once: true });
         } else {
