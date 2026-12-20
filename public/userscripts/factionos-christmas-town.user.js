@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.10.2
+// @version      1.11.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.10.2';
+    const SCRIPT_VERSION = '1.11.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -289,6 +289,7 @@
         itemObserver: null,
         statusObserver: null,
         typoObserver: null,
+        wordFixerCleanup: null,
         garlandCleanup: null,
         highlightRaf: 0,
         statusRaf: 0
@@ -2736,6 +2737,303 @@
     // =========================================================================
     // 7. MINIGAME HELPERS (Word Fixer, Hangman, Typocalypse, Garland)
     // =========================================================================
+    // Pure duplicate-safe next-move solver (100% read-only; zero automation)
+    function computeWordFixerMove(curLetters, targetWord) {
+        const cur = (curLetters || []).map((ch) => String(ch || '').toUpperCase().trim());
+        const target = String(targetWord || '').toUpperCase().split('');
+        const n = target.length;
+        if (!n || cur.length !== n) {
+            return { valid: false, solved: false, statuses: [], srcIdx: -1, destIdx: -1, letter: '', targetSlots: [] };
+        }
+
+        const statuses = new Array(n);
+        const misplacedPool = [];
+        for (let i = 0; i < n; i++) {
+            if (cur[i] === target[i]) {
+                statuses[i] = 'ok';
+            } else {
+                statuses[i] = 'wrong';
+                misplacedPool.push({ idx: i, ch: cur[i] });
+            }
+        }
+
+        let destIdx = -1;
+        for (let i = 0; i < n; i++) {
+            if (statuses[i] !== 'ok') {
+                destIdx = i;
+                break;
+            }
+        }
+        if (destIdx === -1) {
+            return { valid: true, solved: true, statuses, srcIdx: -1, destIdx: -1, letter: '', targetSlots: target.map((_, i) => i) };
+        }
+
+        const needed = target[destIdx];
+        let srcIdx = -1;
+        let bestDist = Infinity;
+        for (let i = 0; i < misplacedPool.length; i++) {
+            const p = misplacedPool[i];
+            if (p.ch === needed && p.idx !== destIdx) {
+                const dist = Math.abs(p.idx - destIdx);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    srcIdx = p.idx;
+                }
+            }
+        }
+        if (srcIdx !== -1) {
+            statuses[srcIdx] = 'src';
+            statuses[destIdx] = 'dest';
+        }
+
+        // Duplicate-safe target slot hints (0-based indices) for misplaced tiles
+        const unmatchedByChar = new Map();
+        for (let i = 0; i < n; i++) {
+            if (statuses[i] !== 'ok') {
+                const ch = target[i];
+                if (!unmatchedByChar.has(ch)) unmatchedByChar.set(ch, []);
+                unmatchedByChar.get(ch).push(i);
+            }
+        }
+        const targetSlots = cur.map((ch, i) => {
+            if (statuses[i] === 'ok') return i;
+            const list = unmatchedByChar.get(ch);
+            if (list && list.length) return list.shift();
+            return -1;
+        });
+
+        return { valid: true, solved: false, statuses, srcIdx, destIdx, letter: needed, targetSlots };
+    }
+
+    function readTileSingleLetter(el) {
+        if (!el) return '';
+        let txt = '';
+        for (let i = 0; i < el.childNodes.length; i++) {
+            const n = el.childNodes[i];
+            if (n.nodeType === 3) {
+                txt += n.nodeValue || '';
+            } else if (n.nodeType === 1 && !n.hasAttribute('data-cths-wf-ui')) {
+                txt += readTileSingleLetter(n);
+            }
+        }
+        return txt.replace(/\s+/g, '').trim().toUpperCase();
+    }
+
+    function findWordFixerTiles(solution) {
+        const root = document.getElementById('christmastownroot');
+        if (!root || !solution) return null;
+        const targetSorted = sortLetters(solution);
+        const targetLen = solution.length;
+        const scopeSelectors = [
+            '[class*="wordFixer"]',
+            '[class*="word-fixer"]',
+            '[class*="wordfixer"]',
+            '[class*="miniGame"]',
+            '[class*="minigame"]',
+            '.status-area-container',
+            '.status-area',
+            '[class*="statusArea"]'
+        ];
+        const scopes = [];
+        for (const sel of scopeSelectors) {
+            root.querySelectorAll(sel).forEach((el) => {
+                if (!scopes.includes(el)) scopes.push(el);
+            });
+        }
+        scopes.push(root);
+
+        for (const scope of scopes) {
+            const candidates = [scope].concat(Array.from(scope.querySelectorAll('div, ul, section')));
+            for (let c = 0; c < candidates.length; c++) {
+                const parent = candidates[c];
+                if (parent.id && parent.id.startsWith('cths-')) continue;
+                const kids = Array.from(parent.children).filter((k) => {
+                    if (!k || k.nodeType !== 1 || k.hasAttribute('data-cths-wf-ui')) return false;
+                    if (k.id && k.id.startsWith('cths-')) return false;
+                    const r = k.getBoundingClientRect();
+                    return r.width > 14 && r.height > 14;
+                });
+                if (kids.length !== targetLen) continue;
+                const rects = kids.map((k) => ({ el: k, rect: k.getBoundingClientRect(), ch: readTileSingleLetter(k) }));
+                if (rects.some((x) => !/^[A-Z]$/.test(x.ch))) continue;
+                const minTop = Math.min(...rects.map((x) => x.rect.top));
+                const maxTop = Math.max(...rects.map((x) => x.rect.top));
+                if (maxTop - minTop > 36) continue;
+                const lettersJoined = rects.map((x) => x.ch).join('');
+                if (sortLetters(lettersJoined) !== targetSorted) continue;
+                rects.sort((a, b) => a.rect.left - b.rect.left);
+                return { container: parent, tiles: rects };
+            }
+        }
+        return null;
+    }
+
+    function clearWordFixerVisuals() {
+        const svg = document.getElementById('cths-wf-arrow-svg');
+        if (svg) svg.remove();
+        document.querySelectorAll('[data-cths-wf]').forEach((el) => el.removeAttribute('data-cths-wf'));
+        document.querySelectorAll('[data-cths-wf-ui]').forEach((el) => el.remove());
+    }
+
+    function startWordFixerGuide(solution) {
+        if (state.wordFixerCleanup) {
+            state.wordFixerCleanup();
+            state.wordFixerCleanup = null;
+        }
+        const upperSol = String(solution || '').toUpperCase();
+        if (!upperSol) return;
+
+        let rafId = 0;
+        let isApplying = false;
+        let stopped = false;
+
+        const renderGuide = () => {
+            rafId = 0;
+            if (stopped || gameHelper.activeGame !== 'Word Fixer') return;
+            const found = findWordFixerTiles(upperSol);
+            if (!found) {
+                const existingSvg = document.getElementById('cths-wf-arrow-svg');
+                if (existingSvg) existingSvg.remove();
+                gameHelper.setContent(`<span class="cths-success">${escapeHtml(upperSol)}</span>`);
+                return;
+            }
+
+            const curLetters = found.tiles.map((t) => t.ch);
+            const move = computeWordFixerMove(curLetters, upperSol);
+            if (!move.valid) return;
+
+            isApplying = true;
+            try {
+                // Clear previous markings before applying fresh state
+                document.querySelectorAll('[data-cths-wf]').forEach((el) => el.removeAttribute('data-cths-wf'));
+                document.querySelectorAll('[data-cths-wf-ui]').forEach((el) => el.remove());
+
+                for (let i = 0; i < found.tiles.length; i++) {
+                    const { el } = found.tiles[i];
+                    const st = move.statuses[i] || 'wrong';
+                    el.setAttribute('data-cths-wf', st);
+                    if (getComputedStyle(el).position === 'static') {
+                        el.style.position = 'relative';
+                    }
+
+                    // Slot index badge below tile (1..N)
+                    const slotBadge = document.createElement('span');
+                    slotBadge.setAttribute('data-cths-wf-ui', '1');
+                    slotBadge.className = 'cths-wf-slot-badge';
+                    slotBadge.textContent = String(i + 1);
+                    el.appendChild(slotBadge);
+
+                    if (st === 'ok') {
+                        const okBadge = document.createElement('span');
+                        okBadge.setAttribute('data-cths-wf-ui', '1');
+                        okBadge.className = 'cths-wf-ok-badge';
+                        okBadge.textContent = '✓';
+                        el.appendChild(okBadge);
+                    } else if (move.targetSlots[i] >= 0 && move.targetSlots[i] !== i) {
+                        const destBadge = document.createElement('span');
+                        destBadge.setAttribute('data-cths-wf-ui', '1');
+                        destBadge.className = 'cths-wf-dest-badge';
+                        destBadge.textContent = `→${move.targetSlots[i] + 1}`;
+                        el.appendChild(destBadge);
+                    }
+                }
+
+                // Update helper bar step hint
+                if (move.solved) {
+                    gameHelper.setContent(`<span class="cths-success">${escapeHtml(upperSol)}</span> <span class="cths-wf-sep">·</span> <span class="cths-wf-step-ok">✓ Solved!</span>`);
+                    const oldSvg = document.getElementById('cths-wf-arrow-svg');
+                    if (oldSvg) oldSvg.remove();
+                    return;
+                }
+
+                if (move.srcIdx >= 0 && move.destIdx >= 0) {
+                    gameHelper.setContent(
+                        `<span class="cths-success">${escapeHtml(upperSol)}</span> <span class="cths-wf-sep">·</span> <span class="cths-wf-step">Drag <strong>${escapeHtml(move.letter)}</strong> (slot ${move.srcIdx + 1}) → <strong>Slot ${move.destIdx + 1}</strong></span>`
+                    );
+
+                    // Draw curved SVG arc arrow in a fixed pointer-events: none overlay (never clipped by overflow: hidden)
+                    const srcRect = found.tiles[move.srcIdx].el.getBoundingClientRect();
+                    const destRect = found.tiles[move.destIdx].el.getBoundingClientRect();
+                    const sx = srcRect.left + srcRect.width / 2;
+                    const dx = destRect.left + destRect.width / 2;
+                    const sy = srcRect.top - 4;
+                    const dy = destRect.top - 6;
+                    const dist = Math.abs(dx - sx);
+                    const lift = Math.max(26, Math.min(68, 22 + dist * 0.24));
+                    const cx = (sx + dx) / 2;
+                    const cy = Math.max(10, Math.min(sy, dy) - lift);
+
+                    let svg = document.getElementById('cths-wf-arrow-svg');
+                    if (!svg) {
+                        svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                        svg.id = 'cths-wf-arrow-svg';
+                        svg.setAttribute('data-cths-wf-ui', '1');
+                        svg.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:99990;overflow:visible;';
+                        document.body.appendChild(svg);
+                    }
+                    const dPath = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${dx.toFixed(1)} ${dy.toFixed(1)}`;
+                    svg.innerHTML = `
+                        <defs>
+                            <marker id="cths-wf-head" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                                <path d="M 0 1 L 9 5 L 0 9 z" fill="#4ade80" />
+                            </marker>
+                        </defs>
+                        <path d="${dPath}" fill="none" stroke="rgba(56,189,248,0.35)" stroke-width="6.5" stroke-linecap="round" />
+                        <path d="${dPath}" fill="none" stroke="#38bdf8" stroke-width="2.8" stroke-linecap="round" marker-end="url(#cths-wf-head)" />
+                        <circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4" fill="#fbbf24" stroke="#0f172a" stroke-width="1.5" />
+                    `;
+                } else {
+                    gameHelper.setContent(`<span class="cths-success">${escapeHtml(upperSol)}</span>`);
+                }
+            } finally {
+                isApplying = false;
+            }
+        };
+
+        const schedule = () => {
+            if (stopped || rafId) return;
+            rafId = requestAnimationFrame(renderGuide);
+        };
+
+        const observer = new MutationObserver((mutations) => {
+            if (isApplying || stopped) return;
+            // Ignore mutations caused solely by our own visual UI badge/arrow nodes
+            const relevant = mutations.some((m) => {
+                const t = m.target;
+                if (t && t.nodeType === 1 && (t.hasAttribute('data-cths-wf-ui') || t.id === 'cths-wf-arrow-svg')) return false;
+                if (t && t.closest && t.closest('#cths-game-box, #cths-wf-arrow-svg, [data-cths-wf-ui]')) return false;
+                return true;
+            });
+            if (relevant) schedule();
+        });
+
+        const observeTarget = document.getElementById('christmastownroot') || document.body;
+        if (observeTarget) {
+            observer.observe(observeTarget, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['style', 'class', 'transform']
+            });
+        }
+        window.addEventListener('resize', schedule, { passive: true });
+        window.addEventListener('scroll', schedule, { passive: true, capture: true });
+
+        schedule();
+        // Retry once shortly after mount in case React finishes animating the tiles in
+        const retryTimer = setTimeout(schedule, 220);
+
+        state.wordFixerCleanup = () => {
+            stopped = true;
+            clearTimeout(retryTimer);
+            if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+            observer.disconnect();
+            window.removeEventListener('resize', schedule);
+            window.removeEventListener('scroll', schedule, { capture: true });
+            clearWordFixerVisuals();
+        };
+    }
+
     const gameHelper = {
         activeGame: 'Inactive',
 
@@ -2770,6 +3068,10 @@
                 state.typoObserver.disconnect();
                 state.typoObserver = null;
             }
+            if (state.wordFixerCleanup) {
+                state.wordFixerCleanup();
+                state.wordFixerCleanup = null;
+            }
             if (state.garlandCleanup) {
                 state.garlandCleanup();
                 state.garlandCleanup = null;
@@ -2788,7 +3090,12 @@
             const solution = WORD_FIXER_MAP.get(sortLetters(jumbled));
             if (solution) {
                 this.setContent(`<span class="cths-success">${escapeHtml(solution)}</span>`);
+                startWordFixerGuide(solution);
             } else {
+                if (state.wordFixerCleanup) {
+                    state.wordFixerCleanup();
+                    state.wordFixerCleanup = null;
+                }
                 copyText(`CT Helper Smooth v${SCRIPT_VERSION} - Unmatched WordFixer: ${jumbled}`);
                 this.setContent(`<span class="cths-error">No match for "${escapeHtml(jumbled)}" (copied to clipboard).</span>`);
             }
@@ -5064,6 +5371,78 @@
             .cths-game-content { padding: 10px 12px; font-size: 14px; max-height: 160px; overflow-y: auto; }
             .cths-success { color: #4ade80; font-weight: 700; }
             .cths-error { color: #f87171; font-weight: 700; }
+            /* === WORD FIXER VISUAL MOVE GUIDE (100% visual-only, zero automation) === */
+            .cths-wf-sep { opacity: 0.55; margin: 0 4px; }
+            .cths-wf-step { color: #e0f2fe; font-weight: 600; font-size: 13px; }
+            .cths-wf-step strong { color: #fde047; }
+            .cths-wf-step-ok { color: #4ade80; font-weight: 700; }
+            [data-cths-wf="ok"] {
+                outline: 2px solid rgba(34, 197, 94, 0.72) !important;
+                outline-offset: -1px !important;
+                box-shadow: inset 0 0 0 999px rgba(34, 197, 94, 0.12) !important;
+            }
+            [data-cths-wf="src"] {
+                outline: 2.5px solid #38bdf8 !important;
+                outline-offset: 0 !important;
+                box-shadow: 0 0 12px rgba(251, 191, 36, 0.65) !important;
+                animation: cths-wf-pulse-src 1.1s ease-in-out infinite !important;
+            }
+            [data-cths-wf="dest"] {
+                outline: 2.5px dashed #4ade80 !important;
+                outline-offset: 1px !important;
+                box-shadow: 0 0 12px rgba(74, 222, 128, 0.55) !important;
+                animation: cths-wf-pulse-dest 1.1s ease-in-out infinite !important;
+            }
+            @keyframes cths-wf-pulse-src {
+                0%, 100% { box-shadow: 0 0 6px rgba(56, 189, 248, 0.55); }
+                50% { box-shadow: 0 0 16px rgba(251, 191, 36, 0.85); }
+            }
+            @keyframes cths-wf-pulse-dest {
+                0%, 100% { outline-color: rgba(74, 222, 128, 0.65); }
+                50% { outline-color: #22c55e; }
+            }
+            .cths-wf-slot-badge,
+            .cths-wf-ok-badge,
+            .cths-wf-dest-badge {
+                position: absolute !important;
+                pointer-events: none !important;
+                font-family: system-ui, -apple-system, sans-serif !important;
+                font-weight: 800 !important;
+                line-height: 1 !important;
+                z-index: 20 !important;
+            }
+            .cths-wf-slot-badge {
+                bottom: -12px !important;
+                left: 50% !important;
+                transform: translateX(-50%) !important;
+                font-size: 9px !important;
+                color: rgba(226, 232, 240, 0.85) !important;
+                background: rgba(15, 23, 42, 0.82) !important;
+                padding: 1px 4px !important;
+                border-radius: 4px !important;
+            }
+            .cths-wf-ok-badge {
+                top: -6px !important;
+                right: -6px !important;
+                font-size: 9px !important;
+                color: #052e16 !important;
+                background: #4ade80 !important;
+                width: 13px !important;
+                height: 13px !important;
+                border-radius: 50% !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+            }
+            .cths-wf-dest-badge {
+                top: -7px !important;
+                right: -7px !important;
+                font-size: 8.5px !important;
+                color: #0f172a !important;
+                background: #fbbf24 !important;
+                padding: 1px 3px !important;
+                border-radius: 4px !important;
+            }
             .cths-hm-row { margin: 4px 0; line-height: 1.5; }
             .cths-chip {
                 display: inline-block;
