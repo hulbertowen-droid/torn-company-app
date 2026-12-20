@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.9.8
+// @version      1.9.9
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.9.8';
+    const SCRIPT_VERSION = '1.9.9';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -768,7 +768,7 @@
                 bestDoor = { x: dx, y: dy };
             }
         }
-        if (bestDoor) return bestDoor;
+        if (bestDoor) return { x: bestDoor.x, y: bestDoor.y, isRealTarget: true };
 
         // 2. Otherwise pick the furthest reachable walkable frontier tile along the target vector
         if (state.walkableTiles.size > 0) {
@@ -786,13 +786,14 @@
                     bestTile = { x: wx, y: wy };
                 }
             }
-            if (bestTile) return bestTile;
+            if (bestTile) return { x: bestTile.x, y: bestTile.y, isRealTarget: false };
         }
 
-        // 3. Fallback when only bump-learned walls exist: probe 8 tiles ahead along vector
+        // 3. No exact target tile: return a 6-tile directional ray marker (never draw as a green arrival circle!)
         return {
-            x: fromX + Math.round(vx * 8),
-            y: fromY + Math.round(vy * 8)
+            x: fromX + Math.round(vx * 6),
+            y: fromY + Math.round(vy * 6),
+            isRealTarget: false
         };
     }
 
@@ -1370,6 +1371,14 @@
             state.roadTiles.clear();
             state.walkableTiles.clear();
             state.hasExplicitTileGrid = false;
+            // Clear stale waypoints/prompts from the previous map so nothing points to empty tiles here
+            state.activeWaypoint = null;
+            state.activePath = null;
+            state.activePathMeta = null;
+            state.lastPromptText = '';
+            state.lastNearbyEntries = [];
+            state.dismissedPromptTexts.clear();
+            state.dismissedCoords.clear();
             clearTileMemoryDOM();
             loadSavedMapCache(name);
         }
@@ -1838,6 +1847,7 @@
 
         const half = ts / 2;
         const isPartial = Boolean(meta && meta.isPartial);
+        const isDirRay = Boolean(meta && meta.isDirectionRay);
         let html = '';
 
         if (Array.isArray(path) && path.length >= 2) {
@@ -1847,14 +1857,23 @@
             }));
             const polyPts = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
             const endPt = pts[pts.length - 1];
+            const prevPt = pts[pts.length - 2];
             const dotsHtml = pts.slice(1, -1).map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#38bdf8" opacity="0.85" />`).join('');
-            const endFill = isPartial ? 'rgba(245,158,11,0.28)' : 'rgba(34,197,94,0.28)';
-            const endStroke = isPartial ? '#f59e0b' : '#22c55e';
-            html += `
-                <polyline points="${polyPts}" fill="none" stroke="rgba(56,189,248,0.88)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" />
-                ${dotsHtml}
-                <circle cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="7" fill="${endFill}" stroke="${endStroke}" stroke-width="2.5" />
-            `;
+            html += `<polyline points="${polyPts}" fill="none" stroke="rgba(56,189,248,0.88)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" />${dotsHtml}`;
+
+            if (isDirRay) {
+                // Directional hint ray: draw a clean directional arrow chevron, NEVER a misleading green arrival circle!
+                const ang = Math.atan2(endPt.y - prevPt.y, endPt.x - prevPt.x);
+                const ax1 = endPt.x - Math.cos(ang - 0.55) * 11;
+                const ay1 = endPt.y - Math.sin(ang - 0.55) * 11;
+                const ax2 = endPt.x - Math.cos(ang + 0.55) * 11;
+                const ay2 = endPt.y - Math.sin(ang + 0.55) * 11;
+                html += `<polyline points="${ax1.toFixed(1)},${ay1.toFixed(1)} ${endPt.x.toFixed(1)},${endPt.y.toFixed(1)} ${ax2.toFixed(1)},${ay2.toFixed(1)}" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />`;
+            } else {
+                const endFill = isPartial ? 'rgba(245,158,11,0.28)' : 'rgba(34,197,94,0.28)';
+                const endStroke = isPartial ? '#f59e0b' : '#22c55e';
+                html += `<circle cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="7" fill="${endFill}" stroke="${endStroke}" stroke-width="2.5" />`;
+            }
             if (isPartial && hasTarget) {
                 const tx = meta.targetX * ts + half;
                 const ty = -meta.targetY * ts + half;
@@ -3100,9 +3119,12 @@
             if (route) {
                 angle = route.angle;
                 activePath = route.path;
+                activePathMeta = dirGoal.isRealTarget
+                    ? { isPartial: route.isPartial, targetX: dirGoal.x, targetY: dirGoal.y }
+                    : { isDirectionRay: true };
                 routeSummary = route.summary;
                 compassLabel = `${route.compass} ${route.detoured ? '↻' : ''}`.trim();
-                titleText = route.summary;
+                titleText = dirGoal.isRealTarget ? route.summary : `Head ${route.compass}`;
             }
         }
 
@@ -3266,6 +3288,13 @@
                             state.hazardTiles.clear();
                             state.doorTiles.clear();
                             state.visitedTiles.clear();
+                            state.activeWaypoint = null;
+                            state.activePath = null;
+                            state.activePathMeta = null;
+                            state.lastPromptText = '';
+                            state.lastNearbyEntries = [];
+                            state.dismissedPromptTexts.clear();
+                            state.dismissedCoords.clear();
                             clearTileMemoryDOM();
                         }
                         scheduleOverlays(null);
