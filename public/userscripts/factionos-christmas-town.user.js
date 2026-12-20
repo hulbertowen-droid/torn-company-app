@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.9.7
+// @version      1.9.8
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.9.7';
+    const SCRIPT_VERSION = '1.9.8';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -3042,8 +3042,7 @@
         if (!enabled || (!wp && !autoPills.length)) {
             if (banner) banner.classList.remove('cths-open');
             if (compass) compass.classList.remove('cths-open');
-            renderMapPathOverlay(null);
-            renderBreadcrumbOverlay();
+            scheduleOverlays(null, null);
             return;
         }
 
@@ -3284,6 +3283,7 @@
                 state.bumpBlockedTiles.delete(pk);
                 startObjectsObserver();
                 ingestMapGridData(mapData);
+                renderLootRangeOverlay();
                 renderGuidanceUI();
             }
         }
