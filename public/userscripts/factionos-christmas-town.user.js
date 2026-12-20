@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.9.6
+// @version      1.9.7
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.9.6';
+    const SCRIPT_VERSION = '1.9.7';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -163,6 +163,7 @@
         auto_track_nearest: { name: 'Auto-Track Nearest Chest / Item', def: 'no', group: 'Navigation & Smoothness' },
         visited_breadcrumbs: { name: 'Visited Breadcrumb Trail', def: 'yes', group: 'Navigation & Smoothness' },
         guard_sight_zones: { name: 'Guard Sight Zones', def: 'yes', group: 'Navigation & Smoothness' },
+        show_route_line: { name: 'Show Route / Guide Line on Map', def: 'yes', group: 'Navigation & Smoothness' },
         loot_range_box: { name: 'Loot Spawn Range Box (Follows Player)', def: 'yes', group: 'Navigation & Smoothness' },
         tile_memory: { name: 'Tile Memory (Fog-of-War Persistence)', def: 'yes', group: 'Navigation & Smoothness' },
         smooth_transitions: { name: 'Smooth Map & UI Transitions', def: 'yes', group: 'Navigation & Smoothness' },
@@ -273,6 +274,8 @@
         lootRangeRadius: 7,
         activeWaypoint: null,  // { kind: 'coord'|'dir'|'hint'|'warn', x?, y?, angle?, label, detail, pois?, selectedPoiIdx?, source }
         lastPromptText: '',
+        dismissedPromptTexts: new Set(),
+        dismissedCoords: new Set(),
         promptLog: [],         // Last 5 useful prompts/clues [{ label, detail, ts, kind }]
         promptLogOpen: false,
         promptExpandedOverride: false,
@@ -303,7 +306,9 @@
             itemScale: (parsed && parsed.itemScale) ? String(parsed.itemScale) : '2',
             tileMemoryOpacity: (parsed && parsed.tileMemoryOpacity) ? String(parsed.tileMemoryOpacity) : '1',
             guardSightRadius: (parsed && parsed.guardSightRadius) ? Number(parsed.guardSightRadius) : 1,
-            lootRangeRadius: (parsed && parsed.lootRangeRadius) ? Number(parsed.lootRangeRadius) : 7
+            lootRangeRadius: (parsed && parsed.lootRangeRadius) ? Number(parsed.lootRangeRadius) : 7,
+            lootRangeColor: (parsed && parsed.lootRangeColor) ? String(parsed.lootRangeColor) : '#38bdf8',
+            lootRangeOpacity: (parsed && parsed.lootRangeOpacity !== undefined) ? Number(parsed.lootRangeOpacity) : 0.4
         };
         for (const [key, cfg] of Object.entries(OPTION_SCHEMA)) {
             if (!prefs.checkbox[key]) prefs.checkbox[key] = cfg.def;
@@ -312,6 +317,7 @@
         state.prefs = prefs;
         state.guardSightRadius = prefs.guardSightRadius === 2 ? 2 : 1;
         state.lootRangeRadius = Math.max(4, Math.min(10, Number(prefs.lootRangeRadius) || 7));
+        state.prefs.lootRangeOpacity = Math.max(0.1, Math.min(1, Number.isFinite(prefs.lootRangeOpacity) ? prefs.lootRangeOpacity : 0.4));
         state.lastChirp = Number(gmGet('last_chirp', 0)) || 0;
         savePrefs();
     };
@@ -1647,6 +1653,14 @@
         }
     }
 
+    function hexToRgbTuple(hex, fallback = '56,189,248') {
+        const clean = String(hex || '').trim().replace('#', '');
+        const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+        if (!/^[0-9a-fA-F]{6}$/.test(full)) return fallback;
+        const n = parseInt(full, 16);
+        return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+    }
+
     function renderLootRangeOverlay() {
         const old = document.getElementById('cths-loot-range-svg');
         const enabled = state.prefs.checkbox.loot_range_box === 'yes';
@@ -1663,6 +1677,9 @@
         const size = (2 * r + 1) * ts;
         const span = 2 * r + 1;
         const tick = 14;
+        const rgb = hexToRgbTuple(state.prefs.lootRangeColor || '#38bdf8');
+        const op = Math.max(0.1, Math.min(1, Number.isFinite(Number(state.prefs.lootRangeOpacity)) ? Number(state.prefs.lootRangeOpacity) : 0.4));
+        const opStrong = Math.min(1, op * 1.65);
 
         let svg = old;
         if (!svg || svg.parentElement !== neg) {
@@ -1676,9 +1693,9 @@
         const x2 = bx + size;
         const y2 = by + size;
         svg.innerHTML = `
-            <rect x="${bx}" y="${by}" width="${size}" height="${size}" rx="4" fill="none" stroke="rgba(56,189,248,0.34)" stroke-width="1.5" stroke-dasharray="7 6" />
-            <path d="M ${bx} ${by + tick} V ${by} H ${bx + tick} M ${x2 - tick} ${by} H ${x2} V ${by + tick} M ${bx} ${y2 - tick} V ${y2} H ${bx + tick} M ${x2 - tick} ${y2} H ${x2} V ${y2 - tick}" fill="none" stroke="rgba(56,189,248,0.62)" stroke-width="2" />
-            <text x="${bx + 6}" y="${by + 12}" fill="rgba(56,189,248,0.65)" font-size="9.5" font-weight="600" font-family="system-ui, sans-serif">Loot view ${span}×${span}</text>
+            <rect x="${bx}" y="${by}" width="${size}" height="${size}" rx="4" fill="none" stroke="rgba(${rgb},${op.toFixed(2)})" stroke-width="1.5" stroke-dasharray="7 6" />
+            <path d="M ${bx} ${by + tick} V ${by} H ${bx + tick} M ${x2 - tick} ${by} H ${x2} V ${by + tick} M ${bx} ${y2 - tick} V ${y2} H ${bx + tick} M ${x2 - tick} ${y2} H ${x2} V ${y2 - tick}" fill="none" stroke="rgba(${rgb},${opStrong.toFixed(2)})" stroke-width="2" />
+            <text x="${bx + 6}" y="${by + 12}" fill="rgba(${rgb},${opStrong.toFixed(2)})" font-size="9.5" font-weight="600" font-family="system-ui, sans-serif">Loot view ${span}×${span}</text>
         `;
     }
 
@@ -1791,6 +1808,10 @@
 
     function renderMapPathOverlay(path, meta = null) {
         const old = document.getElementById('cths-path-svg');
+        if (state.prefs.checkbox.show_route_line !== 'yes') {
+            if (old) old.remove();
+            return;
+        }
         const hasTarget = meta && typeof meta.targetX === 'number' && typeof meta.targetY === 'number';
         if ((!Array.isArray(path) || path.length < 2) && !hasTarget) {
             if (old) old.remove();
@@ -2972,12 +2993,22 @@
     }
 
     function setWaypoint(wp) {
+        if (wp && wp.kind === 'coord' && wp.source !== 'prompt') {
+            state.dismissedCoords.delete(`${wp.x},${wp.y}`);
+        }
         state.activeWaypoint = wp;
         if (wp && wp.source === 'prompt') pushPromptLog(wp);
         renderGuidanceUI();
     }
 
-    function clearWaypoint() {
+    function clearWaypoint(recordDismiss = false) {
+        const prev = state.activeWaypoint;
+        if (recordDismiss && prev) {
+            if (prev.detail) state.dismissedPromptTexts.add(String(prev.detail).replace(/\s+/g, ' ').trim());
+            if (prev.kind === 'coord' && prev.source === 'prompt' && prev.x !== undefined && prev.y !== undefined) {
+                state.dismissedCoords.add(`${prev.x},${prev.y}`);
+            }
+        }
         state.activeWaypoint = null;
         renderGuidanceUI();
     }
@@ -2987,9 +3018,11 @@
         const clean = String(text || '').replace(/\s+/g, ' ').trim();
         if (!clean || clean === state.lastPromptText) return;
         state.lastPromptText = clean;
+        if (state.dismissedPromptTexts.has(clean)) return;
 
         const parsed = parsePromptGuidance(clean, state.lastMoveVec);
         if (parsed) {
+            if (parsed.kind === 'coord' && state.dismissedCoords.has(`${parsed.x},${parsed.y}`)) return;
             // Keep an active coordinate waypoint locked until arrived or replaced by another coordinate
             if (state.activeWaypoint && state.activeWaypoint.kind === 'coord' && parsed.kind !== 'coord') {
                 pushPromptLog(parsed);
@@ -3839,7 +3872,7 @@
             }
         });
         hud.querySelector('#cths-guidance-banner').addEventListener('click', (e) => {
-            if (e.target.closest('.cths-guide-close')) { clearWaypoint(); return; }
+            if (e.target.closest('.cths-guide-close')) { clearWaypoint(true); return; }
             const autoChip = e.target.closest('.cths-auto-chip');
             if (autoChip) {
                 const ax = Number(autoChip.dataset.ax);
@@ -4205,6 +4238,9 @@
         const curMemOp = String(state.prefs.tileMemoryOpacity || '1');
         const curGuardRad = String(state.guardSightRadius === 2 ? 2 : 1);
         const curLootRad = String(state.lootRangeRadius || 7);
+        const curLootColor = String(state.prefs.lootRangeColor || '#38bdf8');
+        const curLootOp = Math.max(0.1, Math.min(1, Number.isFinite(Number(state.prefs.lootRangeOpacity)) ? Number(state.prefs.lootRangeOpacity) : 0.4));
+        const curLootOpPct = Math.round(curLootOp * 100);
         const scaleRowHtml = `
             <div class="cths-pref-group">
                 <h4>Map Display</h4>
@@ -4246,6 +4282,18 @@
                             <option value="7" ${curLootRad === '7' ? 'selected' : ''}>7 tiles (15×15)</option>
                             <option value="8" ${curLootRad === '8' ? 'selected' : ''}>8 tiles (17×17)</option>
                         </select>
+                    </div>
+                </label>
+                <label class="cths-pref-row">
+                    <span>Loot View Color</span>
+                    <div class="cths-pref-inputs">
+                        <input type="color" id="cths-loot-color-input" value="${escapeHtml(curLootColor)}" />
+                    </div>
+                </label>
+                <label class="cths-pref-row">
+                    <span>Loot View Opacity (<span id="cths-loot-op-val">${curLootOpPct}%</span>)</span>
+                    <div class="cths-pref-inputs">
+                        <input type="range" id="cths-loot-opacity-input" min="0.1" max="1" step="0.05" value="${curLootOp.toFixed(2)}" style="width:110px;accent-color:#38bdf8;" />
                     </div>
                 </label>
                 <div class="cths-pref-row" style="align-items:center;">
@@ -4378,6 +4426,23 @@
                 renderLootRangeOverlay();
             });
         }
+        const liveLootColor = modal.querySelector('#cths-loot-color-input');
+        if (liveLootColor) {
+            liveLootColor.addEventListener('input', () => {
+                state.prefs.lootRangeColor = liveLootColor.value;
+                renderLootRangeOverlay();
+            });
+        }
+        const liveLootOp = modal.querySelector('#cths-loot-opacity-input');
+        const liveLootOpVal = modal.querySelector('#cths-loot-op-val');
+        if (liveLootOp) {
+            liveLootOp.addEventListener('input', () => {
+                const op = Math.max(0.1, Math.min(1, Number(liveLootOp.value) || 0.4));
+                state.prefs.lootRangeOpacity = op;
+                if (liveLootOpVal) liveLootOpVal.textContent = `${Math.round(op * 100)}%`;
+                renderLootRangeOverlay();
+            });
+        }
         const tmStatsEl = modal.querySelector('#cths-tm-stats');
         const refreshTmStats = () => {
             if (!tmStatsEl) return;
@@ -4419,6 +4484,10 @@
                 state.prefs.lootRangeRadius = r;
                 state.lootRangeRadius = r;
             }
+            const lootColorEl = modal.querySelector('#cths-loot-color-input');
+            if (lootColorEl) state.prefs.lootRangeColor = lootColorEl.value;
+            const lootOpEl = modal.querySelector('#cths-loot-opacity-input');
+            if (lootOpEl) state.prefs.lootRangeOpacity = Math.max(0.1, Math.min(1, Number(lootOpEl.value) || 0.4));
             savePrefs();
             injectDynamicStyles();
             refreshAllHighlights();
