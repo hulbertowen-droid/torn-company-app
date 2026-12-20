@@ -794,7 +794,7 @@
         state.mapPois = nextMapPois;
     }
 
-    const GUARD_SPRITE_RX = /\b(elf|guard|grinch|police|officer|enemy|monster|patrol|santa_evil|krampus|skeleton|slime|goose|navidad|cop)\b/i;
+    const GUARD_SPRITE_RX = /(?:^|[^a-z])(elf|guard|grinch|police|officer|enemy|monster|patrol|santa_evil|krampus|skeleton|slime|goose|navidad|cop)(?:[^a-z]|$)/i;
 
     function scanDomGuardSprites() {
         const found = [];
