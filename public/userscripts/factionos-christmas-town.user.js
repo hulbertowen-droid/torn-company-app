@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.7.0
+// @version      1.7.1
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.7.0';
+    const SCRIPT_VERSION = '1.7.1';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -239,6 +239,7 @@
         lastMoveAttempt: null, // { dx, dy, fromX, fromY, ts }
         blockedTiles: new Set(),
         walkableTiles: new Set(),
+        roadTiles: new Set(),
         hazardTiles: new Set(),
         guardSightTiles: new Set(),
         doorTiles: new Set(),
@@ -613,9 +614,9 @@
                 const nk = key(nx, ny);
                 if (closed.has(nk)) continue;
                 if (!(nx === goalX && ny === goalY) && !isPassable(nx, ny)) continue;
-                // Strongly prefer avoiding hazard/alarm/guard tiles (+12 penalty) unless no safe path exists
+                // Strongly prefer streets/sidewalks (0.7) and avoid hazard/alarm/guard tiles (13)
                 const isDanger = state.hazardTiles.has(nk) || state.guardSightTiles.has(nk);
-                const stepCost = isDanger ? 13 : 1;
+                const stepCost = isDanger ? 13 : (state.roadTiles && state.roadTiles.has(nk) ? 0.7 : 1);
                 const tentG = cg + stepCost;
                 if (tentG < (gScore.get(nk) ?? Infinity)) {
                     cameFrom.set(nk, ck);
@@ -777,6 +778,7 @@
             }
         }
         state.lastMapDataKeys = Object.keys(mapData);
+        scanDomWorldTerrain();
         const domGuards = scanDomGuardSprites();
         for (const dg of domGuards) {
             if (!nextGuards.some((g) => g.x === dg.x && g.y === dg.y)) nextGuards.push(dg);
@@ -827,6 +829,53 @@
             }
         }
         return found;
+    }
+
+    function scanDomWorldTerrain() {
+        if (!state.playerPos) return;
+        const world = document.querySelector('#christmastownroot #world');
+        if (!world) return;
+        const playerEl = world.querySelector('.ct-user:not(.npc)');
+        if (!playerEl) return;
+        const originX = parseFloat(playerEl.style.left) || 0;
+        const originY = parseFloat(playerEl.style.top) || 0;
+        const ts = state.tileSize || 30;
+        const ROAD_RX = /\b(road|street|sidewalk|pavement|asphalt|crosswalk|cobble|brick|path|walkway|floor|carpet)\b/i;
+        const WALL_RX = /\b(fence|wall|house|building|roof|pine|tree|bush|hedge|statue|fountain|boulder|rock|bench|lamp|pole|display|bookcase|shelf|counter|desk|table|cart|trolley|car|truck|van|pond|water|river|lake)\b/i;
+
+        const nodes = world.querySelectorAll('img, [style*="background-image"]');
+        for (let i = 0; i < nodes.length; i++) {
+            const el = nodes[i];
+            if (el.closest?.('.ct-user') || el.closest?.('.items-layer')) continue;
+            const bg = (el.style && el.style.backgroundImage) || '';
+            const hint = `${el.getAttribute?.('src') || ''} ${bg} ${el.getAttribute?.('alt') || ''} ${el.className || ''}`;
+            const isRoad = ROAD_RX.test(hint);
+            const isWall = !isRoad && WALL_RX.test(hint);
+            if (!isRoad && !isWall) continue;
+
+            const host = (el.style && el.style.left) ? el : (el.closest?.('[style*="left"]') || el);
+            const lx = parseFloat(host.style?.left);
+            const ty = parseFloat(host.style?.top);
+            if (!Number.isFinite(lx) || !Number.isFinite(ty)) continue;
+
+            const tx = state.playerPos.x + Math.round((lx - originX) / ts);
+            const tyCoord = state.playerPos.y - Math.round((ty - originY) / ts);
+            if (tx === state.playerPos.x && tyCoord === state.playerPos.y) continue;
+            if (Math.abs(tx - state.playerPos.x) > 20 || Math.abs(tyCoord - state.playerPos.y) > 20) continue;
+
+            const k = `${tx},${tyCoord}`;
+            if (isRoad) {
+                state.roadTiles.add(k);
+                state.walkableTiles.add(k);
+            } else if (isWall) {
+                // Only mark as blocked if it's a single-tile solid object (not giant multi-tile backdrop)
+                const w = el.offsetWidth || ts;
+                const h = el.offsetHeight || ts;
+                if (w <= ts * 1.6 && h <= ts * 1.6 && !state.roadTiles.has(k)) {
+                    state.blockedTiles.add(k);
+                }
+            }
+        }
     }
 
     function renderGuardSightOverlay() {
@@ -1041,6 +1090,26 @@
         };
     }
 
+    function summarizeCoordHint(text, tx, ty) {
+        const l = String(text || '').toLowerCase();
+        const hasKey = /\bkeys?\b/.test(l);
+        const hasNote = /\b(paper|note|scrap|slip|card|letter|message|scroll|clue|numbers?)\b/.test(l);
+        if (hasKey && hasNote) return `🔑 Key note → (${tx}, ${ty})`;
+        if (hasKey) return `🔑 Key → (${tx}, ${ty})`;
+        if (/\b(chest|box|crate|safe|vault)\b/.test(l)) return `🧰 Chest → (${tx}, ${ty})`;
+        if (/\b(snowglobe|globe)\b/.test(l)) return `🔮 Snowglobe → (${tx}, ${ty})`;
+        if (/\b(gift|present)\b/.test(l)) return `🎁 Gift → (${tx}, ${ty})`;
+        if (/\b(dvd|tape|disc|video)\b/.test(l)) return `📀 DVD → (${tx}, ${ty})`;
+        if (/\b(elf|santa|officer|guard|npc)\b/.test(l)) return `🧝 NPC clue → (${tx}, ${ty})`;
+        if (/\b(bookcase|bookshelf|shelf|piano|switch|lever|button|console|computer|door|gate)\b/.test(l)) {
+            const m = l.match(/\b(bookcase|bookshelf|piano|switch|lever|button|console|computer|door|gate)\b/);
+            const w = m ? m[1].charAt(0).toUpperCase() + m[1].slice(1) : 'Object';
+            return `🔍 ${w} → (${tx}, ${ty})`;
+        }
+        if (hasNote) return `📝 Note → (${tx}, ${ty})`;
+        return `📍 (${tx}, ${ty})`;
+    }
+
     function parsePromptGuidance(rawText, lastMoveVec = null) {
         const text = String(rawText || '').replace(/\s+/g, ' ').trim();
         if (!text || text.length < 4) return null;
@@ -1049,23 +1118,25 @@
             return null;
         }
 
-        // 1. Explicit Coordinates
+        // 1. Explicit Coordinates (including quoted "67, 441", parenthesized (49, 72), "numbers 67, 441", x:14 y:-22)
         const coordPatterns = [
-            /(?:x\s*[:=]\s*(-?\d+)\s*[,;\s]+y\s*[:=]\s*(-?\d+))/i,
+            /(?:x\s*[:=]\s*(-?\d{1,3})\s*[,;\s]+y\s*[:=]\s*(-?\d{1,3}))/i,
             /[\(\[]\s*(-?\d{1,3})\s*,\s*(-?\d{1,3})\s*[\)\]]/,
-            /\b(?:at|to|near|coords?|coordinates?|position|location|spot|head to|go to)\s*[:=]?\s*(-?\d{1,3})\s*,\s*(-?\d{1,3})\b/i
+            /["'“”‘’]\s*(-?\d{1,3})\s*,\s*(-?\d{1,3})\s*["'“”‘’]/,
+            /\b(?:at|to|near|coords?|coordinates?|position|location|spot|head to|go to|numbers?|reads?|says?|written|mark(?:ed)?|labelled|labeled)\s*(?:are|is|:|=)?\s*["'“”‘’]?\s*(-?\d{1,3})\s*,\s*(-?\d{1,3})\b/i,
+            /\b(-?\d{1,3})\s*,\s*(-?\d{1,3})\b/
         ];
         for (const rx of coordPatterns) {
             const m = text.match(rx);
             if (m) {
                 const tx = Number(m[1]);
                 const ty = Number(m[2]);
-                if (!Number.isNaN(tx) && !Number.isNaN(ty)) {
+                if (!Number.isNaN(tx) && !Number.isNaN(ty) && Math.abs(tx) <= 600 && Math.abs(ty) <= 600) {
                     return {
                         kind: 'coord',
                         x: tx,
                         y: ty,
-                        label: `Go to (${tx}, ${ty})`,
+                        label: summarizeCoordHint(text, tx, ty),
                         detail: text,
                         source: 'prompt'
                     };
@@ -2060,6 +2131,11 @@
 
         const parsed = parsePromptGuidance(clean, state.lastMoveVec);
         if (parsed) {
+            // Keep an active coordinate waypoint locked until arrived or replaced by another coordinate
+            if (state.activeWaypoint && state.activeWaypoint.kind === 'coord' && parsed.kind !== 'coord') {
+                pushPromptLog(parsed);
+                return;
+            }
             setWaypoint(parsed);
         }
     }
@@ -2103,11 +2179,14 @@
                     activePath = route.path;
                     routeSummary = route.summary;
                     compassLabel = `${route.compass} · ${route.path.length - 1}t`;
-                    titleText = route.detoured ? `${route.summary}` : `${wp.label} · ${route.summary}`;
+                    titleText = `${wp.label} · ${route.summary}`;
                 } else {
                     angle = b.angle;
                     compassLabel = `${b.compass} · ${b.manhattan}t`;
-                    titleText = `${wp.label} · ${b.compass}`;
+                    const legsFallback = [];
+                    if (b.dy !== 0) legsFallback.push(`${b.dy > 0 ? 'N' : 'S'} ${Math.abs(b.dy)}`);
+                    if (b.dx !== 0) legsFallback.push(`${b.dx > 0 ? 'E' : 'W'} ${Math.abs(b.dx)}`);
+                    titleText = `${wp.label} · ${legsFallback.join(' → ')}`;
                 }
             }
         } else if (wp && wp.angle !== null && state.playerPos) {
@@ -2269,6 +2348,7 @@
                     } else if (jump > 3) {
                         state.blockedTiles.clear();
                         state.walkableTiles.clear();
+                        state.roadTiles.clear();
                         state.hazardTiles.clear();
                         state.guardSightTiles.clear();
                         state.guardPositions = [];
@@ -3994,7 +4074,7 @@
                 max-height: none !important;
                 min-height: 0 !important;
                 overflow: hidden !important;
-                padding: 8px 76px 8px 12px !important;
+                padding: 8px 96px 8px 12px !important;
                 background-image: none !important;
                 position: relative !important;
             }
