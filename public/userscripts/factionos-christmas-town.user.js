@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.6.1
+// @version      1.7.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.6.1';
+    const SCRIPT_VERSION = '1.7.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -257,6 +257,11 @@
         promptLogOpen: false,
         promptExpandedOverride: false,
         inInteractiveStatus: false,
+        recentLoot: [],
+        sessionLootCount: 0,
+        sessionLootValue: 0,
+        lastLootSig: '',
+        lastLootTs: 0,
         hangman: { list: [], chars: new Set(), len: null },
         itemObserver: null,
         statusObserver: null,
@@ -274,7 +279,8 @@
         }
         const prefs = {
             checkbox: (parsed && parsed.checkbox) ? { ...parsed.checkbox } : {},
-            color: (parsed && parsed.color) ? { ...parsed.color } : {}
+            color: (parsed && parsed.color) ? { ...parsed.color } : {},
+            itemScale: (parsed && parsed.itemScale) ? String(parsed.itemScale) : '2'
         };
         for (const [key, cfg] of Object.entries(OPTION_SCHEMA)) {
             if (!prefs.checkbox[key]) prefs.checkbox[key] = cfg.def;
@@ -1616,6 +1622,17 @@
         }
     }
 
+    function getItemMetaLookup(id) {
+        try {
+            const raw = localStorage.getItem('ctHelperItemInfo');
+            if (!raw) return null;
+            const items = JSON.parse(raw).items || {};
+            return items[String(id)] || null;
+        } catch (_) {
+            return null;
+        }
+    }
+
     function recordPrizeIds(ids) {
         if (!ids || !ids.length) return;
         const savedData = getRecordedPrizes();
@@ -1625,6 +1642,104 @@
             savedData.items[k] = (savedData.items[k] || 0) + 1;
         }
         localStorage.setItem('ctHelperFound', JSON.stringify(savedData));
+    }
+
+    function recordLootDrop(sourceLabel, rawItems, dedupKey = '') {
+        if (!Array.isArray(rawItems) || !rawItems.length) return;
+        const now = Date.now();
+        const sig = dedupKey || `${sourceLabel}|${rawItems.map((i) => `${i.id || i.name}x${i.qty || 1}`).join(',')}`;
+        if (sig === state.lastLootSig && (now - state.lastLootTs) < 4000) return;
+        state.lastLootSig = sig;
+        state.lastLootTs = now;
+
+        const idsToPersist = [];
+        const items = [];
+        let totalValue = 0;
+        let totalQty = 0;
+
+        for (const r of rawItems) {
+            const id = r.id ? String(r.id) : '';
+            const qty = Math.max(1, Number(r.qty) || 1);
+            const meta = id ? getItemMetaLookup(id) : null;
+            const name = r.name || meta?.name || (id ? `Item #${id}` : 'Mystery Item');
+            const unitValue = Number(meta?.value || r.unitValue || 0);
+            const imgUrl = r.imgUrl || (id ? `/images/items/${id}/medium.png` : '');
+            if (id) {
+                for (let q = 0; q < qty; q++) idsToPersist.push(id);
+            }
+            totalValue += unitValue * qty;
+            totalQty += qty;
+            items.push({ id, name, qty, unitValue, imgUrl });
+        }
+
+        if (idsToPersist.length) recordPrizeIds(idsToPersist);
+        state.sessionLootCount += totalQty;
+        state.sessionLootValue += totalValue;
+        state.recentLoot.unshift({ sourceLabel, items, totalValue, ts: now });
+        if (state.recentLoot.length > 5) state.recentLoot.length = 5;
+        renderLootBar(true);
+    }
+
+    function renderLootBar(flash = false) {
+        const bar = document.getElementById('cths-loot-bar');
+        if (!bar) return;
+        if (!state.recentLoot.length) {
+            bar.classList.remove('cths-open');
+            bar.innerHTML = '';
+            return;
+        }
+        const latest = state.recentLoot[0];
+        const itemsHtml = latest.items.map((it) => {
+            const thumb = it.imgUrl ? `<img class="cths-loot-thumb" src="${escapeHtml(it.imgUrl)}" alt="" />` : '';
+            const qtyStr = it.qty > 1 ? ` ×${formatNumber(it.qty)}` : '';
+            const valStr = it.unitValue > 0 ? ` <span class="cths-loot-val">$${formatNumber(it.unitValue * it.qty)}</span>` : '';
+            return `<span class="cths-loot-chip">${thumb}<strong>${escapeHtml(it.name)}${qtyStr}</strong>${valStr}</span>`;
+        }).join('');
+        const chestTot = (latest.items.length > 1 && latest.totalValue > 0)
+            ? `<span class="cths-loot-total">Total: $${formatNumber(latest.totalValue)}</span>`
+            : '';
+        const historyHtml = state.recentLoot.slice(1).map((d) => {
+            const names = d.items.map((it) => `${it.name}${it.qty > 1 ? ` ×${it.qty}` : ''}`).join(', ');
+            const val = d.totalValue > 0 ? ` ($${formatNumber(d.totalValue)})` : '';
+            return `<span class="cths-loot-prev">${escapeHtml(d.sourceLabel)}: ${escapeHtml(names)}${val}</span>`;
+        }).join('');
+
+        bar.innerHTML = `
+            <div class="cths-loot-main">
+                <div class="cths-loot-left">
+                    <span class="cths-loot-src">${escapeHtml(latest.sourceLabel)}</span>
+                    ${itemsHtml}
+                    ${chestTot}
+                </div>
+                <div class="cths-loot-right">
+                    <span class="cths-loot-session">Session: ${formatNumber(state.sessionLootCount)} item${state.sessionLootCount === 1 ? '' : 's'} · $${formatNumber(state.sessionLootValue)}</span>
+                    <button type="button" class="cths-loot-clear" id="cths-loot-clear" title="Clear session loot bar">✕</button>
+                </div>
+            </div>
+            ${historyHtml ? `<div class="cths-loot-hist">${historyHtml}</div>` : ''}
+        `;
+        bar.classList.add('cths-open');
+        if (flash) {
+            bar.classList.remove('cths-loot-flash');
+            void bar.offsetWidth;
+            bar.classList.add('cths-loot-flash');
+        }
+    }
+
+    function mapPrizesToLoot(prizes) {
+        if (!Array.isArray(prizes)) return [];
+        const out = [];
+        for (const p of prizes) {
+            if (p && p.category === 'tornItems') {
+                out.push({
+                    id: p.type,
+                    name: p.name || '',
+                    qty: Number(p.amount || p.qty || p.quantity || 1),
+                    imgUrl: p.image?.url || (p.type ? `/images/items/${p.type}/medium.png` : '')
+                });
+            }
+        }
+        return out;
     }
 
     function fetchItemMetadataIfStale() {
@@ -2081,8 +2196,12 @@
             handleMiniGameData(data, reqBody);
         } else if (isOpenChest) {
             if (data.status === 'success' && Array.isArray(data.prizes)) {
-                const ids = data.prizes.filter((p) => p.category === 'tornItems').map((p) => p.type);
-                recordPrizeIds(ids);
+                const bodyStr = typeof reqBody === 'string' ? reqBody : '';
+                const isCombo = /combo|combination/i.test(url + bodyStr + (data.message || ''));
+                const items = mapPrizesToLoot(data.prizes);
+                if (items.length) {
+                    recordLootDrop(isCombo ? '🔐 Combo Chest' : '🧰 Chest', items);
+                }
             }
         }
     }
@@ -2229,18 +2348,18 @@
             updateRateBonusesUI();
         }
 
-        // 4. Loot recording
-        const foundIds = [];
-        if (mapData.trigger?.item && mapData.trigger.message?.includes('You find')) {
-            const match = (mapData.trigger.item.image?.url || '').match(/\/images\/items\/(\d+)\//);
-            if (match) foundIds.push(match[1]);
+        // 4. Loot recording (Gifts, Cell Events, NPCs)
+        if (mapData.trigger?.item && /you find/i.test(mapData.trigger.message || '')) {
+            const imgUrl = mapData.trigger.item.image?.url || '';
+            const match = imgUrl.match(/\/images\/items\/(\d+)\//);
+            const nameMatch = String(mapData.trigger.message || '').match(/you find (?:an?|the|\d+x?)\s+([^.!?\n]+)/i);
+            const name = nameMatch ? nameMatch[1].trim() : (mapData.trigger.item.name || '');
+            recordLootDrop('🎁 Gift', [{ id: match ? match[1] : '', name, qty: 1, imgUrl }], `gift|${mapData.trigger.message}`);
         }
         if (Array.isArray(mapData.cellEvent?.prizes)) {
-            for (const p of mapData.cellEvent.prizes) {
-                if (p.category === 'tornItems') foundIds.push(p.type);
-            }
+            const npcItems = mapPrizesToLoot(mapData.cellEvent.prizes);
+            if (npcItems.length) recordLootDrop('🎅 NPC', npcItems);
         }
-        if (foundIds.length) recordPrizeIds(foundIds);
 
         // 5. Refresh highlights on next animation frame
         if (!state.itemObserver) startItemObserver();
@@ -2249,8 +2368,8 @@
 
     function handleMiniGameData(data, rawBody) {
         if (Array.isArray(data.prizes)) {
-            const ids = data.prizes.filter((p) => p.category === 'tornItems').map((p) => p.type);
-            recordPrizeIds(ids);
+            const mgItems = mapPrizesToLoot(data.prizes);
+            if (mgItems.length) recordLootDrop('🎮 Minigame', mgItems);
         }
 
         let body = null;
@@ -2417,6 +2536,7 @@
         document.documentElement.classList.toggle('cths-smooth-on', smoothOn);
         document.documentElement.classList.toggle('cths-compact-prompt', shouldCompact);
         document.documentElement.classList.toggle('cths-fog-on', fogOn && !isItemsRoute);
+        document.documentElement.style.setProperty('--cths-item-scale', String(state.prefs.itemScale || '2'));
 
         if (wrap) {
             wrap.classList.toggle('wb-extended', exOn);
@@ -2609,6 +2729,7 @@
                 </div>
             </div>
             <div id="cths-guidance-banner" class="cths-guidance-banner"></div>
+            <div id="cths-loot-bar" class="cths-loot-bar"></div>
             <div class="cths-nav-toolbar">
                 <form id="cths-manual-wp-form" class="cths-wp-form" autocomplete="off">
                     <span class="cths-wp-lbl">Waypoint:</span>
@@ -2730,6 +2851,14 @@
             }
         });
 
+        hud.querySelector('#cths-loot-bar').addEventListener('click', (e) => {
+            if (e.target.closest('#cths-loot-clear')) {
+                state.recentLoot = [];
+                state.sessionLootCount = 0;
+                state.sessionLootValue = 0;
+                renderLootBar(false);
+            }
+        });
         hud.querySelector('#cths-guidance-banner').addEventListener('click', (e) => {
             if (e.target.closest('.cths-guide-close')) { clearWaypoint(); return; }
             const autoChip = e.target.closest('.cths-auto-chip');
@@ -3092,6 +3221,23 @@
             return `<div class="cths-pref-group"><h4>${escapeHtml(group)}</h4>${rows}</div>`;
         }).join('');
 
+        const curScale = String(state.prefs.itemScale || '2');
+        const scaleRowHtml = `
+            <div class="cths-pref-group">
+                <h4>Map Display</h4>
+                <label class="cths-pref-row">
+                    <span>Map Icon Size (Gifts / Chests / Keys)</span>
+                    <div class="cths-pref-inputs">
+                        <select id="cths-item-scale-select" style="background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:3px 6px;font-size:12px;">
+                            <option value="1" ${curScale === '1' ? 'selected' : ''}>1.0x Normal</option>
+                            <option value="1.6" ${curScale === '1.6' ? 'selected' : ''}>1.6x Large</option>
+                            <option value="2" ${curScale === '2' ? 'selected' : ''}>2.0x Huge</option>
+                            <option value="2.4" ${curScale === '2.4' ? 'selected' : ''}>2.4x Massive</option>
+                        </select>
+                    </div>
+                </label>
+            </div>
+        `;
         modal.innerHTML = `
             <div class="cths-modal-card">
                 <div class="cths-modal-header">
@@ -3099,7 +3245,7 @@
                     <button type="button" id="cths-modal-close">✕</button>
                 </div>
                 <div class="cths-rate-bonus">Spawn Bonus: ${state.spawnRate}%  |  Speed Bonus: ${state.speedRate}%</div>
-                <div class="cths-modal-body">${groupsHtml}</div>
+                <div class="cths-modal-body">${scaleRowHtml}${groupsHtml}</div>
                 <div class="cths-modal-footer">
                     <span id="cths-modal-msg"></span>
                     <div>
@@ -3155,6 +3301,8 @@
             modal.querySelectorAll('input[data-color]').forEach((col) => {
                 state.prefs.color[col.dataset.color] = col.value;
             });
+            const scaleSel = modal.querySelector('#cths-item-scale-select');
+            if (scaleSel) state.prefs.itemScale = scaleSel.value;
             savePrefs();
             injectDynamicStyles();
             refreshAllHighlights();
@@ -3746,9 +3894,83 @@
                 background-image: none !important;
                 padding: 0 !important;
             }
+            /* === LIVE TOP LOOT DROP BAR === */
+            .cths-loot-bar {
+                display: none;
+                flex-direction: column;
+                gap: 4px;
+                padding: 7px 10px;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+                background: rgba(16, 185, 129, 0.14);
+                color: #ecfdf5;
+                font-size: 12px;
+            }
+            .cths-loot-bar.cths-open { display: flex; }
+            .cths-loot-bar.cths-loot-flash { animation: cths-loot-flash 0.6s ease-out; }
+            @keyframes cths-loot-flash {
+                0% { background: rgba(74, 222, 128, 0.45); }
+                100% { background: rgba(16, 185, 129, 0.14); }
+            }
+            body:not(.dark-mode) .cths-loot-bar { color: #064e3b; }
+            .cths-loot-main {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                flex-wrap: wrap;
+            }
+            .cths-loot-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+            .cths-loot-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+            .cths-loot-src { font-weight: 800; font-size: 11px; white-space: nowrap; }
+            .cths-loot-chip {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                padding: 2px 7px;
+                border-radius: 999px;
+                background: rgba(0, 0, 0, 0.22);
+                border: 1px solid rgba(74, 222, 128, 0.35);
+                font-size: 11.5px;
+                white-space: nowrap;
+            }
+            .cths-loot-thumb { width: 18px; height: 18px; object-fit: contain; display: block; }
+            .cths-loot-val { color: #4ade80; font-weight: 700; }
+            body:not(.dark-mode) .cths-loot-val { color: #15803d; }
+            .cths-loot-total { font-size: 11px; font-weight: 800; color: #fde047; }
+            body:not(.dark-mode) .cths-loot-total { color: #b45309; }
+            .cths-loot-session {
+                font-size: 10.5px;
+                font-weight: 700;
+                padding: 2px 7px;
+                border-radius: 999px;
+                background: rgba(15, 23, 42, 0.45);
+                color: #d1fae5;
+                white-space: nowrap;
+            }
+            .cths-loot-clear {
+                background: transparent;
+                border: none;
+                color: inherit;
+                opacity: 0.7;
+                cursor: pointer;
+                font-size: 11px;
+                padding: 2px 4px;
+            }
+            .cths-loot-hist {
+                display: flex;
+                gap: 8px;
+                overflow-x: auto;
+                font-size: 10.5px;
+                opacity: 0.78;
+                white-space: nowrap;
+                padding-top: 2px;
+            }
+            .cths-loot-prev { flex-shrink: 0; }
+
             html.cths-compact-prompt .cths-prompt-col > div {
                 height: auto !important;
                 min-height: 0 !important;
+                overflow: hidden !important;
                 background-image: none !important;
             }
             .cths-poi-chip[data-poi-kind="guarded"] {
@@ -3769,9 +3991,9 @@
             }
             html.cths-compact-prompt #christmastownroot .status-area,
             html.cths-compact-prompt #christmastownroot [class*="statusArea"] {
-                max-height: 84px !important;
+                max-height: none !important;
                 min-height: 0 !important;
-                overflow-y: auto !important;
+                overflow: hidden !important;
                 padding: 8px 76px 8px 12px !important;
                 background-image: none !important;
                 position: relative !important;
@@ -4236,12 +4458,25 @@
         if (hlKeys.length) {
             rules.push(`
                 .items-layer .ct-item[data-cths-hl] {
+                    display: flex !important;
+                    align-items: center !important;
+                    justify-content: center !important;
                     overflow: visible !important;
+                    z-index: 25 !important;
+                }
+                .items-layer .ct-item[data-cths-hl] img {
+                    transform: scale(var(--cths-item-scale, 2)) !important;
+                    transform-origin: center center !important;
+                    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.85)) !important;
+                    pointer-events: none !important;
                 }
                 .items-layer .ct-item[data-cths-hl]::after {
                     content: "";
                     position: absolute;
-                    inset: -6px;
+                    top: 50%;
+                    left: 50%;
+                    width: 42px;
+                    height: 42px;
                     border-radius: 50%;
                     border: 4px solid var(--cths-hl-color, #e4e461);
                     pointer-events: none;
@@ -4249,8 +4484,8 @@
                     animation: cths-ring-pulse 1.8s ease-in-out infinite;
                 }
                 @keyframes cths-ring-pulse {
-                    0%, 100% { transform: scale(0.95); opacity: 0.78; }
-                    50% { transform: scale(1.65); opacity: 0.25; }
+                    0%, 100% { transform: translate3d(-50%, -50%, 0) scale(1); opacity: 0.85; }
+                    50% { transform: translate3d(-50%, -50%, 0) scale(1.45); opacity: 0.25; }
                 }
             `);
             for (const k of hlKeys) {
