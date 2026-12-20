@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.11.0
+// @version      1.12.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.11.0';
+    const SCRIPT_VERSION = '1.12.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -165,6 +165,8 @@
         guard_sight_zones: { name: 'Guard Sight Zones', def: 'yes', group: 'Navigation & Smoothness' },
         show_route_line: { name: 'Show Route / Guide Line on Map', def: 'yes', group: 'Navigation & Smoothness' },
         loot_range_box: { name: 'Loot Spawn Range Box (Follows Player)', def: 'yes', group: 'Navigation & Smoothness' },
+        joystick_unlocked: { name: 'Unlock Joystick Position (Drag to Move)', def: 'no', group: 'Navigation & Smoothness' },
+        debug_blocked_tiles: { name: 'Show Blocked Tiles (Debug)', def: 'no', group: 'Navigation & Smoothness' },
         tile_memory: { name: 'Tile Memory (Fog-of-War Persistence)', def: 'yes', group: 'Navigation & Smoothness' },
         smooth_transitions: { name: 'Smooth Map & UI Transitions', def: 'yes', group: 'Navigation & Smoothness' },
         chirp_alert_ct: { name: 'Chirp Alert on Item Found', def: 'no', group: 'Alerts' },
@@ -309,7 +311,13 @@
             guardSightRadius: (parsed && parsed.guardSightRadius) ? Number(parsed.guardSightRadius) : 1,
             lootRangeRadius: (parsed && parsed.lootRangeRadius) ? Number(parsed.lootRangeRadius) : 7,
             lootRangeColor: (parsed && parsed.lootRangeColor) ? String(parsed.lootRangeColor) : '#38bdf8',
-            lootRangeOpacity: (parsed && parsed.lootRangeOpacity !== undefined) ? Number(parsed.lootRangeOpacity) : 0.4
+            lootRangeOpacity: (parsed && parsed.lootRangeOpacity !== undefined) ? Number(parsed.lootRangeOpacity) : 0.4,
+            joystickPosMobile: (parsed && parsed.joystickPosMobile && Number.isFinite(parsed.joystickPosMobile.left) && Number.isFinite(parsed.joystickPosMobile.top))
+                ? { left: Number(parsed.joystickPosMobile.left), top: Number(parsed.joystickPosMobile.top) }
+                : null,
+            joystickPosDesktop: (parsed && parsed.joystickPosDesktop && Number.isFinite(parsed.joystickPosDesktop.left) && Number.isFinite(parsed.joystickPosDesktop.top))
+                ? { left: Number(parsed.joystickPosDesktop.left), top: Number(parsed.joystickPosDesktop.top) }
+                : null
         };
         for (const [key, cfg] of Object.entries(OPTION_SCHEMA)) {
             if (!prefs.checkbox[key]) prefs.checkbox[key] = cfg.def;
@@ -720,9 +728,10 @@
                 const nk = key(nx, ny);
                 if (closed.has(nk)) continue;
                 if (!(nx === goalX && ny === goalY) && !isPassable(nx, ny)) continue;
-                // Strongly prefer streets/sidewalks (0.7) and avoid hazard/alarm/guard tiles (13)
+                // Admissible costs >= 1.0 so Manhattan heuristic h NEVER overestimates (guarantees shortest valid path!)
                 const isDanger = state.hazardTiles.has(nk) || state.guardSightTiles.has(nk);
-                const stepCost = isDanger ? 13 : (state.roadTiles && state.roadTiles.has(nk) ? 0.7 : 1);
+                if (forbidHazards && isDanger) continue;
+                const stepCost = isDanger ? 13 : (state.roadTiles && state.roadTiles.has(nk) ? 1.0 : 1.04);
                 const tentG = cg + stepCost;
                 if (tentG < (gScore.get(nk) ?? Infinity)) {
                     cameFrom.set(nk, ck);
@@ -961,12 +970,12 @@
 
     // === TERRAIN, OBSTACLE & MULTI-LAYER TILE MEMORY CLASSIFIERS ===
     const ROAD_BLOCK_RX = /(?:^|[^a-z])road[\s_-]+blocks?(?:[^a-z]|$)/i;
-    const BASE_TERRAIN_RX = /(?:^|[^a-z])(ground|road(?!\s*block|_block|-block)|paths?|sidewalk|pavement|asphalt|tarmac|cobble|floor|carpet|grass|lawn|yard|park|field|meadow|courtyard|garden|plaza|dirt|soil|sand|concrete)(?:[^a-z]|$)/i;
+    const BASE_TERRAIN_RX = /(?:^|[^a-z])(ground|road(?!\s*block|_block|-block)|street|highway|avenue|lane|paths?|sidewalk|pavement|asphalt|tarmac|cobble|floor|carpet|grass|lawn|yard|park|field|meadow|courtyard|garden|plaza|dirt|soil|sand|concrete)(?:[^a-z]|$)/i;
     const SURFACE_OVERLAY_RX = /(?:^|[^a-z])(snow[\s_-]*patch(?:es)?|crosswalk|zebra|lines?|markings?|stripes?|arrows?|lighting|shadows?|footprints?|puddles?|decals?|tracks?)(?:[^a-z]|$)/i;
-    const WALKABLE_SURFACE_RX = /(?:^|\/|\b)(ground|road(?!\s*block)|street|avenue|intersection|junction|crossroad|crosswalk|zebra|curb|kerb|sidewalk|pavement|asphalt|tarmac|concrete|cobble|paths?|walkway|trail|floor|carpet|grass|lawn|snow|ice|rug|mat|plaza|square|bridge|stairs?|door|portal|exit|entrance|shadow|lighting|light|glow|footprint|line|marking|stripe|puddle|decal|track|patch)(?:\/|\b|$)/i;
-    const WALKABLE_EXCLUDE_RX = /(?:^|\/|\b)(road\s*block|wall|fence|fencing|picket|housing|house|building|vehicle|car|truck|tree|bush|bench|lamp|pole|statue|fountain|swing)(?:\/|\b|$)/i;
-    const ROAD_PREFER_RX = /(?:^|\/|\b)(road(?!\s*block)|paths?|sidewalk|pavement|asphalt|tarmac|crosswalk|zebra|street|avenue|intersection|junction|crossroad|walkway|trail)(?:\/|\b|$)/i;
-    const SOLID_OBSTACLE_RX = /(?:^|\/|\b)(wall|fence|fencing|picket|railing|hedge|barrier|barricade|road\s*block|bollard|housing|house|building|cottage|cabin|shop|store|garage|museum|grotto|roof|tree|pine|fir|spruce|bush|shrub|vehicle|car|truck|van|police|sleigh|cart|trolley|bench|statue|fountain|snowman|swing|playground|lamp|post|pole|pillar|column|crate|box|barrel|rock|boulder|water|pond|river|lake|canal|pool|trash|bin|dumpster|stall|booth|tent|table|desk|counter|shelf|bookcase|display|piano|chair|sofa|bed)(?:\/|\b|$)/i;
+    const WALKABLE_SURFACE_RX = /(?:^|\/|\b)(ground|road(?!\s*block)|street|highway|avenue|lane|intersection|junction|crossroad|crosswalk|zebra|curb|sidewalk|pavement|asphalt|tarmac|concrete|cobble|paths?|walkway|trail|floor|carpet|grass|lawn|snow|ice|rug|mat|plaza|bridge|stairs?|door|portal|exit|entrance|shadow|lighting|footprint|line|marking|stripe|puddle|decal|patch)(?:\/|\b|$)/i;
+    const WALKABLE_EXCLUDE_RX = /(?:^|\/|\b)(road\s*block|wall|fence|fencing|picket|housing|house|building|hospital|vehicle|car|truck|tree|bush|bench|lamp|pole|statue|fountain|swing)(?:\/|\b|$)/i;
+    const ROAD_PREFER_RX = /(?:^|\/|\b)(road(?!\s*block)|paths?|sidewalk|pavement|asphalt|tarmac|crosswalk|zebra|street|highway|avenue|lane|intersection|junction|crossroad|walkway|trail)(?:\/|\b|$)/i;
+    const SOLID_OBSTACLE_RX = /(?:^|\/|\b)(wall|fence|fencing|picket|railing|hedge|barrier|barricade|road\s*block|bollard|housing|house|building|hospital|cottage|cabin|shop|store|garage|museum|grotto|roof|tent|booth|stall|ornament|garland|wheel|tree|pine|fir|spruce|bush|shrub|vehicle|car|truck|van|police|sleigh|cart|trolley|bench|statue|fountain|snowman|swing|playground|lamp|post|pole|pillar|column|crate|box|barrel|rock|boulder|water|pond|river|lake|canal|pool|trash|bin|dumpster|table|desk|counter|shelf|bookcase|display|piano|chair|sofa|bed)(?:\/|\b|$)/i;
     const CANOPY_TRIM_RX = /(?:^|[^a-z])(tree|pine|fir|spruce|bush|lamp|post|pole)(?:[^a-z]|$)/i;
 
     function decodeSrcSafe(src) {
@@ -985,8 +994,10 @@
 
     function classifyTerrainObject(imgSrc) {
         const decoded = decodeSrcSafe(imgSrc);
-        // Strip area-prefix folders like "Area Santa's Grotto/" so area names don't falsely trigger building keywords
-        const stripped = decoded.replace(/\/area\s+[^/]+\//i, '/');
+        // Strip area-prefix folders like "Area Santa's Grotto/" or "Police Navidad/" so map names never falsely block roads
+        const stripped = decoded
+            .replace(/\/area\s+[^/]+\//i, '/')
+            .replace(/\/police\s+navidad\//i, '/');
         const norm = stripped.replace(/[_-]+/g, ' ');
         const isRoadBlock = ROAD_BLOCK_RX.test(norm);
         const isWalkable = !isRoadBlock && WALKABLE_SURFACE_RX.test(norm) && !WALKABLE_EXCLUDE_RX.test(norm);
@@ -1709,6 +1720,35 @@
         `;
     }
 
+    function renderBlockedDebugOverlay() {
+        const old = document.getElementById('cths-blocked-debug-svg');
+        const enabled = state.prefs.checkbox.debug_blocked_tiles === 'yes';
+        if (!enabled || !state.playerPos || !state.blockedTiles.size) {
+            if (old) old.remove();
+            return;
+        }
+        const neg = getNegLayer();
+        if (!neg) return;
+        const ts = state.tileSize || 30;
+        let svg = old;
+        if (!svg || svg.parentElement !== neg) {
+            if (old) old.remove();
+            svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.id = 'cths-blocked-debug-svg';
+            svg.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:43;';
+            neg.appendChild(svg);
+        }
+        const rects = [];
+        for (const bk of state.blockedTiles) {
+            const [bx, by] = bk.split(',').map(Number);
+            if (Math.abs(bx - state.playerPos.x) > 28 || Math.abs(by - state.playerPos.y) > 28) continue;
+            const sx = bx * ts;
+            const sy = -by * ts;
+            rects.push(`<rect x="${sx}" y="${sy}" width="${ts}" height="${ts}" fill="rgba(168,85,247,0.28)" stroke="rgba(192,132,252,0.55)" stroke-width="1" />`);
+        }
+        svg.innerHTML = rects.join('');
+    }
+
     function scheduleOverlays(path, meta = undefined) {
         state.activePath = path || null;
         if (meta !== undefined) state.activePathMeta = meta;
@@ -1719,6 +1759,7 @@
             updateTileMemoryLayer();
             renderLootRangeOverlay();
             renderGuardSightOverlay();
+            renderBlockedDebugOverlay();
             renderBreadcrumbOverlay();
             renderMapPathOverlay(state.activePath, state.activePathMeta);
         });
@@ -3895,8 +3936,15 @@
 
         const joyEl = document.getElementById('cths-joystick');
         if (joyEl) {
+            const unlocked = state.prefs.checkbox.joystick_unlocked === 'yes';
+            if (unlocked && !joyOn) {
+                localStorage.setItem('wb_ct_joystick', 'true');
+            }
+            const showJoy = (joyOn || unlocked) && !isItemsRoute;
             joyEl.style.display = '';
-            joyEl.classList.toggle('cths-open', joyOn && !isItemsRoute);
+            joyEl.classList.toggle('cths-open', showJoy);
+            joyEl.classList.toggle('cths-joy-unlocked', unlocked);
+            if (typeof applyJoystickPosition === 'function') applyJoystickPosition(joyEl);
         }
 
         const chestEl = document.getElementById('cths-chest-panel');
@@ -4279,11 +4327,47 @@
         }
     }
 
+    function getJoystickPosKey() {
+        return window.innerWidth <= 784 ? 'joystickPosMobile' : 'joystickPosDesktop';
+    }
+
+    function applyJoystickPosition(container) {
+        if (!container) return;
+        const pos = state.prefs && state.prefs[getJoystickPosKey()];
+        if (!pos || !Number.isFinite(pos.left) || !Number.isFinite(pos.top)) {
+            container.style.removeProperty('left');
+            container.style.removeProperty('top');
+            container.style.removeProperty('bottom');
+            container.style.removeProperty('right');
+            return;
+        }
+        const rect = container.getBoundingClientRect();
+        const w = rect.width || (window.innerWidth <= 784 ? 88 : 116);
+        const h = rect.height || (window.innerWidth <= 784 ? 88 : 116);
+        const maxL = Math.max(8, window.innerWidth - w - 8);
+        const maxT = Math.max(8, window.innerHeight - h - 8);
+        const cl = Math.max(8, Math.min(maxL, pos.left));
+        const ct = Math.max(8, Math.min(maxT, pos.top));
+        container.style.setProperty('left', `${Math.round(cl)}px`, 'important');
+        container.style.setProperty('top', `${Math.round(ct)}px`, 'important');
+        container.style.setProperty('bottom', 'auto', 'important');
+        container.style.setProperty('right', 'auto', 'important');
+    }
+
+    function resetJoystickPosition() {
+        const key = getJoystickPosKey();
+        state.prefs[key] = null;
+        savePrefs();
+        const joyEl = document.getElementById('cths-joystick');
+        if (joyEl) applyJoystickPosition(joyEl);
+    }
+
     function buildJoystick() {
         const container = document.createElement('div');
         container.id = 'cths-joystick';
         container.className = 'cths-joystick';
         container.innerHTML = `
+            <button type="button" id="cths-joy-lock-pill" class="cths-joy-lock-pill" aria-label="Lock joystick position">✥ Move · Lock</button>
             <div class="cths-joy-base">
                 <div class="cths-joy-ind cths-joy-up" data-dir="ArrowUp"></div>
                 <div class="cths-joy-ind cths-joy-down" data-dir="ArrowDown"></div>
@@ -4293,6 +4377,17 @@
             </div>
         `;
         document.body.appendChild(container);
+        applyJoystickPosition(container);
+
+        const lockPill = container.querySelector('#cths-joy-lock-pill');
+        if (lockPill) {
+            lockPill.addEventListener('click', (e) => {
+                e.stopPropagation();
+                state.prefs.checkbox.joystick_unlocked = 'no';
+                savePrefs();
+                applyUIState();
+            });
+        }
 
         const base = container.querySelector('.cths-joy-base');
         const stick = container.querySelector('.cths-joy-stick');
@@ -4302,6 +4397,9 @@
         const KEY_CODES = { ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39 };
         let activeKeys = new Set();
         let activePointerId = null;
+        let isMoveDragging = false;
+        let moveOffsetX = 0;
+        let moveOffsetY = 0;
         let centerX = 0;
         let centerY = 0;
 
@@ -4340,6 +4438,17 @@
         const release = () => {
             if (activePointerId === null) return;
             activePointerId = null;
+            if (isMoveDragging) {
+                isMoveDragging = false;
+                container.classList.remove('cths-dragging');
+                const rect = container.getBoundingClientRect();
+                state.prefs[getJoystickPosKey()] = {
+                    left: Math.round(rect.left),
+                    top: Math.round(rect.top)
+                };
+                savePrefs();
+                return;
+            }
             for (const k of activeKeys) dispatchKey(k, 'keyup');
             activeKeys.clear();
             stick.classList.remove('cths-dragging');
@@ -4351,6 +4460,15 @@
             e.preventDefault();
             activePointerId = e.pointerId;
             base.setPointerCapture?.(e.pointerId);
+            const cRect = container.getBoundingClientRect();
+            if (state.prefs.checkbox.joystick_unlocked === 'yes') {
+                isMoveDragging = true;
+                moveOffsetX = e.clientX - cRect.left;
+                moveOffsetY = e.clientY - cRect.top;
+                container.classList.add('cths-dragging');
+                return;
+            }
+            isMoveDragging = false;
             const rect = base.getBoundingClientRect();
             centerX = rect.left + rect.width / 2;
             centerY = rect.top + rect.height / 2;
@@ -4361,8 +4479,23 @@
         base.addEventListener('pointermove', (e) => {
             if (e.pointerId !== activePointerId) return;
             e.preventDefault();
+            if (isMoveDragging) {
+                const rect = container.getBoundingClientRect();
+                const w = rect.width || (window.innerWidth <= 784 ? 88 : 116);
+                const h = rect.height || (window.innerWidth <= 784 ? 88 : 116);
+                const maxL = Math.max(8, window.innerWidth - w - 8);
+                const maxT = Math.max(8, window.innerHeight - h - 8);
+                const left = Math.max(8, Math.min(maxL, e.clientX - moveOffsetX));
+                const top = Math.max(8, Math.min(maxT, e.clientY - moveOffsetY));
+                container.style.setProperty('left', `${Math.round(left)}px`, 'important');
+                container.style.setProperty('top', `${Math.round(top)}px`, 'important');
+                container.style.setProperty('bottom', 'auto', 'important');
+                container.style.setProperty('right', 'auto', 'important');
+                return;
+            }
             updateFromCoords(e.clientX, e.clientY);
         });
+        window.addEventListener('resize', () => applyJoystickPosition(container), { passive: true });
         base.addEventListener('pointerup', (e) => { if (e.pointerId === activePointerId) release(); });
         base.addEventListener('pointercancel', (e) => { if (e.pointerId === activePointerId) release(); });
         base.addEventListener('contextmenu', (e) => { e.preventDefault(); });
@@ -4654,6 +4787,12 @@
                     </div>
                 </label>
                 <div class="cths-pref-row" style="align-items:center;">
+                    <span style="font-size:11.5px;opacity:0.85;">Virtual Joystick Position</span>
+                    <div class="cths-pref-inputs" style="gap:6px;">
+                        <button type="button" id="cths-joy-reset-btn" class="cths-btn-secondary" style="padding:3px 8px;font-size:11px;">Reset Joystick</button>
+                    </div>
+                </div>
+                <div class="cths-pref-row" style="align-items:center;">
                     <span id="cths-tm-stats" style="font-size:11.5px;opacity:0.8;">Saved Map Cache: loading…</span>
                     <div class="cths-pref-inputs" style="gap:6px;">
                         <button type="button" id="cths-tm-clear-cur" class="cths-btn-secondary" style="padding:3px 8px;font-size:11px;">Clear Map</button>
@@ -4800,6 +4939,14 @@
                 renderLootRangeOverlay();
             });
         }
+        modal.querySelector('#cths-joy-reset-btn')?.addEventListener('click', () => {
+            resetJoystickPosition();
+            const msg = modal.querySelector('#cths-modal-msg');
+            if (msg) {
+                msg.textContent = 'Joystick reset to default!';
+                setTimeout(() => { if (msg) msg.textContent = ''; }, 2000);
+            }
+        });
         const tmStatsEl = modal.querySelector('#cths-tm-stats');
         const refreshTmStats = () => {
             if (!tmStatsEl) return;
@@ -5708,6 +5855,35 @@
                 transition: opacity 180ms var(--cths-ease), transform 180ms var(--cths-ease);
             }
             .cths-joystick.cths-open { opacity: 1; pointer-events: auto; transform: scale(1); }
+            .cths-joy-lock-pill {
+                display: none;
+                position: absolute;
+                top: -26px;
+                left: 50%;
+                transform: translateX(-50%);
+                white-space: nowrap;
+                padding: 3px 8px;
+                border-radius: 999px;
+                border: 1px solid rgba(56, 189, 248, 0.85);
+                background: rgba(15, 23, 42, 0.92);
+                color: #7dd3fc;
+                font-size: 10.5px;
+                font-weight: 700;
+                cursor: pointer;
+                pointer-events: auto;
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+                touch-action: manipulation;
+            }
+            .cths-joystick.cths-joy-unlocked .cths-joy-lock-pill {
+                display: inline-flex;
+                align-items: center;
+            }
+            .cths-joystick.cths-joy-unlocked .cths-joy-base {
+                cursor: move;
+                border: 2px dashed #38bdf8;
+                box-shadow: 0 0 14px rgba(56, 189, 248, 0.65);
+                animation: cths-wf-pulse-dest 1.2s ease-in-out infinite;
+            }
             .cths-joy-base {
                 width: 108px;
                 height: 108px;
