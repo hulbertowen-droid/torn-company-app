@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.7.1
+// @version      1.8.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.7.1';
+    const SCRIPT_VERSION = '1.8.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -163,6 +163,7 @@
         auto_track_nearest: { name: 'Auto-Track Nearest Chest / Item', def: 'no', group: 'Navigation & Smoothness' },
         visited_breadcrumbs: { name: 'Visited Breadcrumb Trail', def: 'yes', group: 'Navigation & Smoothness' },
         guard_sight_zones: { name: 'Guard Sight Zones', def: 'yes', group: 'Navigation & Smoothness' },
+        tile_memory: { name: 'Tile Memory (Fog-of-War Persistence)', def: 'yes', group: 'Navigation & Smoothness' },
         smooth_transitions: { name: 'Smooth Map & UI Transitions', def: 'yes', group: 'Navigation & Smoothness' },
         chirp_alert_ct: { name: 'Chirp Alert on Item Found', def: 'no', group: 'Alerts' },
         vibrate_alert_ct: { name: 'Vibrate on Item Found (Mobile)', def: 'yes', group: 'Alerts' }
@@ -248,6 +249,10 @@
         guardPositions: [],
         guardSightRadius: 1,
         lastMapDataKeys: [],
+        activeMapName: '',
+        tileMemoryMaps: new Map(),   // mapName -> Map("left,top" -> record)
+        tileMemoryNodes: new Map(),  // "left,top" -> DOM element currently mounted
+        tileMemoryCap: 4000,
         overlayRaf: 0,
         pinMode: false,
         tileSize: 30,
@@ -281,7 +286,8 @@
         const prefs = {
             checkbox: (parsed && parsed.checkbox) ? { ...parsed.checkbox } : {},
             color: (parsed && parsed.color) ? { ...parsed.color } : {},
-            itemScale: (parsed && parsed.itemScale) ? String(parsed.itemScale) : '2'
+            itemScale: (parsed && parsed.itemScale) ? String(parsed.itemScale) : '2',
+            tileMemoryOpacity: (parsed && parsed.tileMemoryOpacity) ? String(parsed.tileMemoryOpacity) : '0.72'
         };
         for (const [key, cfg] of Object.entries(OPTION_SCHEMA)) {
             if (!prefs.checkbox[key]) prefs.checkbox[key] = cfg.def;
@@ -912,11 +918,167 @@
         svg.innerHTML = rects.join('');
     }
 
+    function getCurrentMapName() {
+        const el = document.querySelector('#christmastownroot .status-title, #christmastownroot [class*="mapName"], #christmastownroot [class*="title"]');
+        const raw = (el && el.textContent ? el.textContent : '').replace(/\s+/g, ' ').trim();
+        return raw && raw.length <= 60 ? raw : 'default';
+    }
+
+    function getActiveTileCache() {
+        const name = getCurrentMapName();
+        if (name !== state.activeMapName) {
+            state.activeMapName = name;
+            clearTileMemoryDOM();
+        }
+        let cache = state.tileMemoryMaps.get(name);
+        if (!cache) {
+            cache = new Map();
+            state.tileMemoryMaps.set(name, cache);
+        }
+        return cache;
+    }
+
+    function clearTileMemoryDOM() {
+        const layer = document.getElementById('cths-tile-memory-layer');
+        if (layer) layer.innerHTML = '';
+        state.tileMemoryNodes.clear();
+    }
+
+    function isStaticTileElement(el) {
+        if (!el || el.nodeType !== 1) return false;
+        if (el.id && el.id.startsWith('cths-')) return false;
+        if (el.closest && el.closest('.ct-user, .items-layer, #cths-tile-memory-layer, [data-cths-npc]')) return false;
+        const cls = String(el.className || '');
+        if (/\b(ct-user|ct-item|npc)\b/i.test(cls)) return false;
+        const src = el.tagName === 'IMG' ? (el.getAttribute('src') || '') : '';
+        const bg = (el.style && el.style.backgroundImage) || '';
+        const combined = `${src} ${bg} ${el.getAttribute?.('alt') || ''} ${cls}`;
+        if (!src && (!bg || bg === 'none')) return false;
+        if (GUARD_SPRITE_RX.test(combined)) return false;
+        if (/\/(chests|keys|combinationChest|items)\//i.test(combined)) return false;
+        return true;
+    }
+
+    function updateTileMemoryLayer() {
+        const enabled = state.prefs.checkbox.tile_memory === 'yes';
+        if (!enabled) {
+            clearTileMemoryDOM();
+            return;
+        }
+        const world = document.querySelector('#christmastownroot #world');
+        if (!world) return;
+        const playerEl = world.querySelector('.ct-user:not(.npc)');
+        if (!playerEl) return;
+
+        const cache = getActiveTileCache();
+        const ts = state.tileSize || 30;
+        const liveKeys = new Set();
+
+        // 1. Capture live static tiles/props currently rendered inside #world
+        const candidates = world.querySelectorAll('[style*="left"]');
+        for (let i = 0; i < candidates.length; i++) {
+            const el = candidates[i];
+            if (!isStaticTileElement(el)) continue;
+            const left = Math.round(parseFloat(el.style.left));
+            const top = Math.round(parseFloat(el.style.top));
+            if (!Number.isFinite(left) || !Number.isFinite(top)) continue;
+            const bgImage = (el.style && el.style.backgroundImage && el.style.backgroundImage !== 'none') ? el.style.backgroundImage : '';
+            const imgSrc = el.tagName === 'IMG' ? (el.getAttribute('src') || '') : '';
+            const k = `${left},${top},${imgSrc || bgImage}`;
+            liveKeys.add(k);
+            if (!cache.has(k)) {
+                if (cache.size >= state.tileMemoryCap) {
+                    const oldest = cache.keys().next().value;
+                    if (oldest !== undefined) cache.delete(oldest);
+                }
+                cache.set(k, {
+                    k,
+                    left,
+                    top,
+                    width: parseFloat(el.style.width) || el.offsetWidth || ts,
+                    height: parseFloat(el.style.height) || el.offsetHeight || ts,
+                    bgImage,
+                    bgPos: el.style.backgroundPosition || '',
+                    bgSize: el.style.backgroundSize || '',
+                    imgSrc,
+                    zIndex: el.style.zIndex || '0'
+                });
+            }
+        }
+
+        // 2. Ensure dedicated background layer sits BEHIND Torn's live tiles (firstChild, z-index: 0)
+        let layer = document.getElementById('cths-tile-memory-layer');
+        if (!layer || layer.parentElement !== world) {
+            if (layer) layer.remove();
+            layer = document.createElement('div');
+            layer.id = 'cths-tile-memory-layer';
+            layer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:0;';
+            world.insertBefore(layer, world.firstChild);
+            state.tileMemoryNodes.clear();
+        }
+        const opacity = String(state.prefs.tileMemoryOpacity || '0.72');
+        const filter = opacity === '1' ? 'none' : 'saturate(0.75)';
+        if (layer.style.opacity !== opacity) layer.style.opacity = opacity;
+        if (layer.style.filter !== filter) layer.style.filter = filter;
+
+        // 3. Compute visible Extended View bounding box in #world coordinates (+1 tile buffer)
+        const vp = document.querySelector('#christmastownroot .map-overview') || document.querySelector('#christmastownroot .user-map-container');
+        const halfW = ((vp && vp.clientWidth) ? vp.clientWidth : 784) / 2 + ts;
+        const halfH = ((vp && vp.clientHeight) ? vp.clientHeight : 600) / 2 + ts;
+        const px = parseFloat(playerEl.style.left) || 0;
+        const py = parseFloat(playerEl.style.top) || 0;
+        const minX = px - halfW;
+        const maxX = px + halfW;
+        const minY = py - halfH;
+        const maxY = py + halfH;
+
+        // 4. AUTO-CULL any mounted node that is now outside the viewport OR rendered live by Torn
+        for (const [k, node] of state.tileMemoryNodes.entries()) {
+            const rec = cache.get(k);
+            if (!rec || liveKeys.has(k) || rec.left + rec.width < minX || rec.left > maxX || rec.top + rec.height < minY || rec.top > maxY) {
+                node.remove();
+                state.tileMemoryNodes.delete(k);
+            }
+        }
+
+        // 5. Render only cached tiles inside the visible box that Torn has currently unmounted
+        const frag = document.createDocumentFragment();
+        let added = 0;
+        for (const [k, rec] of cache.entries()) {
+            if (liveKeys.has(k) || state.tileMemoryNodes.has(k)) continue;
+            if (rec.left + rec.width < minX || rec.left > maxX || rec.top + rec.height < minY || rec.top > maxY) continue;
+            let node;
+            if (rec.imgSrc) {
+                node = document.createElement('img');
+                node.src = rec.imgSrc;
+                node.alt = '';
+                node.decoding = 'async';
+            } else {
+                node = document.createElement('div');
+                node.style.backgroundImage = rec.bgImage;
+                if (rec.bgPos) node.style.backgroundPosition = rec.bgPos;
+                if (rec.bgSize) node.style.backgroundSize = rec.bgSize;
+            }
+            node.style.position = 'absolute';
+            node.style.left = `${rec.left}px`;
+            node.style.top = `${rec.top}px`;
+            node.style.width = `${rec.width}px`;
+            node.style.height = `${rec.height}px`;
+            node.style.zIndex = rec.zIndex;
+            node.style.pointerEvents = 'none';
+            state.tileMemoryNodes.set(k, node);
+            frag.appendChild(node);
+            added++;
+        }
+        if (added > 0) layer.appendChild(frag);
+    }
+
     function scheduleOverlays(path) {
         state.activePath = path || null;
         if (state.overlayRaf) return;
         state.overlayRaf = requestAnimationFrame(() => {
             state.overlayRaf = 0;
+            updateTileMemoryLayer();
             renderGuardSightOverlay();
             renderBreadcrumbOverlay();
             renderMapPathOverlay(state.activePath);
@@ -2355,6 +2517,7 @@
                         state.doorTiles.clear();
                         state.visitedTiles.clear();
                         state.mapPois = [];
+                        if (jump > 10) clearTileMemoryDOM();
                         scheduleOverlays(null);
                         document.documentElement.classList.add('cths-snap-frame');
                         requestAnimationFrame(() => {
@@ -3302,6 +3465,7 @@
         }).join('');
 
         const curScale = String(state.prefs.itemScale || '2');
+        const curMemOp = String(state.prefs.tileMemoryOpacity || '0.72');
         const scaleRowHtml = `
             <div class="cths-pref-group">
                 <h4>Map Display</h4>
@@ -3313,6 +3477,15 @@
                             <option value="1.6" ${curScale === '1.6' ? 'selected' : ''}>1.6x Large</option>
                             <option value="2" ${curScale === '2' ? 'selected' : ''}>2.0x Huge</option>
                             <option value="2.4" ${curScale === '2.4' ? 'selected' : ''}>2.4x Massive</option>
+                        </select>
+                    </div>
+                </label>
+                <label class="cths-pref-row">
+                    <span>Tile Memory Style</span>
+                    <div class="cths-pref-inputs">
+                        <select id="cths-mem-opacity-select" style="background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:3px 6px;font-size:12px;">
+                            <option value="0.72" ${curMemOp === '0.72' ? 'selected' : ''}>Fog-of-War (0.72)</option>
+                            <option value="1" ${curMemOp === '1' ? 'selected' : ''}>Seamless (1.0)</option>
                         </select>
                     </div>
                 </label>
@@ -3383,6 +3556,8 @@
             });
             const scaleSel = modal.querySelector('#cths-item-scale-select');
             if (scaleSel) state.prefs.itemScale = scaleSel.value;
+            const memOpSel = modal.querySelector('#cths-mem-opacity-select');
+            if (memOpSel) state.prefs.tileMemoryOpacity = memOpSel.value;
             savePrefs();
             injectDynamicStyles();
             refreshAllHighlights();
