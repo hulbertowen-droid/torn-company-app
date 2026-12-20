@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.10.0
+// @version      1.10.1
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.10.0';
+    const SCRIPT_VERSION = '1.10.1';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -3766,7 +3766,7 @@
         hud.innerHTML = `
             <div class="cths-hud-header">
                 <div class="cths-hud-title">CT Helper <span class="cths-badge">Smooth v${SCRIPT_VERSION}</span></div>
-                <button type="button" id="cths-mob-toggle" class="cths-mob-toggle" title="Expand/collapse controls">${startMobCollapsed ? '▾' : '▴'}</button>
+                <button type="button" id="cths-mob-toggle" class="cths-mob-toggle" aria-label="Expand or collapse controls">${startMobCollapsed ? '▾' : '▴'}</button>
                 <div class="cths-hud-controls">
                     <button type="button" id="toggleNav" class="cths-btn" title="Smart Prompt Navigator &amp; Compass">🧭</button>
                     <button type="button" id="toggleCompactPrompt" class="cths-btn" title="Compact Prompt / Status Panel">🗜️</button>
@@ -4036,6 +4036,7 @@
             for (const k of activeKeys) dispatchKey(k, 'keyup');
             activeKeys.clear();
             stick.classList.remove('cths-dragging');
+            container.classList.remove('cths-dragging');
             stick.style.transform = 'translate3d(0, 0, 0)';
         };
 
@@ -4047,6 +4048,7 @@
             centerX = rect.left + rect.width / 2;
             centerY = rect.top + rect.height / 2;
             stick.classList.add('cths-dragging');
+            container.classList.add('cths-dragging');
             updateFromCoords(e.clientX, e.clientY);
         });
         base.addEventListener('pointermove', (e) => {
@@ -5298,18 +5300,21 @@
                 .wb-extended.wb-extended-fog .wb_fog.bottom { top: 525px; left: 0; width: 784px; height: 75px; }
             }
             @media screen and (max-width: 784px) {
-                .wb-extended #ct-wrap .user-map-container,
-                .wb-extended #ct-wrap .map-overview,
-                #ct-wrap .user-map-container,
-                #ct-wrap .map-overview {
+                .wb-extended #ct-wrap .user-map-container {
                     width: 100% !important;
                     max-width: 100% !important;
-                    top: 0 !important;
-                    margin: 0 !important;
                     overflow: hidden !important;
-                    box-sizing: border-box !important;
+                    display: flex !important;
+                    justify-content: center !important;
                 }
-                .wb-extended #ct-wrap .map-overview { height: 385px !important; }
+                .wb-extended #ct-wrap .map-overview {
+                    width: min(100%, 384px) !important;
+                    height: 385px !important;
+                    position: relative !important;
+                    top: 0 !important;
+                    margin: 0 auto !important;
+                    overflow: hidden !important;
+                }
                 .wb-extended #ct-wrap .map-overview #world { top: 122px; left: 122px; zoom: 67%; }
                 .wb-extended.wb-extended-fog .wb_fog.left { width: 21px; top: 0; left: 0; height: 100%; }
                 .wb-extended.wb-extended-fog .wb_fog.right { width: 21px; top: 0; right: 0; left: auto; height: 100%; }
@@ -5721,7 +5726,6 @@
                     max-width: 100% !important;
                     width: 100% !important;
                     box-sizing: border-box !important;
-                    overflow-x: hidden !important;
                     overflow-x: clip !important;
                 }
                 .cths-prompt-col,
@@ -5928,32 +5932,38 @@
                     -webkit-overflow-scrolling: touch;
                 }
 
-                /* 4. Lift Virtual Joystick cleanly above TornPDA's bottom chat bar */
+                /* 4. Compact Virtual Joystick floating cleanly over bottom-left of map (above prompt & chat bar) */
                 .cths-joystick {
-                    bottom: 78px !important;
-                    left: 14px !important;
-                    width: 96px !important;
-                    height: 96px !important;
+                    bottom: 138px !important;
+                    left: 12px !important;
+                    width: 88px !important;
+                    height: 88px !important;
                     transform-origin: bottom left !important;
                 }
+                .cths-joystick.cths-open {
+                    opacity: 0.72;
+                }
+                .cths-joystick.cths-open.cths-dragging {
+                    opacity: 1;
+                }
                 .cths-joy-base {
-                    width: 90px;
-                    height: 90px;
+                    width: 84px;
+                    height: 84px;
                 }
                 .cths-joy-stick {
                     width: 36px;
                     height: 36px;
-                    top: 25px;
-                    left: 25px;
+                    top: 22px;
+                    left: 22px;
                 }
                 .cths-joy-ind {
-                    width: 10px;
-                    height: 10px;
+                    width: 9px;
+                    height: 9px;
                 }
-                .cths-joy-up { top: 7px; left: 38px; }
-                .cths-joy-down { bottom: 7px; left: 38px; }
-                .cths-joy-left { left: 7px; top: 38px; }
-                .cths-joy-right { right: 7px; top: 38px; }
+                .cths-joy-up { top: 6px; left: 35.5px; }
+                .cths-joy-down { bottom: 6px; left: 35.5px; }
+                .cths-joy-left { left: 6px; top: 35.5px; }
+                .cths-joy-right { right: 6px; top: 35.5px; }
                 .cths-chest-panel {
                     top: auto;
                     right: auto;
