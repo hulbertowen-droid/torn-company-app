@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.8.2
+// @version      1.9.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.8.2';
+    const SCRIPT_VERSION = '1.9.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -248,6 +248,7 @@
         mapPois: [],
         guardPositions: [],
         guardSightRadius: 1,
+        hasExplicitTileGrid: false,
         lastMapDataKeys: [],
         activeMapName: '',
         tileMemoryMaps: new Map(),   // mapName -> Map("left,top" -> record)
@@ -287,13 +288,15 @@
             checkbox: (parsed && parsed.checkbox) ? { ...parsed.checkbox } : {},
             color: (parsed && parsed.color) ? { ...parsed.color } : {},
             itemScale: (parsed && parsed.itemScale) ? String(parsed.itemScale) : '2',
-            tileMemoryOpacity: (parsed && parsed.tileMemoryOpacity) ? String(parsed.tileMemoryOpacity) : '0.72'
+            tileMemoryOpacity: (parsed && parsed.tileMemoryOpacity) ? String(parsed.tileMemoryOpacity) : '0.72',
+            guardSightRadius: (parsed && parsed.guardSightRadius) ? Number(parsed.guardSightRadius) : 1
         };
         for (const [key, cfg] of Object.entries(OPTION_SCHEMA)) {
             if (!prefs.checkbox[key]) prefs.checkbox[key] = cfg.def;
             if (cfg.color && !prefs.color[`color_${key}`]) prefs.color[`color_${key}`] = cfg.color;
         }
         state.prefs = prefs;
+        state.guardSightRadius = prefs.guardSightRadius === 2 ? 2 : 1;
         state.lastChirp = Number(gmGet('last_chirp', 0)) || 0;
         savePrefs();
     };
@@ -556,6 +559,42 @@
         return false;
     }
 
+    function getNegLayer() {
+        return document.querySelector('#christmastownroot #world .negative-coordinates')
+            || document.querySelector('#christmastownroot #world');
+    }
+
+    function getLocalPlayerEl() {
+        const root = document.querySelector('#christmastownroot');
+        if (!root) return null;
+        try {
+            const byHas = root.querySelector('.ct-user:has(.you)');
+            if (byHas) return byHas;
+        } catch (_) {}
+        const users = root.querySelectorAll('.ct-user');
+        for (let i = 0; i < users.length; i++) {
+            if (users[i].querySelector && users[i].querySelector('.you')) return users[i];
+        }
+        return root.querySelector('.ct-user:not(.npc)');
+    }
+
+    function parseElNegCoords(el) {
+        if (!el || !el.style) return null;
+        const sl = parseFloat(el.style.left);
+        const st = parseFloat(el.style.top);
+        if (Number.isFinite(sl) && Number.isFinite(st)) {
+            return { x: sl, y: st };
+        }
+        const tr = el.style.transform || '';
+        const tm = tr.match(/translate(?:3d)?\(\s*(-?[\d.]+)px\s*,\s*(-?[\d.]+)px/i);
+        if (tm) {
+            const tx = parseFloat(tm[1]);
+            const ty = parseFloat(tm[2]);
+            if (Number.isFinite(tx) && Number.isFinite(ty)) return { x: tx, y: ty };
+        }
+        return null;
+    }
+
     function findPathAStar(fromX, fromY, goalX, goalY, maxRadius = 24, forbidHazards = false) {
         const key = (x, y) => `${x},${y}`;
         if (fromX === goalX && fromY === goalY) return [{ x: fromX, y: fromY }];
@@ -564,8 +603,8 @@
             const k = key(x, y);
             if (state.blockedTiles.has(k)) return false;
             if (forbidHazards && (state.hazardTiles.has(k) || state.guardSightTiles.has(k))) return false;
-            // If we have an explicit walkable set from mapData and it's populated nearby, respect it
-            if (state.walkableTiles.size > 0 && !state.walkableTiles.has(k) && x !== fromX && y !== fromY) {
+            // ONLY enforce walkableTiles whitelist when mapData.tiles explicitly populated a tile grid
+            if (state.hasExplicitTileGrid && !state.walkableTiles.has(k) && !(x === fromX && y === fromY)) {
                 return state.doorTiles.has(k);
             }
             return true;
@@ -712,7 +751,8 @@
         }
 
         // Tiles matrix or list
-        if (Array.isArray(mapData.tiles)) {
+        if (Array.isArray(mapData.tiles) && mapData.tiles.length > 0) {
+            state.hasExplicitTileGrid = true;
             for (const t of mapData.tiles) {
                 const tx = Number(t?.x ?? t?.position?.x);
                 const ty = Number(t?.y ?? t?.position?.y);
@@ -799,39 +839,35 @@
     function scanDomGuardSprites() {
         const found = [];
         if (!state.playerPos) return found;
-        const world = document.querySelector('#christmastownroot #world');
-        if (!world) return found;
-        const playerEl = world.querySelector('.ct-user:not(.npc)');
-        if (!playerEl) return found;
-        const originX = parseFloat(playerEl.style.left) || 0;
-        const originY = parseFloat(playerEl.style.top) || 0;
+        const neg = getNegLayer();
+        if (!neg) return found;
+        const playerEl = getLocalPlayerEl();
         const ts = state.tileSize || 30;
-        const nodes = world.querySelectorAll('.ct-user.npc, .items-layer img, [class*="object"] img, [class*="sprite"] img, [style*="background-image"]');
+        const nodes = neg.querySelectorAll('.users-layer .ct-user.npc, .objects-layer .ct-object, .items-layer img');
 
         for (let i = 0; i < nodes.length; i++) {
             const el = nodes[i];
             if (el === playerEl || (el.classList && el.classList.contains('ct-user') && !el.classList.contains('npc'))) continue;
             if (el.closest && el.closest('.ct-user:not(.npc)')) continue;
-            // Exclude friendly Santa (#FA5B27 SVG)
             const svg = el.querySelector && el.querySelector('svg');
             if (svg && String(svg.getAttribute('fill') || '').toUpperCase() === '#FA5B27') continue;
 
+            const img = el.tagName === 'IMG' ? el : (el.querySelector && el.querySelector('img'));
+            const src = img ? (img.getAttribute('src') || '') : '';
+            const alt = img ? (img.getAttribute('alt') || '') : (el.getAttribute?.('alt') || '');
             const bg = (el.style && el.style.backgroundImage) || '';
-            const hint = `${el.getAttribute?.('src') || ''} ${bg} ${el.getAttribute?.('alt') || ''} ${el.getAttribute?.('title') || ''} ${el.className || ''}`;
-            // Skip collectible chests/keys/gifts
+            const hint = `${src} ${bg} ${alt} ${el.getAttribute?.('title') || ''} ${el.className || ''}`;
             if (/\/(chests|keys|combinationChest|items)\//i.test(hint) && !GUARD_SPRITE_RX.test(hint)) continue;
             if (!GUARD_SPRITE_RX.test(hint)) continue;
 
-            const host = (el.style && el.style.left) ? el : (el.closest?.('[style*="left"]') || el);
-            const lx = parseFloat(host.style?.left);
-            const ty = parseFloat(host.style?.top);
-            if (!Number.isFinite(lx) || !Number.isFinite(ty)) continue;
+            const pos = parseElNegCoords(el);
+            if (!pos) continue;
 
-            const gx = state.playerPos.x + Math.round((lx - originX) / ts);
-            const gy = state.playerPos.y - Math.round((ty - originY) / ts);
+            const gx = Math.round(pos.x / ts);
+            const gy = Math.round(-pos.y / ts);
             if (gx === state.playerPos.x && gy === state.playerPos.y) continue;
             if (!found.some((g) => g.x === gx && g.y === gy)) {
-                found.push({ x: gx, y: gy, name: el.getAttribute?.('alt') || 'Guard' });
+                found.push({ x: gx, y: gy, name: alt || 'Guard' });
             }
         }
         return found;
@@ -839,46 +875,46 @@
 
     function scanDomWorldTerrain() {
         if (!state.playerPos) return;
-        const world = document.querySelector('#christmastownroot #world');
-        if (!world) return;
-        const playerEl = world.querySelector('.ct-user:not(.npc)');
-        if (!playerEl) return;
-        const originX = parseFloat(playerEl.style.left) || 0;
-        const originY = parseFloat(playerEl.style.top) || 0;
+        const neg = getNegLayer();
+        if (!neg) return;
         const ts = state.tileSize || 30;
-        const ROAD_RX = /\b(road|street|sidewalk|pavement|asphalt|crosswalk|cobble|brick|path|walkway|floor|carpet)\b/i;
-        const WALL_RX = /\b(fence|wall|house|building|roof|pine|tree|bush|hedge|statue|fountain|boulder|rock|bench|lamp|pole|display|bookcase|shelf|counter|desk|table|cart|trolley|car|truck|van|pond|water|river|lake)\b/i;
+        const ROAD_PATH_RX = /\/(?:Road|Paths|Ground)\//i;
+        const WALL_PATH_RX = /\/(?:Wall Jail|Indoor Walls|Road Blocks|Vehicles|Housing)\//i;
+        const FLOOR_ALLOW_RX = /\b(floor|carpet|rug|door|mat|path|road|sidewalk|crosswalk)\b/i;
 
-        const nodes = world.querySelectorAll('img, [style*="background-image"]');
-        for (let i = 0; i < nodes.length; i++) {
-            const el = nodes[i];
-            if (el.closest?.('.ct-user') || el.closest?.('.items-layer')) continue;
-            const bg = (el.style && el.style.backgroundImage) || '';
-            const hint = `${el.getAttribute?.('src') || ''} ${bg} ${el.getAttribute?.('alt') || ''} ${el.className || ''}`;
-            const isRoad = ROAD_RX.test(hint);
-            const isWall = !isRoad && WALL_RX.test(hint);
-            if (!isRoad && !isWall) continue;
+        const objs = neg.querySelectorAll('.objects-layer > .ct-object');
+        for (let i = 0; i < objs.length; i++) {
+            const el = objs[i];
+            const img = el.querySelector && el.querySelector('img');
+            const src = img ? (img.getAttribute('src') || '') : '';
+            if (!src) continue;
+            const pos = parseElNegCoords(el);
+            if (!pos) continue;
 
-            const host = (el.style && el.style.left) ? el : (el.closest?.('[style*="left"]') || el);
-            const lx = parseFloat(host.style?.left);
-            const ty = parseFloat(host.style?.top);
-            if (!Number.isFinite(lx) || !Number.isFinite(ty)) continue;
+            const w = parseFloat(el.style.width) || ts;
+            const h = parseFloat(el.style.height) || ts;
+            const cols = Math.max(1, Math.round(w / ts));
+            const rows = Math.max(1, Math.round(h / ts));
+            const baseTx = Math.round(pos.x / ts);
+            const baseTy = Math.round(-pos.y / ts);
 
-            const tx = state.playerPos.x + Math.round((lx - originX) / ts);
-            const tyCoord = state.playerPos.y - Math.round((ty - originY) / ts);
-            if (tx === state.playerPos.x && tyCoord === state.playerPos.y) continue;
-            if (Math.abs(tx - state.playerPos.x) > 20 || Math.abs(tyCoord - state.playerPos.y) > 20) continue;
+            const isRoad = ROAD_PATH_RX.test(src);
+            const isSolid = !isRoad && WALL_PATH_RX.test(src) && !FLOOR_ALLOW_RX.test(src);
+            if (!isRoad && !isSolid) continue;
 
-            const k = `${tx},${tyCoord}`;
-            if (isRoad) {
-                state.roadTiles.add(k);
-                state.walkableTiles.add(k);
-            } else if (isWall) {
-                // Only mark as blocked if it's a single-tile solid object (not giant multi-tile backdrop)
-                const w = el.offsetWidth || ts;
-                const h = el.offsetHeight || ts;
-                if (w <= ts * 1.6 && h <= ts * 1.6 && !state.roadTiles.has(k)) {
-                    state.blockedTiles.add(k);
+            for (let c = 0; c < cols; c++) {
+                for (let r = 0; r < rows; r++) {
+                    const tx = baseTx + c;
+                    const ty = baseTy - r;
+                    if (tx === state.playerPos.x && ty === state.playerPos.y) continue;
+                    if (Math.abs(tx - state.playerPos.x) > 30 || Math.abs(ty - state.playerPos.y) > 30) continue;
+                    const k = `${tx},${ty}`;
+                    if (isRoad) {
+                        // Add to roadTiles ONLY (never lock walkableTiles)
+                        state.roadTiles.add(k);
+                    } else if (!state.doorTiles.has(k) && !state.roadTiles.has(k)) {
+                        state.blockedTiles.add(k);
+                    }
                 }
             }
         }
@@ -891,37 +927,46 @@
             if (old) old.remove();
             return;
         }
-        const world = document.querySelector('#christmastownroot #world');
-        if (!world) return;
-        const playerEl = world.querySelector('.ct-user:not(.npc)');
-        if (!playerEl) return;
-        const originX = parseFloat(playerEl.style.left) || 0;
-        const originY = parseFloat(playerEl.style.top) || 0;
+        const neg = getNegLayer();
+        if (!neg) return;
         const ts = state.tileSize || 30;
 
         let svg = old;
-        if (!svg || svg.parentElement !== world) {
+        if (!svg || svg.parentElement !== neg) {
             if (old) old.remove();
             svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             svg.id = 'cths-guard-sight-svg';
             svg.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:42;';
-            world.appendChild(svg);
+            neg.appendChild(svg);
         }
 
         const rects = [];
         for (const gk of state.guardSightTiles) {
             const [gx, gy] = gk.split(',').map(Number);
-            const sx = originX + (gx - state.playerPos.x) * ts;
-            const sy = originY - (gy - state.playerPos.y) * ts;
+            const sx = gx * ts;
+            const sy = -gy * ts;
             rects.push(`<rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${ts}" height="${ts}" rx="3" fill="rgba(239,68,68,0.22)" stroke="rgba(239,68,68,0.85)" stroke-width="1.5" stroke-dasharray="4 3" />`);
         }
         svg.innerHTML = rects.join('');
     }
 
     function getCurrentMapName() {
-        const el = document.querySelector('#christmastownroot .status-title, #christmastownroot [class*="mapName"], #christmastownroot [class*="title"]');
-        const raw = (el && el.textContent ? el.textContent : '').replace(/\s+/g, ' ').trim();
-        return raw && raw.length <= 60 ? raw : 'default';
+        const el = document.querySelector('#christmastownroot .status-title');
+        let raw = '';
+        if (el) {
+            // Read ONLY direct text nodes so nested coordinate spans (e.g. "61,454") never pollute the map name!
+            for (let i = 0; i < el.childNodes.length; i++) {
+                const n = el.childNodes[i];
+                if (n.nodeType === 3) raw += n.nodeValue;
+            }
+            raw = raw.replace(/\s+/g, ' ').trim();
+        }
+        if (!raw || raw.length > 60) return state.activeMapName || 'default';
+        const low = raw.toLowerCase();
+        if (low === 'status area' || MINI_GAMES.some((g) => g !== 'status area' && low.includes(g))) {
+            return state.activeMapName || 'default';
+        }
+        return raw;
     }
 
     function getActiveTileCache() {
@@ -976,58 +1021,32 @@
             clearTileMemoryDOM();
             return;
         }
-        const world = document.querySelector('#christmastownroot #world');
-        if (!world) return;
+        const neg = getNegLayer();
+        if (!neg || !state.playerPos) return;
+        const objLayer = neg.querySelector('.objects-layer');
+        if (!objLayer) return;
 
         const cache = getActiveTileCache();
         const ts = state.tileSize || 30;
         const liveKeys = new Set();
-        const worldRect = world.getBoundingClientRect();
-        const scaleX = (world.offsetWidth > 0 && worldRect.width > 0) ? (worldRect.width / world.offsetWidth) : 1;
-        const scaleY = (world.offsetHeight > 0 && worldRect.height > 0) ? (worldRect.height / world.offsetHeight) : 1;
-        const sX = (scaleX > 0.2 && scaleX < 5) ? scaleX : 1;
-        const sY = (scaleY > 0.2 && scaleY < 5) ? scaleY : 1;
 
-        // 1. Capture ALL live static tiles, roads, walls & props inside #world using real relative rects
-        const candidates = world.querySelectorAll('img, [style*="background-image"], [style*="left"], [style*="transform"], div[class*="tile"], div[class*="cell"]');
-        for (let i = 0; i < candidates.length; i++) {
-            const el = candidates[i];
-            if (!isStaticTileElement(el)) continue;
-            const r = el.getBoundingClientRect();
-            if (r.width < 4 || r.height < 4) continue;
-            // Capture multi-tile ground/road/grass strips too (up to 24 tiles / 720px; only skip full-map containers)
-            if (r.width > ts * 24 * sX || r.height > ts * 24 * sY) continue;
-
-            const left = Math.round((r.left - worldRect.left) / sX);
-            const top = Math.round((r.top - worldRect.top) / sY);
-            const width = Math.round(r.width / sX) || ts;
-            const height = Math.round(r.height / sY) || ts;
+        // 1. Fast zero-reflow capture directly from .objects-layer > .ct-object (no getComputedStyle / getBoundingClientRect!)
+        const objects = objLayer.children;
+        for (let i = 0; i < objects.length; i++) {
+            const el = objects[i];
+            if (!el.classList || !el.classList.contains('ct-object')) continue;
+            const left = parseFloat(el.style.left);
+            const top = parseFloat(el.style.top);
             if (!Number.isFinite(left) || !Number.isFinite(top)) continue;
+            const width = parseFloat(el.style.width) || ts;
+            const height = parseFloat(el.style.height) || ts;
+            const img = el.querySelector && el.querySelector('img');
+            const imgSrc = img ? (img.getAttribute('src') || '') : '';
+            if (!imgSrc) continue;
+            if (GUARD_SPRITE_RX.test(imgSrc)) continue;
+            if (/\/(chests|keys|combinationChest|items)\//i.test(imgSrc)) continue;
 
-            const imgSrc = el.tagName === 'IMG' ? (el.getAttribute('src') || '') : '';
-            let bgImage = (el.style && el.style.backgroundImage && el.style.backgroundImage !== 'none') ? el.style.backgroundImage : '';
-            let bgColor = (el.style && el.style.backgroundColor && el.style.backgroundColor !== 'transparent') ? el.style.backgroundColor : '';
-            let bgPos = el.style?.backgroundPosition || '';
-            let bgSize = el.style?.backgroundSize || '';
-            let zIndex = el.style?.zIndex || '0';
-            if (!imgSrc && !bgImage) {
-                const cs = getComputedStyle(el);
-                if (cs.backgroundImage && cs.backgroundImage !== 'none') {
-                    bgImage = cs.backgroundImage;
-                    bgPos = cs.backgroundPosition || '';
-                    bgSize = cs.backgroundSize || '';
-                    if (cs.zIndex && cs.zIndex !== 'auto') zIndex = cs.zIndex;
-                } else if (!bgColor && cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent' && cs.backgroundColor !== 'rgb(255, 255, 255)') {
-                    bgColor = cs.backgroundColor;
-                    if (cs.zIndex && cs.zIndex !== 'auto') zIndex = cs.zIndex;
-                }
-            }
-            if (!imgSrc && !bgImage && !bgColor) continue;
-
-            // Quantize coordinate key so 1px subpixel drift never duplicates a tile
-            const qx = Math.round(left / 2) * 2;
-            const qy = Math.round(top / 2) * 2;
-            const k = `${qx},${qy},${imgSrc || bgImage || bgColor}|${bgPos}`;
+            const k = `${left},${top},${width},${height},${imgSrc}`;
             liveKeys.add(k);
             if (!cache.has(k)) {
                 if (cache.size >= state.tileMemoryCap) {
@@ -1035,46 +1054,39 @@
                     if (oldest !== undefined) cache.delete(oldest);
                 }
                 cache.set(k, {
-                    k, left, top, width, height,
-                    bgImage, bgColor, bgPos, bgSize, imgSrc, zIndex
+                    k, left, top, width, height, imgSrc,
+                    zIndex: el.style.zIndex || '0'
                 });
             }
         }
 
-        // 2. Ensure dedicated background layer sits BEHIND Torn's live tiles (firstChild, z-index: 0)
+        // 2. Mount dedicated layer INSIDE .negative-coordinates immediately BEFORE .objects-layer (z-index: 0)
         let layer = document.getElementById('cths-tile-memory-layer');
-        if (!layer || layer.parentElement !== world) {
+        if (!layer || layer.parentElement !== neg) {
             if (layer) layer.remove();
             layer = document.createElement('div');
             layer.id = 'cths-tile-memory-layer';
             layer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:0;';
-            world.insertBefore(layer, world.firstChild);
+            neg.insertBefore(layer, objLayer);
             state.tileMemoryNodes.clear();
         }
-        const opacity = String(state.prefs.tileMemoryOpacity || '0.88');
-        const filter = opacity === '1' ? 'none' : 'saturate(0.82)';
+        const opacity = String(state.prefs.tileMemoryOpacity || '0.72');
+        const filter = opacity === '1' ? 'none' : 'saturate(0.75)';
         if (layer.style.opacity !== opacity) layer.style.opacity = opacity;
         if (layer.style.filter !== filter) layer.style.filter = filter;
 
-        // 3. Compute exact visible Extended View bounding box in #world-local coordinates (+2 tile buffer)
+        // 3. Exact viewport culling directly from state.playerPos in .negative-coordinates space (+60px buffer)
         const vp = document.querySelector('#christmastownroot .map-overview') || document.querySelector('#christmastownroot .user-map-container');
-        let minX, maxX, minY, maxY;
-        const pad = ts * 2;
-        if (vp) {
-            const vr = vp.getBoundingClientRect();
-            const exActive = document.querySelector('.content-wrapper')?.classList.contains('wb-extended');
-            // Guarantee full Extended View coverage (784x600 desktop) even mid-CSS-transition
-            const vw = exActive && window.innerWidth >= 785 ? Math.max(vr.width, 784) : vr.width;
-            const vh = exActive && window.innerWidth >= 785 ? Math.max(vr.height, 600) : vr.height;
-            const cx = (vr.left + vr.right) / 2;
-            const cy = (vr.top + vr.bottom) / 2;
-            minX = ((cx - vw / 2) - worldRect.left) / sX - pad;
-            maxX = ((cx + vw / 2) - worldRect.left) / sX + pad;
-            minY = ((cy - vh / 2) - worldRect.top) / sY - pad;
-            maxY = ((cy + vh / 2) - worldRect.top) / sY + pad;
-        } else {
-            minX = -500; maxX = 1000; minY = -500; maxY = 1000;
-        }
+        const vpW = (vp && vp.clientWidth) ? vp.clientWidth : 784;
+        const vpH = (vp && vp.clientHeight) ? vp.clientHeight : 600;
+        const centerX = state.playerPos.x * ts;
+        const centerY = -state.playerPos.y * ts;
+        const halfW = (vpW / 2) + 60;
+        const halfH = (vpH / 2) + 60;
+        const minX = centerX - halfW;
+        const maxX = centerX + halfW;
+        const minY = centerY - halfH;
+        const maxY = centerY + halfH;
 
         // 4. AUTO-CULL any mounted node that is now outside the viewport OR rendered live by Torn
         for (const [k, node] of state.tileMemoryNodes.entries()) {
@@ -1091,19 +1103,10 @@
         for (const [k, rec] of cache.entries()) {
             if (liveKeys.has(k) || state.tileMemoryNodes.has(k)) continue;
             if (rec.left + rec.width < minX || rec.left > maxX || rec.top + rec.height < minY || rec.top > maxY) continue;
-            let node;
-            if (rec.imgSrc) {
-                node = document.createElement('img');
-                node.src = rec.imgSrc;
-                node.alt = '';
-                node.decoding = 'async';
-            } else {
-                node = document.createElement('div');
-                if (rec.bgImage) node.style.backgroundImage = rec.bgImage;
-                if (rec.bgColor) node.style.backgroundColor = rec.bgColor;
-                if (rec.bgPos) node.style.backgroundPosition = rec.bgPos;
-                if (rec.bgSize) node.style.backgroundSize = rec.bgSize;
-            }
+            const node = document.createElement('img');
+            node.src = rec.imgSrc;
+            node.alt = '';
+            node.decoding = 'async';
             node.style.position = 'absolute';
             node.style.left = `${rec.left}px`;
             node.style.top = `${rec.top}px`;
@@ -1197,30 +1200,26 @@
             if (old) old.remove();
             return;
         }
-        const world = document.querySelector('#christmastownroot #world');
-        if (!world) return;
-        const playerEl = world.querySelector('.ct-user:not(.npc)');
-        if (!playerEl) return;
-        const originX = parseFloat(playerEl.style.left) || 0;
-        const originY = parseFloat(playerEl.style.top) || 0;
+        const neg = getNegLayer();
+        if (!neg) return;
         const ts = state.tileSize || 30;
         const half = ts / 2;
 
         let svg = old;
-        if (!svg || svg.parentElement !== world) {
+        if (!svg || svg.parentElement !== neg) {
             if (old) old.remove();
             svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             svg.id = 'cths-breadcrumbs-svg';
             svg.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:40;';
-            world.appendChild(svg);
+            neg.appendChild(svg);
         }
 
         const dots = [];
         for (const vk of state.visitedTiles) {
             const [vx, vy] = vk.split(',').map(Number);
             if (vx === state.playerPos.x && vy === state.playerPos.y) continue;
-            const sx = originX + (vx - state.playerPos.x) * ts + half;
-            const sy = originY - (vy - state.playerPos.y) * ts + half;
+            const sx = vx * ts + half;
+            const sy = -vy * ts + half;
             dots.push(`<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="2.6" fill="rgba(148,163,184,0.38)" />`);
         }
         svg.innerHTML = dots.join('');
@@ -1232,36 +1231,26 @@
             if (old) old.remove();
             return;
         }
-        const world = document.querySelector('#christmastownroot #world');
-        if (!world) return;
+        const neg = getNegLayer();
+        if (!neg) return;
 
         const ts = state.tileSize || 30;
-        const playerEl = world.querySelector('.ct-user:not(.npc)');
-        let originX = 0;
-        let originY = 0;
-        if (playerEl) {
-            originX = parseFloat(playerEl.style.left) || 0;
-            originY = parseFloat(playerEl.style.top) || 0;
-        } else {
-            return;
-        }
 
         let svg = old;
-        if (!svg || svg.parentElement !== world) {
+        if (!svg || svg.parentElement !== neg) {
             if (old) old.remove();
             svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             svg.id = 'cths-path-svg';
             svg.setAttribute('class', 'cths-path-svg');
             svg.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:45;';
-            world.appendChild(svg);
+            neg.appendChild(svg);
         }
 
         const half = ts / 2;
-        const pts = path.map((p) => {
-            const sx = originX + (p.x - state.playerPos.x) * ts + half;
-            const sy = originY - (p.y - state.playerPos.y) * ts + half;
-            return { x: sx, y: sy };
-        });
+        const pts = path.map((p) => ({
+            x: p.x * ts + half,
+            y: -p.y * ts + half
+        }));
         const polyPts = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
         const goal = pts[pts.length - 1];
         const dotsHtml = pts.slice(1, -1).map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#38bdf8" opacity="0.85" />`).join('');
@@ -1325,13 +1314,26 @@
             return null;
         }
 
+        // 0. Multi-number tile sequences BEFORE coordinate matching (prevents "1, 4, 6, 8" -> coord (1, 4))
+        const seqMatchEarly = text.match(/\b(\d(?:\s*,\s*\d){2,})\b/);
+        if (seqMatchEarly) {
+            return {
+                kind: 'hint',
+                angle: null,
+                label: `Sequence: ${seqMatchEarly[1].replace(/\s+/g, ' ')}`,
+                detail: text,
+                source: 'prompt'
+            };
+        }
+
         // 1. Explicit Coordinates (including quoted "67, 441", parenthesized (49, 72), "numbers 67, 441", x:14 y:-22)
+        // Currency-safe bare pair requires a space after comma and forbids $, £, €, or preceding digits.
         const coordPatterns = [
             /(?:x\s*[:=]\s*(-?\d{1,3})\s*[,;\s]+y\s*[:=]\s*(-?\d{1,3}))/i,
             /[\(\[]\s*(-?\d{1,3})\s*,\s*(-?\d{1,3})\s*[\)\]]/,
             /["'“”‘’]\s*(-?\d{1,3})\s*,\s*(-?\d{1,3})\s*["'“”‘’]/,
-            /\b(?:at|to|near|coords?|coordinates?|position|location|spot|head to|go to|numbers?|reads?|says?|written|mark(?:ed)?|labelled|labeled)\s*(?:are|is|:|=)?\s*["'“”‘’]?\s*(-?\d{1,3})\s*,\s*(-?\d{1,3})\b/i,
-            /\b(-?\d{1,3})\s*,\s*(-?\d{1,3})\b/
+            /\b(?:at|to|near|coords?|coordinates?|position|location|spot|head to|go to|numbers?|reads?|says?|written|mark(?:ed)?|labelled|labeled)\s*(?:are|is|:|=)?\s*["'“”‘’]?\s*(?<![$£€\d])(-?\d{1,3})\s*,\s*(-?\d{1,3})(?!\d)/i,
+            /(?<![$£€\d])(-?\d{1,3})\s*,\s+(-?\d{1,3})(?!\d)/
         ];
         for (const rx of coordPatterns) {
             const m = text.match(rx);
@@ -1351,18 +1353,31 @@
             }
         }
 
-        // 2. Clause-level POI extraction (prioritizes items/objectives over exits over flavor)
+        // 2. Clause-level POI extraction (NEVER select a guarded POI as primary guidance)
         const pois = extractClausePois(text);
         if (pois.length) {
-            const top = pois[0];
+            const safePois = pois.filter((p) => !p.guarded);
+            if (safePois.length > 0) {
+                const top = safePois[0];
+                const selectedPoiIdx = pois.indexOf(top);
+                return {
+                    kind: top.kind === 'flavor' ? 'hint' : 'dir',
+                    angle: top.angle,
+                    compass: top.compass,
+                    label: `${top.icon} ${top.label} → ${top.dirText}`,
+                    detail: text,
+                    pois,
+                    selectedPoiIdx,
+                    source: 'prompt'
+                };
+            }
             return {
-                kind: top.kind === 'flavor' ? 'hint' : 'dir',
-                angle: top.angle,
-                compass: top.compass,
-                label: `${top.icon} ${top.label} → ${top.dirText}`,
-                detail: text,
+                kind: 'warn',
+                angle: null,
+                label: '⚠️ All visible exits guarded — look for cover or hidden path',
                 pois,
-                selectedPoiIdx: 0,
+                selectedPoiIdx: -1,
+                detail: text,
                 source: 'prompt'
             };
         }
@@ -1413,7 +1428,29 @@
             return { kind: 'warn', angle, label, detail: text, source: 'prompt' };
         }
 
-        // 4. Hazards / Warnings (never emit blank generic "Warning / Hazard")
+        // 4. Codes / Passwords
+        const pwMatch = text.match(/\b(?:code|combo|combination|pin|password|passphrase)\s*(?:is|:|=)?\s*["'“”‘’]([^"'“”‘’]{2,24})["'“”‘’]/i);
+        if (pwMatch) {
+            return {
+                kind: 'hint',
+                angle: null,
+                label: `Code: ${pwMatch[1].trim()}`,
+                detail: text,
+                source: 'prompt'
+            };
+        }
+        const codeMatch = text.match(/\b(\d{3,8})\b/);
+        if (codeMatch && /\b(code|combo|combination|pin|password|order|number|sequence|dial|lock|pad)\b/.test(lower)) {
+            return {
+                kind: 'hint',
+                angle: null,
+                label: `Code: ${codeMatch[1]}`,
+                detail: text,
+                source: 'prompt'
+            };
+        }
+
+        // 5. Explicit Hazards / Warnings OR Short Imperative Actions (no generic flavor dumping)
         const warnRx = /\b(avoid|don't touch|do not touch|careful|watch out|trap|grinch|lose|stole|steal|mug|hospital|poison|fell|fall|slip|hole|back to the start|respawn|dead end|locked|blocked|patrol|guard)\b/i;
         if (warnRx.test(text)) {
             const distilled = extractDistilledClue(text, warnRx);
@@ -1428,22 +1465,9 @@
             }
         }
 
-        // 5. Codes / Sequences
-        const codeMatch = text.match(/\b(\d{3,8})\b/);
-        if (codeMatch && /\b(code|combo|combination|pin|password|order|number|sequence|dial|lock|pad)\b/.test(lower)) {
-            return {
-                kind: 'hint',
-                angle: null,
-                label: `Code: ${codeMatch[1]}`,
-                detail: text,
-                source: 'prompt'
-            };
-        }
-
-        // 6. Specific Actionable Hints (never emit blank generic "Helpful Clue")
-        const clueRx = /\b(key|chest|snowglobe|globe|bookcase|bookshelf|piano|switch|lever|button|console|computer|dvd|elf|santa|rudolph|reindeer|penguin|portal|teleporter|coupon|present|gift|secret|hidden|behind|underneath|beneath|inspect|search|speak|talk to|press|pull|push|unlock|open)\b/i;
-        if (clueRx.test(text)) {
-            const distilled = extractDistilledClue(text, clueRx);
+        const actionRx = /\b(step on|press|pull|push|turn|use the|need (?:a|the) .{1,24}?key|check behind)\b/i;
+        if (actionRx.test(text)) {
+            const distilled = extractDistilledClue(text, actionRx);
             if (distilled) {
                 return {
                     kind: 'hint',
@@ -2036,6 +2060,33 @@
                     }
                     localStorage.setItem('ctHelperItemInfo', JSON.stringify({ items: itemsMap }));
                     gmSet('last_update_item_metadata', Date.now() / 1000);
+                    // Backfill missing names / values in recentLoot and refresh loot bar
+                    if (Array.isArray(state.recentLoot) && state.recentLoot.length > 0) {
+                        let updated = false;
+                        for (const drop of state.recentLoot) {
+                            let newTotal = 0;
+                            for (const it of (drop.items || [])) {
+                                const meta = it.id ? itemsMap[it.id] : null;
+                                if (meta) {
+                                    if (!it.unitValue && Number(meta.value) > 0) {
+                                        it.unitValue = Number(meta.value);
+                                        updated = true;
+                                    }
+                                    if ((!it.name || /^Item #\d+$/.test(it.name) || it.name === 'Mystery Item') && meta.name) {
+                                        it.name = meta.name;
+                                        updated = true;
+                                    }
+                                }
+                                newTotal += (Number(it.unitValue) || 0) * Math.max(1, Number(it.qty) || 1);
+                            }
+                            if (newTotal !== drop.totalValue) {
+                                state.sessionLootValue += (newTotal - (Number(drop.totalValue) || 0));
+                                drop.totalValue = newTotal;
+                                updated = true;
+                            }
+                        }
+                        if (updated) renderLootBar(false);
+                    }
                 }
             })
             .catch(() => {});
@@ -2420,7 +2471,7 @@
                 routeSummary ? `<span class="cths-poi-chip cths-detour-chip">🧭 ${escapeHtml(routeSummary)}</span>` : ''
             }${
                 hasPois
-                    ? wp.pois.map((p, idx) => `<button type="button" class="cths-poi-chip ${idx === (wp.selectedPoiIdx || 0) ? 'active' : ''}" data-poi-kind="${p.kind}" data-poi-idx="${idx}">${escapeHtml(p.icon)} ${escapeHtml(p.label)} · ${escapeHtml(p.dirText)}</button>`).join('')
+                    ? wp.pois.map((p, idx) => `<button type="button" class="cths-poi-chip ${idx === (wp.selectedPoiIdx ?? 0) ? 'active' : ''}" data-poi-kind="${p.guarded ? 'guarded' : p.kind}" data-poi-idx="${idx}">${escapeHtml(p.icon)} ${escapeHtml(p.label)} · ${escapeHtml(p.dirText)}</button>`).join('')
                     : (titleText ? `<span class="cths-guide-title">${escapeHtml(titleText)}</span>` : '')
             }${autoChipsHtml}</div>`;
             banner.innerHTML = `
@@ -2553,6 +2604,7 @@
                     } else if (jump > 0 && jump <= 3) {
                         state.lastMoveVec = { dx, dy };
                     } else if (jump > 3) {
+                        state.hasExplicitTileGrid = false;
                         state.blockedTiles.clear();
                         state.walkableTiles.clear();
                         state.roadTiles.clear();
@@ -2637,12 +2689,16 @@
         }
 
         // 4. Loot recording (Gifts, Cell Events, NPCs)
-        if (mapData.trigger?.item && /you find/i.test(mapData.trigger.message || '')) {
+        if (mapData.trigger?.item) {
+            const trigMsg = String(mapData.trigger.message || '');
             const imgUrl = mapData.trigger.item.image?.url || '';
-            const match = imgUrl.match(/\/images\/items\/(\d+)\//);
-            const nameMatch = String(mapData.trigger.message || '').match(/you find (?:an?|the|\d+x?)\s+([^.!?\n]+)/i);
-            const name = nameMatch ? nameMatch[1].trim() : (mapData.trigger.item.name || '');
-            recordLootDrop('🎁 Gift', [{ id: match ? match[1] : '', name, qty: 1, imgUrl }], `gift|${mapData.trigger.message}`);
+            const hasItemData = Boolean(imgUrl || mapData.trigger.item.name);
+            if (/\b(?:find|found|picked up|received|got|given)\b/i.test(trigMsg) || hasItemData) {
+                const match = imgUrl.match(/\/images\/items\/(\d+)\//);
+                const nameMatch = trigMsg.match(/\b(?:you find|found|picked up|received|got|given)\s+(?:an?|the|\d+x?)\s+([^.!?\n]+)/i);
+                const name = nameMatch ? nameMatch[1].trim() : (mapData.trigger.item.name || '');
+                recordLootDrop('🎁 Gift', [{ id: match ? match[1] : '', name, qty: 1, imgUrl }], `gift|${trigMsg || imgUrl || name}`);
+            }
         }
         if (Array.isArray(mapData.cellEvent?.prizes)) {
             const npcItems = mapPrizesToLoot(mapData.cellEvent.prizes);
@@ -2753,7 +2809,9 @@
         const root = document.getElementById('christmastownroot');
         if (!root) return;
         const mapEl = root.querySelector('.user-map-container') || document.getElementById('map');
-        const promptEl = root.querySelector('.status-area') || root.querySelector('[class*="statusArea"]');
+        const promptEl = root.querySelector('.status-area-container')
+            || root.querySelector('.status-area')
+            || root.querySelector('[class*="statusArea"]');
         if (!mapEl || !promptEl) return;
 
         // Walk up to find the direct shared parent container holding map column & prompt column
@@ -2782,7 +2840,8 @@
 
     function ensureCompactPill() {
         tagLayoutColumns();
-        const statusEl = document.querySelector('#christmastownroot .status-area')
+        const statusEl = document.querySelector('#christmastownroot .status-area-container')
+            || document.querySelector('#christmastownroot .status-area')
             || document.querySelector('#christmastownroot [class*="statusArea"]');
         if (!statusEl) return;
         if (getComputedStyle(statusEl).position === 'static') {
@@ -2896,6 +2955,9 @@
 
     function extractBelowMapPrompt(ctRoot) {
         const selectors = [
+            '.status-area-container .text-wrapper p',
+            '.status-area-container p',
+            '.status-area-container [class*="message"]',
             '.status-area p',
             '.status-area [class*="message"]',
             '.status-area [class*="text"]',
@@ -2951,7 +3013,9 @@
             }
 
             // Detect interactive controls inside the status area (auto-expand Compact Prompt Mode)
-            const statusArea = ctRoot.querySelector('.status-area') || ctRoot.querySelector('[class*="statusArea"]');
+            const statusArea = ctRoot.querySelector('.status-area-container')
+                || ctRoot.querySelector('.status-area')
+                || ctRoot.querySelector('[class*="statusArea"]');
             const hasInteractiveCtrl = statusArea
                 ? Boolean(statusArea.querySelector('input, select, textarea, form, button:not(#cths-compact-pill)'))
                 : false;
@@ -3165,9 +3229,10 @@
             }
             const chip = e.target.closest('.cths-poi-chip');
             if (chip && state.activeWaypoint && Array.isArray(state.activeWaypoint.pois)) {
+                if (chip.dataset.poiKind === 'guarded') return;
                 const idx = Number(chip.dataset.poiIdx);
                 const p = state.activeWaypoint.pois[idx];
-                if (p) {
+                if (p && !p.guarded) {
                     state.activeWaypoint.selectedPoiIdx = idx;
                     state.activeWaypoint.angle = p.angle;
                     state.activeWaypoint.compass = p.compass;
@@ -3512,6 +3577,7 @@
 
         const curScale = String(state.prefs.itemScale || '2');
         const curMemOp = String(state.prefs.tileMemoryOpacity || '0.72');
+        const curGuardRad = String(state.guardSightRadius === 2 ? 2 : 1);
         const scaleRowHtml = `
             <div class="cths-pref-group">
                 <h4>Map Display</h4>
@@ -3532,6 +3598,15 @@
                         <select id="cths-mem-opacity-select" style="background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:3px 6px;font-size:12px;">
                             <option value="0.72" ${curMemOp === '0.72' ? 'selected' : ''}>Fog-of-War (0.72)</option>
                             <option value="1" ${curMemOp === '1' ? 'selected' : ''}>Seamless (1.0)</option>
+                        </select>
+                    </div>
+                </label>
+                <label class="cths-pref-row">
+                    <span>Guard Sight Radius</span>
+                    <div class="cths-pref-inputs">
+                        <select id="cths-guard-radius-select" style="background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:3px 6px;font-size:12px;">
+                            <option value="1" ${curGuardRad === '1' ? 'selected' : ''}>1 tile (3×3)</option>
+                            <option value="2" ${curGuardRad === '2' ? 'selected' : ''}>2 tiles (5×5)</option>
                         </select>
                     </div>
                 </label>
@@ -3593,6 +3668,32 @@
             window.location.href = 'https://www.torn.com/christmas_town.php#/page=ctitemsFound';
         });
 
+        // Live preview handlers for Map Display selects
+        const liveScaleSel = modal.querySelector('#cths-item-scale-select');
+        if (liveScaleSel) {
+            liveScaleSel.addEventListener('change', () => {
+                state.prefs.itemScale = liveScaleSel.value;
+                document.documentElement.style.setProperty('--cths-item-scale', liveScaleSel.value);
+            });
+        }
+        const liveMemSel = modal.querySelector('#cths-mem-opacity-select');
+        if (liveMemSel) {
+            liveMemSel.addEventListener('change', () => {
+                state.prefs.tileMemoryOpacity = liveMemSel.value;
+                updateTileMemoryLayer();
+            });
+        }
+        const liveGuardSel = modal.querySelector('#cths-guard-radius-select');
+        if (liveGuardSel) {
+            liveGuardSel.addEventListener('change', () => {
+                const rad = Number(liveGuardSel.value) === 2 ? 2 : 1;
+                state.prefs.guardSightRadius = rad;
+                state.guardSightRadius = rad;
+                computeGuardSightZones(rad);
+                scheduleOverlays(state.activePath);
+            });
+        }
+
         modal.querySelector('#cths-save-prefs').addEventListener('click', () => {
             modal.querySelectorAll('input[data-cb]').forEach((cb) => {
                 state.prefs.checkbox[cb.dataset.cb] = cb.checked ? 'yes' : 'no';
@@ -3604,10 +3705,19 @@
             if (scaleSel) state.prefs.itemScale = scaleSel.value;
             const memOpSel = modal.querySelector('#cths-mem-opacity-select');
             if (memOpSel) state.prefs.tileMemoryOpacity = memOpSel.value;
+            const guardRadSel = modal.querySelector('#cths-guard-radius-select');
+            if (guardRadSel) {
+                const rad = Number(guardRadSel.value) === 2 ? 2 : 1;
+                state.prefs.guardSightRadius = rad;
+                state.guardSightRadius = rad;
+                computeGuardSightZones(rad);
+            }
             savePrefs();
             injectDynamicStyles();
             refreshAllHighlights();
             applyUIState();
+            updateTileMemoryLayer();
+            scheduleOverlays(state.activePath);
             const msg = modal.querySelector('#cths-modal-msg');
             msg.textContent = 'Saved & applied live!';
             setTimeout(() => { if (msg) msg.textContent = ''; }, 2500);
@@ -4283,13 +4393,6 @@
                 display: none !important;
             }
             @media screen and (min-width: 785px) {
-                html.cths-compact-prompt .content-wrapper:not(.wb-extended) .cths-map-col .user-map-container,
-                html.cths-compact-prompt .content-wrapper:not(.wb-extended) .cths-map-col .map-overview {
-                    width: 784px !important;
-                    height: 600px !important;
-                    margin: 0 auto !important;
-                    overflow: hidden !important;
-                }
                 html.cths-compact-prompt .content-wrapper.wb-extended .cths-map-col .user-map-container,
                 html.cths-compact-prompt .content-wrapper.wb-extended .cths-map-col .map-overview {
                     width: 784px !important;
@@ -4298,6 +4401,7 @@
                     overflow: hidden !important;
                 }
             }
+            html.cths-compact-prompt #christmastownroot .status-area-container,
             html.cths-compact-prompt #christmastownroot .status-area,
             html.cths-compact-prompt #christmastownroot [class*="statusArea"] {
                 max-height: none !important;
@@ -4307,6 +4411,9 @@
                 background-image: none !important;
                 position: relative !important;
             }
+            html.cths-compact-prompt #christmastownroot .status-area-container [class*="bg"],
+            html.cths-compact-prompt #christmastownroot .status-area-container [class*="background"],
+            html.cths-compact-prompt #christmastownroot .status-area-container [class*="image"],
             html.cths-compact-prompt #christmastownroot .status-area [class*="bg"],
             html.cths-compact-prompt #christmastownroot .status-area [class*="background"],
             html.cths-compact-prompt #christmastownroot .status-area [class*="image"],
@@ -4784,8 +4891,8 @@
                     position: absolute;
                     top: 50%;
                     left: 50%;
-                    width: 42px;
-                    height: 42px;
+                    width: calc(22px * var(--cths-item-scale, 2));
+                    height: calc(22px * var(--cths-item-scale, 2));
                     border-radius: 50%;
                     border: 4px solid var(--cths-hl-color, #e4e461);
                     pointer-events: none;
@@ -4931,7 +5038,7 @@
             if (!state.pinMode && !e.shiftKey) return;
             const world = document.querySelector('#christmastownroot #world');
             if (!world || !world.contains(e.target)) return;
-            const playerEl = world.querySelector('.ct-user:not(.npc)');
+            const playerEl = getLocalPlayerEl(world);
             if (!playerEl) return;
             const pRect = playerEl.getBoundingClientRect();
             const ts = state.tileSize || 30;
