@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.9.5
+// @version      1.9.6
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.9.5';
+    const SCRIPT_VERSION = '1.9.6';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -240,6 +240,7 @@
         lastMoveVec: null,     // { dx, dy }
         lastMoveAttempt: null, // { dx, dy, fromX, fromY, ts }
         blockedTiles: new Set(),
+        bumpBlockedTiles: new Set(),
         walkableTiles: new Set(),
         confirmedWalkableTiles: new Set(),
         roadTiles: new Set(),
@@ -952,13 +953,13 @@
 
     // === TERRAIN, OBSTACLE & MULTI-LAYER TILE MEMORY CLASSIFIERS ===
     const ROAD_BLOCK_RX = /(?:^|[^a-z])road[\s_-]+blocks?(?:[^a-z]|$)/i;
-    const BASE_TERRAIN_RX = /(?:^|[^a-z])(ground|road(?!\s*block|_block|-block)|paths?|sidewalk|pavement|asphalt|cobble|floor|carpet|grass|lawn|yard|park|field|meadow|courtyard|garden|plaza|dirt|soil|sand|concrete)(?:[^a-z]|$)/i;
-    const SURFACE_OVERLAY_RX = /(?:^|[^a-z])(snow[\s_-]*patch(?:es)?|crosswalk|lines?|markings?|stripes?|arrows?|lighting|shadows?|footprints?|puddles?|decals?|tracks?)(?:[^a-z]|$)/i;
-    const SURFACE_RX = /(?:^|\/|\b)(ground|road(?!\s*block)|paths?|sidewalk|pavement|asphalt|crosswalk|cobble|floor|carpet|grass|lawn|yard|park|field|meadow|courtyard|garden|plaza|terrain|landscape|dirt|soil|sand|concrete|alley|street|driveway|parking|lane|walkway|footpath|trail|patio|deck|porch|curb|border|blanket|snow\s*patch(?:es)?|snow(?!\s*(?:man|men|ball|blower|plow|drift|bank|pile|mound|angel|fort|globe))|winter|ice|rug|mat|bridge|stairs?|doors?|portals?|exits?|entrances?|gates?|openings?|shadows?|lighting|footprints?|lines?|markings?|puddles?|decals?|tracks?)(?:\/|\b|$)/i;
-    const ROAD_PREFER_RX = /(?:^|[^a-z])(road|paths?|sidewalk|pavement|asphalt|crosswalk|walkway|footpath|street|alley|lane|driveway)(?:[^a-z]|$)/i;
-    const CANOPY_RX = /(?:^|[^a-z])(tree|lamp|pole|light|arch|sign|post)(?:[^a-z]|$)/i;
-    const HARD_SOLID_RX = /(?:^|[^a-z])(road[\s_-]*blocks?|walls?|fences?|housing|buildings?|houses?|cottages?|cabins?|vehicles?|cars?|trucks?)(?:[^a-z]|$)/i;
-    const EXPLICIT_SOLID_RX = /(?:^|[^a-z])(road[\s_-]*blocks?|walls?|fences?|hedges?|housing|buildings?|houses?|cottages?|cabins?|trees?|bush(?:es)?|vehicles?|cars?|trucks?|statues?|fountains?|bench(?:es)?|lamps?|poles?|trolleys?|carts?|crates?|boulders?|rocks?|water|pond|river|lake|snowman|snowmen|decorations?)(?:[^a-z]|$)/i;
+    const BASE_TERRAIN_RX = /(?:^|[^a-z])(ground|road(?!\s*block|_block|-block)|paths?|sidewalk|pavement|asphalt|tarmac|cobble|floor|carpet|grass|lawn|yard|park|field|meadow|courtyard|garden|plaza|dirt|soil|sand|concrete)(?:[^a-z]|$)/i;
+    const SURFACE_OVERLAY_RX = /(?:^|[^a-z])(snow[\s_-]*patch(?:es)?|crosswalk|zebra|lines?|markings?|stripes?|arrows?|lighting|shadows?|footprints?|puddles?|decals?|tracks?)(?:[^a-z]|$)/i;
+    const WALKABLE_SURFACE_RX = /(?:^|\/|\b)(ground|road(?!\s*block)|street|avenue|intersection|junction|crossroad|crosswalk|zebra|curb|kerb|sidewalk|pavement|asphalt|tarmac|concrete|cobble|paths?|walkway|trail|floor|carpet|grass|lawn|snow|ice|rug|mat|plaza|square|bridge|stairs?|door|portal|exit|entrance|shadow|lighting|light|glow|footprint|line|marking|stripe|puddle|decal|track|patch)(?:\/|\b|$)/i;
+    const WALKABLE_EXCLUDE_RX = /(?:^|\/|\b)(road\s*block|wall|fence|fencing|picket|housing|house|building|vehicle|car|truck|tree|bush|bench|lamp|pole|statue|fountain|swing)(?:\/|\b|$)/i;
+    const ROAD_PREFER_RX = /(?:^|\/|\b)(road(?!\s*block)|paths?|sidewalk|pavement|asphalt|tarmac|crosswalk|zebra|street|avenue|intersection|junction|crossroad|walkway|trail)(?:\/|\b|$)/i;
+    const SOLID_OBSTACLE_RX = /(?:^|\/|\b)(wall|fence|fencing|picket|railing|hedge|barrier|barricade|road\s*block|bollard|housing|house|building|cottage|cabin|shop|store|garage|museum|grotto|roof|tree|pine|fir|spruce|bush|shrub|vehicle|car|truck|van|police|sleigh|cart|trolley|bench|statue|fountain|snowman|swing|playground|lamp|post|pole|pillar|column|crate|box|barrel|rock|boulder|water|pond|river|lake|canal|pool|trash|bin|dumpster|stall|booth|tent|table|desk|counter|shelf|bookcase|display|piano|chair|sofa|bed)(?:\/|\b|$)/i;
+    const CANOPY_TRIM_RX = /(?:^|[^a-z])(tree|pine|fir|spruce|bush|lamp|post|pole)(?:[^a-z]|$)/i;
 
     function decodeSrcSafe(src) {
         const s = String(src || '');
@@ -974,64 +975,76 @@
         return 2;
     }
 
-    function applyObjectToTerrain(left, top, width, height, imgSrc, isTopLevel = false) {
-        if (!imgSrc) return;
-        const ts = state.tileSize || 30;
+    function classifyTerrainObject(imgSrc) {
         const decoded = decodeSrcSafe(imgSrc);
+        // Strip area-prefix folders like "Area Santa's Grotto/" so area names don't falsely trigger building keywords
+        const stripped = decoded.replace(/\/area\s+[^/]+\//i, '/');
+        const norm = stripped.replace(/[_-]+/g, ' ');
+        const isRoadBlock = ROAD_BLOCK_RX.test(norm);
+        const isWalkable = !isRoadBlock && WALKABLE_SURFACE_RX.test(norm) && !WALKABLE_EXCLUDE_RX.test(norm);
+        if (isWalkable) {
+            return {
+                classification: ROAD_PREFER_RX.test(norm) ? 'road' : 'walkable',
+                norm
+            };
+        }
+        if (isRoadBlock || SOLID_OBSTACLE_RX.test(norm)) {
+            return { classification: 'solid', norm };
+        }
+        return { classification: 'unknown', norm };
+    }
+
+    function applyObjectToTerrain(left, top, width, height, imgSrc, isTopLevel = false, solidCovered = null) {
+        if (!imgSrc) return 'unknown';
+        const ts = state.tileSize || 30;
         const x0 = Math.round(left / ts);
         const cols = Math.max(1, Math.round(width / ts));
         const yTop = Math.round(-top / ts);
         const rows = Math.max(1, Math.round(height / ts));
 
-        const isRoadBlock = ROAD_BLOCK_RX.test(decoded);
-        // Normalize separators so URL folder/file names like "Snow_Patches/patch_1.png" or "road_line.png" match cleanly
-        const normDecoded = decoded.replace(/[_-]+/g, ' ');
-        const isExplicitSolid = isRoadBlock || EXPLICIT_SOLID_RX.test(normDecoded);
-        const isHardSolid = isRoadBlock || HARD_SOLID_RX.test(normDecoded);
-        const isSurface = !isExplicitSolid && SURFACE_RX.test(normDecoded);
-        const isRoadPref = !isRoadBlock && ROAD_PREFER_RX.test(normDecoded);
+        const { classification, norm } = classifyTerrainObject(imgSrc);
+        if (classification === 'unknown') return 'unknown';
 
-        if (isRoadPref) {
+        if (classification === 'road' || classification === 'walkable') {
             for (let c = 0; c < cols; c++) {
                 for (let r = 0; r < rows; r++) {
                     const tx = x0 + c;
                     const ty = yTop - r;
-                    state.roadTiles.add(`${tx},${ty}`);
+                    const k = `${tx},${ty}`;
+                    if (classification === 'road') state.roadTiles.add(k);
+                    const coveredBySolid = solidCovered && solidCovered.has(k);
+                    const bumpBlocked = state.bumpBlockedTiles && state.bumpBlockedTiles.has(k);
+                    if (!coveredBySolid && !bumpBlocked) state.blockedTiles.delete(k);
                 }
             }
-        }
-        if (isSurface && !isRoadBlock) return;
-        // Safety guard: never solid-block giant unrecognized multi-tile background/park/terrain images (>= 4x4)
-        if (!isExplicitSolid && cols >= 4 && rows >= 4) return;
-        // Also never block base/overlay terrain zBuckets unless explicitly solid
-        if (!isExplicitSolid && !isTopLevel) {
-            const zb = classifyTileMemoryObject(imgSrc, false);
-            if (zb === 0 || zb === 1) return;
+            return classification;
         }
 
-        // Canopy overhang safety: for tall .top-level trees/lamps/poles/arches/signs/posts, block only the bottom base row
-        const baseOnly = isTopLevel && rows >= 2 && CANOPY_RX.test(normDecoded);
+        // Solid obstacle: NEVER trim fences, walls, hedges, houses, buildings, road blocks, or vehicles!
+        // Only trim tall .top-level trees, bushes, and lampposts to their bottom base row.
+        const baseOnly = isTopLevel && rows >= 2 && CANOPY_TRIM_RX.test(norm);
         const rStart = baseOnly ? (rows - 1) : 0;
 
         for (let c = 0; c < cols; c++) {
             for (let r = rStart; r < rows; r++) {
                 const tx = x0 + c;
                 const ty = yTop - r;
-                if (state.playerPos && tx === state.playerPos.x && ty === state.playerPos.y) continue;
                 const k = `${tx},${ty}`;
+                if (solidCovered) solidCovered.add(k);
+                if (state.playerPos && tx === state.playerPos.x && ty === state.playerPos.y) continue;
                 if (state.doorTiles.has(k)) continue;
                 if (state.confirmedWalkableTiles && state.confirmedWalkableTiles.has(k)) continue;
-                // Protect known roads/sidewalks from being sealed off by non-barrier decorative props
-                if (state.roadTiles.has(k) && !isHardSolid) continue;
                 state.blockedTiles.add(k);
             }
         }
+        return 'solid';
     }
 
     function scanDomWorldTerrain() {
         if (!state.playerPos) return;
         const ts = state.tileSize || 30;
         const neg = getNegLayer();
+        const solidCovered = new Set();
 
         // 1. Scan live .objects-layer > .ct-object nodes
         if (neg) {
@@ -1046,16 +1059,15 @@
                 const w = parseFloat(el.style.width) || ts;
                 const h = parseFloat(el.style.height) || ts;
                 const isTopLevel = Boolean(el.classList && el.classList.contains('top-level'));
-                applyObjectToTerrain(pos.x, pos.y, w, h, src, isTopLevel);
+                applyObjectToTerrain(pos.x, pos.y, w, h, src, isTopLevel, solidCovered);
             }
         }
 
-        // 2. Also scan cached solid objects from active map Tile Memory so fences/buildings just walked past remain blocked
+        // 2. Also scan cached objects from active map Tile Memory (so roads & fences just walked past persist)
         const cache = state.activeMapName ? state.tileMemoryMaps.get(state.activeMapName) : null;
         if (cache) {
             for (const rec of cache.values()) {
-                if (rec.zBucket === 0 || rec.zBucket === 1) continue;
-                applyObjectToTerrain(rec.left, rec.top, rec.width, rec.height, rec.imgSrc, Boolean(rec.isTopLevel));
+                applyObjectToTerrain(rec.left, rec.top, rec.width, rec.height, rec.imgSrc, Boolean(rec.isTopLevel), solidCovered);
             }
         }
     }
@@ -1308,6 +1320,7 @@
             if (state.activeMapName === mapName) {
                 clearTileMemoryDOM();
                 state.blockedTiles.clear();
+                state.bumpBlockedTiles.clear();
             }
         } else {
             state.tileMemoryMaps.clear();
@@ -1315,6 +1328,7 @@
             state.tileMemoryLoadedMaps.clear();
             clearTileMemoryDOM();
             state.blockedTiles.clear();
+            state.bumpBlockedTiles.clear();
         }
         return openTileMemoryDb().then((db) => {
             if (!db) {
@@ -1345,6 +1359,7 @@
             }
             state.activeMapName = name;
             state.blockedTiles.clear();
+            state.bumpBlockedTiles.clear();
             state.confirmedWalkableTiles.clear();
             state.roadTiles.clear();
             state.walkableTiles.clear();
@@ -1361,10 +1376,19 @@
     }
 
     function clearTileMemoryDOM() {
-        const layer = document.getElementById('cths-tile-memory-layer');
-        if (layer) layer.innerHTML = '';
-        const topLayer = document.getElementById('cths-tile-memory-top');
-        if (topLayer) topLayer.innerHTML = '';
+        const base = document.getElementById('cths-tile-memory-base');
+        if (base) base.innerHTML = '';
+        const overlays = document.getElementById('cths-tile-memory-overlays');
+        if (overlays) {
+            for (let zb = 1; zb <= 3; zb++) {
+                const sub = overlays.querySelector(`.cths-tm-zb${zb}`);
+                if (sub) sub.innerHTML = '';
+            }
+        }
+        const legacyBase = document.getElementById('cths-tile-memory-layer');
+        if (legacyBase) legacyBase.remove();
+        const legacyTop = document.getElementById('cths-tile-memory-top');
+        if (legacyTop) legacyTop.remove();
         state.tileMemoryNodes.clear();
     }
 
@@ -1449,48 +1473,56 @@
     }
 
     function ensureTileMemoryLayers(neg, objLayer) {
-        let baseLayer = document.getElementById('cths-tile-memory-layer');
+        // Clean up legacy containers from earlier versions if present
+        const legacyBase = document.getElementById('cths-tile-memory-layer');
+        if (legacyBase) legacyBase.remove();
+        const legacyTop = document.getElementById('cths-tile-memory-top');
+        if (legacyTop) legacyTop.remove();
+
+        // 1. Base layer BEFORE .objects-layer (z-index: 0) — holds ONLY zBucket === 0 (ground/grass/road asphalt/sidewalks)
+        let baseLayer = document.getElementById('cths-tile-memory-base');
         if (!baseLayer || baseLayer.parentElement !== neg || baseLayer.nextElementSibling !== objLayer) {
             if (baseLayer) baseLayer.remove();
             baseLayer = document.createElement('div');
-            baseLayer.id = 'cths-tile-memory-layer';
+            baseLayer.id = 'cths-tile-memory-base';
             baseLayer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:0;';
-            // Sub-containers guarantee exact stacking: zBucket 0 (base asphalt) < 1 (road lines/snow) < 2 (props/fences/buildings)
-            for (let zb = 0; zb <= 2; zb++) {
+            neg.insertBefore(baseLayer, objLayer);
+            for (const [k, node] of state.tileMemoryNodes.entries()) {
+                if (node.dataset && node.dataset.zbucket === '0') state.tileMemoryNodes.delete(k);
+            }
+        }
+
+        // 2. Overlays layer AFTER .objects-layer and BEFORE .items-layer (z-index: 4)
+        //    Holds zBucket 1 (snow patches, road stripes, shadows), 2 (fences, walls, houses, props), 3 (.top-level trees/roofs)
+        //    so cached snow patches/fences/trees ALWAYS render above live base grass in .objects-layer!
+        const itemsLayer = neg.querySelector('.items-layer');
+        let overlayLayer = document.getElementById('cths-tile-memory-overlays');
+        if (!overlayLayer || overlayLayer.parentElement !== neg) {
+            if (overlayLayer) overlayLayer.remove();
+            overlayLayer = document.createElement('div');
+            overlayLayer.id = 'cths-tile-memory-overlays';
+            overlayLayer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:4;';
+            for (let zb = 1; zb <= 3; zb++) {
                 const sub = document.createElement('div');
                 sub.className = `cths-tm-zb${zb}`;
                 sub.dataset.zb = String(zb);
                 sub.style.cssText = `position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:${zb};`;
-                baseLayer.appendChild(sub);
+                overlayLayer.appendChild(sub);
             }
-            neg.insertBefore(baseLayer, objLayer);
-            state.tileMemoryNodes.clear();
-        }
-
-        const itemsLayer = neg.querySelector('.items-layer');
-        let topLayer = document.getElementById('cths-tile-memory-top');
-        const desiredParent = neg;
-        const needsTopRemount = !topLayer || topLayer.parentElement !== desiredParent;
-        if (needsTopRemount) {
-            if (topLayer) topLayer.remove();
-            topLayer = document.createElement('div');
-            topLayer.id = 'cths-tile-memory-top';
-            topLayer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:5;';
-            if (itemsLayer) neg.insertBefore(topLayer, itemsLayer);
-            else if (objLayer.nextSibling) neg.insertBefore(topLayer, objLayer.nextSibling);
-            else neg.appendChild(topLayer);
-            // Clear any stale zBucket 3 refs so they re-mount into the new topLayer
+            if (itemsLayer) neg.insertBefore(overlayLayer, itemsLayer);
+            else if (objLayer.nextSibling) neg.insertBefore(overlayLayer, objLayer.nextSibling);
+            else neg.appendChild(overlayLayer);
             for (const [k, node] of state.tileMemoryNodes.entries()) {
-                if (node.dataset && node.dataset.zbucket === '3') state.tileMemoryNodes.delete(k);
+                if (node.dataset && node.dataset.zbucket !== '0') state.tileMemoryNodes.delete(k);
             }
         }
-        return { baseLayer, topLayer };
+        return { baseLayer, overlayLayer };
     }
 
     function isStaticTileElement(el) {
         if (!el || el.nodeType !== 1) return false;
         if (el.id && el.id.startsWith('cths-')) return false;
-        if (el.closest && el.closest('.ct-user, .items-layer, #cths-tile-memory-layer, [data-cths-npc]')) return false;
+        if (el.closest && el.closest('.ct-user, .items-layer, #cths-tile-memory-base, #cths-tile-memory-overlays, [data-cths-npc]')) return false;
         const cls = String(el.className || '');
         if (/\b(ct-user|ct-item|npc)\b/i.test(cls)) return false;
         const src = el.tagName === 'IMG' ? (el.getAttribute('src') || '') : '';
@@ -1536,14 +1568,14 @@
             captureCtObjectElement(objects[i], cache, liveKeys);
         }
 
-        // 2. Mount base layer (zBucket 0-2, before .objects-layer) and top layer (zBucket 3, after .objects-layer & before .items-layer)
-        const { baseLayer, topLayer } = ensureTileMemoryLayers(neg, objLayer);
+        // 2. Mount base layer (zBucket 0 ONLY, before .objects-layer) and overlays layer (zBucket 1-3, after .objects-layer & before .items-layer)
+        const { baseLayer, overlayLayer } = ensureTileMemoryLayers(neg, objLayer);
         const opacity = String(state.prefs.tileMemoryOpacity || '1');
         const filter = opacity === '1' ? 'none' : 'saturate(0.78)';
         if (baseLayer.style.opacity !== opacity) baseLayer.style.opacity = opacity;
         if (baseLayer.style.filter !== filter) baseLayer.style.filter = filter;
-        if (topLayer.style.opacity !== opacity) topLayer.style.opacity = opacity;
-        if (topLayer.style.filter !== filter) topLayer.style.filter = filter;
+        if (overlayLayer.style.opacity !== opacity) overlayLayer.style.opacity = opacity;
+        if (overlayLayer.style.filter !== filter) overlayLayer.style.filter = filter;
 
         // 3. Generous viewport culling (+4 tiles / 120px beyond each edge; account for mobile Extended View zoom)
         const vp = document.querySelector('#christmastownroot .map-overview') || document.querySelector('#christmastownroot .user-map-container');
@@ -1606,13 +1638,13 @@
             frags[zb].appendChild(node);
             counts[zb]++;
         }
-        for (let zb = 0; zb <= 2; zb++) {
+        if (counts[0] > 0) baseLayer.appendChild(frags[0]);
+        for (let zb = 1; zb <= 3; zb++) {
             if (counts[zb] > 0) {
-                const sub = baseLayer.querySelector(`.cths-tm-zb${zb}`);
+                const sub = overlayLayer.querySelector(`.cths-tm-zb${zb}`);
                 if (sub) sub.appendChild(frags[zb]);
             }
         }
-        if (counts[3] > 0) topLayer.appendChild(frags[3]);
     }
 
     function renderLootRangeOverlay() {
@@ -3183,7 +3215,9 @@
                     if (jump === 0 && state.lastMoveAttempt && (Date.now() - state.lastMoveAttempt.ts < 1800)) {
                         const bx = state.lastMoveAttempt.fromX + state.lastMoveAttempt.dx;
                         const by = state.lastMoveAttempt.fromY + state.lastMoveAttempt.dy;
-                        state.blockedTiles.add(`${bx},${by}`);
+                        const bk = `${bx},${by}`;
+                        state.blockedTiles.add(bk);
+                        state.bumpBlockedTiles.add(bk);
                     } else if (jump > 0 && jump <= 3) {
                         state.lastMoveVec = { dx, dy };
                     } else if (jump > 3) {
@@ -3193,6 +3227,7 @@
                         if (jump > 20) {
                             state.hasExplicitTileGrid = false;
                             state.blockedTiles.clear();
+                            state.bumpBlockedTiles.clear();
                             state.walkableTiles.clear();
                             state.confirmedWalkableTiles.clear();
                             state.roadTiles.clear();
@@ -3213,6 +3248,7 @@
                 state.visitedTiles.add(pk);
                 state.confirmedWalkableTiles.add(pk);
                 state.blockedTiles.delete(pk);
+                state.bumpBlockedTiles.delete(pk);
                 startObjectsObserver();
                 ingestMapGridData(mapData);
                 renderGuidanceUI();
@@ -4249,12 +4285,41 @@
 
         modal.querySelector('#cths-copy-debug').addEventListener('click', () => {
             const world = document.querySelector('#christmastownroot #world');
+            const neg = getNegLayer();
+            const ts = state.tileSize || 30;
             const sampleSprites = world
                 ? Array.from(world.querySelectorAll('img')).slice(0, 25).map((img) => ({
                     src: img.getAttribute('src') || '',
                     alt: img.getAttribute('alt') || ''
                 }))
                 : [];
+            const sampleBlockedObjects = [];
+            const sampleRoadObjects = [];
+            if (neg) {
+                const objs = neg.querySelectorAll('.objects-layer > .ct-object');
+                for (let i = 0; i < objs.length; i++) {
+                    const el = objs[i];
+                    const img = el.querySelector && el.querySelector('img');
+                    const src = img ? (img.getAttribute('src') || '') : '';
+                    if (!src) continue;
+                    const pos = parseElNegCoords(el);
+                    if (!pos) continue;
+                    const w = parseFloat(el.style.width) || ts;
+                    const h = parseFloat(el.style.height) || ts;
+                    const entry = {
+                        src,
+                        x: Math.round(pos.x / ts),
+                        y: Math.round(-pos.y / ts),
+                        cols: Math.max(1, Math.round(w / ts)),
+                        rows: Math.max(1, Math.round(h / ts)),
+                        isTopLevel: Boolean(el.classList && el.classList.contains('top-level')),
+                        classification: classifyTerrainObject(src).classification
+                    };
+                    if (entry.classification === 'solid' && sampleBlockedObjects.length < 15) sampleBlockedObjects.push(entry);
+                    else if ((entry.classification === 'road' || entry.classification === 'walkable') && sampleRoadObjects.length < 15) sampleRoadObjects.push(entry);
+                    if (sampleBlockedObjects.length >= 15 && sampleRoadObjects.length >= 15) break;
+                }
+            }
             const payload = {
                 version: SCRIPT_VERSION,
                 playerPos: state.playerPos,
@@ -4263,6 +4328,8 @@
                 guardSightCount: state.guardSightTiles.size,
                 doorTiles: Array.from(state.doorTiles),
                 mapDataKeys: state.lastMapDataKeys,
+                sampleBlockedObjects,
+                sampleRoadObjects,
                 sampleWorldSprites: sampleSprites
             };
             copyText(JSON.stringify(payload, null, 2));
