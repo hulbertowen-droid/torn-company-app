@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.12.0
+// @version      1.12.1
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.12.0';
+    const SCRIPT_VERSION = '1.12.1';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -1693,9 +1693,10 @@
         const neg = getNegLayer();
         if (!neg) return;
         const ts = state.tileSize || 30;
-        const bx = (state.playerPos.x - r) * ts;
-        const by = -(state.playerPos.y + r) * ts;
         const size = (2 * r + 1) * ts;
+        const half = size / 2;
+        const tx = state.playerPos.x * ts + ts / 2 - half;
+        const ty = -state.playerPos.y * ts + ts / 2 - half;
         const span = 2 * r + 1;
         const tick = 14;
         const rgb = hexToRgbTuple(state.prefs.lootRangeColor || '#38bdf8');
@@ -1707,17 +1708,39 @@
             if (old) old.remove();
             svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             svg.id = 'cths-loot-range-svg';
-            svg.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:41;';
+            svg.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;pointer-events:none;will-change:transform;z-index:41;';
             neg.appendChild(svg);
         }
 
-        const x2 = bx + size;
-        const y2 = by + size;
-        svg.innerHTML = `
-            <rect x="${bx}" y="${by}" width="${size}" height="${size}" rx="4" fill="none" stroke="rgba(${rgb},${op.toFixed(2)})" stroke-width="1.5" stroke-dasharray="7 6" />
-            <path d="M ${bx} ${by + tick} V ${by} H ${bx + tick} M ${x2 - tick} ${by} H ${x2} V ${by + tick} M ${bx} ${y2 - tick} V ${y2} H ${bx + tick} M ${x2 - tick} ${y2} H ${x2} V ${y2 - tick}" fill="none" stroke="rgba(${rgb},${opStrong.toFixed(2)})" stroke-width="2" />
-            <text x="${bx + 6}" y="${by + 12}" fill="rgba(${rgb},${opStrong.toFixed(2)})" font-size="9.5" font-weight="600" font-family="system-ui, sans-serif">Loot view ${span}×${span}</text>
-        `;
+        // Sync size & GPU transform directly so stepping glides smoothly without rebuilding inner SVG
+        const visualKey = `${size}|${rgb}|${op.toFixed(2)}`;
+        if (svg.dataset?.visualKey !== visualKey) {
+            svg.style.width = `${size}px`;
+            svg.style.height = `${size}px`;
+            svg.setAttribute('width', String(size));
+            svg.setAttribute('height', String(size));
+            svg.innerHTML = `
+                <rect x="0" y="0" width="${size}" height="${size}" rx="4" fill="none" stroke="rgba(${rgb},${op.toFixed(2)})" stroke-width="1.5" stroke-dasharray="7 6" />
+                <path d="M 0 ${tick} V 0 H ${tick} M ${size - tick} 0 H ${size} V ${tick} M 0 ${size - tick} V ${size} H ${tick} M ${size - tick} ${size} H ${size} V ${size - tick}" fill="none" stroke="rgba(${rgb},${opStrong.toFixed(2)})" stroke-width="2" />
+                <text x="6" y="12" fill="rgba(${rgb},${opStrong.toFixed(2)})" font-size="9.5" font-weight="600" font-family="system-ui, sans-serif">Loot view ${span}×${span}</text>
+            `;
+            if (svg.dataset) svg.dataset.visualKey = visualKey;
+        }
+
+        // Match player's transition timing in Vanilla mode; Smooth mode uses CSS rule (90ms cubic-bezier)
+        if (document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('cths-smooth-on')) {
+            if (svg.style.transition) svg.style.transition = '';
+        } else {
+            const pEl = typeof getLocalPlayerEl === 'function' ? getLocalPlayerEl() : null;
+            if (pEl && typeof getComputedStyle === 'function') {
+                const dur = getComputedStyle(pEl).transitionDuration;
+                const timing = getComputedStyle(pEl).transitionTimingFunction || 'linear';
+                const nextTr = dur && dur !== '0s' ? `transform ${dur} ${timing}` : 'none';
+                if (svg.style.transition !== nextTr) svg.style.transition = nextTr;
+            }
+        }
+
+        svg.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
     }
 
     function renderBlockedDebugOverlay() {
@@ -5164,11 +5187,15 @@
                             top 90ms cubic-bezier(0.25, 0.46, 0.45, 0.94),
                             opacity 140ms ease;
             }
+            html.cths-smooth-on #cths-loot-range-svg {
+                transition: transform 90ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            }
             /* Never interfere with fast-moving minigame targets */
             html.cths-smooth-on #christmastownroot [class*="moving-block"],
             html.cths-smooth-on #christmastownroot [class*="ctMiniGameWrapper"] img,
             html.cths-snap-frame #christmastownroot #world,
-            html.cths-snap-frame #christmastownroot .ct-user {
+            html.cths-snap-frame #christmastownroot .ct-user,
+            html.cths-snap-frame #cths-loot-range-svg {
                 transition: none !important;
             }
             html.cths-smooth-on #christmastownroot .status-area button,
@@ -6637,10 +6664,11 @@
                 [data-cths-npc]::before {
                     content: "";
                     position: absolute;
-                    top: 15px;
-                    left: 15px;
+                    top: 50%;
+                    left: 50%;
                     width: 30px;
                     height: 30px;
+                    box-sizing: border-box;
                     border-radius: 50%;
                     pointer-events: none;
                     will-change: transform, opacity;
@@ -6664,7 +6692,7 @@
                 }
                 @keyframes cths-npc-pulse {
                     0%, 100% { transform: translate3d(-50%, -50%, 0) scale(1); opacity: 0.85; }
-                    50% { transform: translate3d(-50%, -50%, 0) scale(1.85); opacity: 0.35; }
+                    50% { transform: translate3d(-50%, -50%, 0) scale(1.65); opacity: 0.35; }
                 }
             `);
             if (cb.highlight_hostile === 'yes') {
