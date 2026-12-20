@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.9.1
+// @version      1.9.2
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.9.1';
+    const SCRIPT_VERSION = '1.9.2';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -163,6 +163,7 @@
         auto_track_nearest: { name: 'Auto-Track Nearest Chest / Item', def: 'no', group: 'Navigation & Smoothness' },
         visited_breadcrumbs: { name: 'Visited Breadcrumb Trail', def: 'yes', group: 'Navigation & Smoothness' },
         guard_sight_zones: { name: 'Guard Sight Zones', def: 'yes', group: 'Navigation & Smoothness' },
+        loot_range_box: { name: 'Loot Spawn Range Box (Follows Player)', def: 'yes', group: 'Navigation & Smoothness' },
         tile_memory: { name: 'Tile Memory (Fog-of-War Persistence)', def: 'yes', group: 'Navigation & Smoothness' },
         smooth_transitions: { name: 'Smooth Map & UI Transitions', def: 'yes', group: 'Navigation & Smoothness' },
         chirp_alert_ct: { name: 'Chirp Alert on Item Found', def: 'no', group: 'Alerts' },
@@ -254,8 +255,12 @@
         activeMapName: '',
         tileMemoryMaps: new Map(),   // mapName -> Map(key -> record)
         tileMemoryNodes: new Map(),  // key -> DOM element currently mounted
+        tileMemoryLoadedMaps: new Set(),
+        tileMemoryDirtyMaps: new Set(),
+        tileMemorySaveTimer: 0,
+        tileMemoryDbPromise: null,
         tileMemorySeq: 0,
-        tileMemoryCap: 4000,
+        tileMemoryCap: 6000,
         objectsObserver: null,
         objectsLayerRef: null,
         tileMemoryRaf: 0,
@@ -263,6 +268,8 @@
         pinMode: false,
         tileSize: 30,
         activePath: null,
+        activePathMeta: null,
+        lootRangeRadius: 7,
         activeWaypoint: null,  // { kind: 'coord'|'dir'|'hint'|'warn', x?, y?, angle?, label, detail, pois?, selectedPoiIdx?, source }
         lastPromptText: '',
         promptLog: [],         // Last 5 useful prompts/clues [{ label, detail, ts, kind }]
@@ -294,7 +301,8 @@
             color: (parsed && parsed.color) ? { ...parsed.color } : {},
             itemScale: (parsed && parsed.itemScale) ? String(parsed.itemScale) : '2',
             tileMemoryOpacity: (parsed && parsed.tileMemoryOpacity) ? String(parsed.tileMemoryOpacity) : '1',
-            guardSightRadius: (parsed && parsed.guardSightRadius) ? Number(parsed.guardSightRadius) : 1
+            guardSightRadius: (parsed && parsed.guardSightRadius) ? Number(parsed.guardSightRadius) : 1,
+            lootRangeRadius: (parsed && parsed.lootRangeRadius) ? Number(parsed.lootRangeRadius) : 7
         };
         for (const [key, cfg] of Object.entries(OPTION_SCHEMA)) {
             if (!prefs.checkbox[key]) prefs.checkbox[key] = cfg.def;
@@ -302,6 +310,7 @@
         }
         state.prefs = prefs;
         state.guardSightRadius = prefs.guardSightRadius === 2 ? 2 : 1;
+        state.lootRangeRadius = Math.max(4, Math.min(10, Number(prefs.lootRangeRadius) || 7));
         state.lastChirp = Number(gmGet('last_chirp', 0)) || 0;
         savePrefs();
     };
@@ -943,12 +952,13 @@
 
     // === TERRAIN, OBSTACLE & MULTI-LAYER TILE MEMORY CLASSIFIERS ===
     const ROAD_BLOCK_RX = /(?:^|[^a-z])road[\s_-]+blocks?(?:[^a-z]|$)/i;
-    const BASE_TERRAIN_RX = /(?:^|[^a-z])(ground|road(?!\s*block|_block|-block)|paths?|sidewalk|pavement|asphalt|cobble|floor|carpet|grass)(?:[^a-z]|$)/i;
+    const BASE_TERRAIN_RX = /(?:^|[^a-z])(ground|road(?!\s*block|_block|-block)|paths?|sidewalk|pavement|asphalt|cobble|floor|carpet|grass|lawn|yard|park|field|meadow|courtyard|garden|plaza|dirt|soil|sand|concrete)(?:[^a-z]|$)/i;
     const SURFACE_OVERLAY_RX = /(?:^|[^a-z])(snow[\s_-]*patch(?:es)?|crosswalk|lines?|markings?|stripes?|arrows?|lighting|shadows?|footprints?|puddles?|decals?|tracks?)(?:[^a-z]|$)/i;
-    const SURFACE_RX = /(?:^|\/|\b)(ground|road(?!\s*block)|paths?|sidewalk|pavement|asphalt|crosswalk|cobble|floor|carpet|grass|snow\s*patch(?:es)?|ice|rug|mat|bridge|stairs?|doors?|portals?|exits?|entrances?|gates?|openings?|shadows?|lighting|footprints?|lines?|markings?|puddles?|decals?|tracks?)(?:\/|\b|$)/i;
-    const ROAD_PREFER_RX = /(?:^|[^a-z])(road|paths?|sidewalk|pavement|asphalt|crosswalk)(?:[^a-z]|$)/i;
+    const SURFACE_RX = /(?:^|\/|\b)(ground|road(?!\s*block)|paths?|sidewalk|pavement|asphalt|crosswalk|cobble|floor|carpet|grass|lawn|yard|park|field|meadow|courtyard|garden|plaza|terrain|landscape|dirt|soil|sand|concrete|alley|street|driveway|parking|lane|walkway|footpath|trail|patio|deck|porch|curb|border|blanket|snow\s*patch(?:es)?|snow(?!\s*(?:man|men|ball|blower|plow|drift|bank|pile|mound|angel|fort|globe))|winter|ice|rug|mat|bridge|stairs?|doors?|portals?|exits?|entrances?|gates?|openings?|shadows?|lighting|footprints?|lines?|markings?|puddles?|decals?|tracks?)(?:\/|\b|$)/i;
+    const ROAD_PREFER_RX = /(?:^|[^a-z])(road|paths?|sidewalk|pavement|asphalt|crosswalk|walkway|footpath|street|alley|lane|driveway)(?:[^a-z]|$)/i;
     const CANOPY_RX = /(?:^|[^a-z])(tree|lamp|pole|light|arch|sign|post)(?:[^a-z]|$)/i;
-    const EXPLICIT_SOLID_RX = /(?:^|[^a-z])(road[\s_-]*blocks?|walls?|fences?|hedges?|housing|buildings?|houses?|cottages?|cabins?|trees?|bush(?:es)?|vehicles?|cars?|trucks?|statues?|fountains?|bench(?:es)?|lamps?|poles?|trolleys?|carts?|crates?|boulders?|rocks?|water|pond|river|lake|decorations?)(?:[^a-z]|$)/i;
+    const HARD_SOLID_RX = /(?:^|[^a-z])(road[\s_-]*blocks?|walls?|fences?|housing|buildings?|houses?|cottages?|cabins?|vehicles?|cars?|trucks?)(?:[^a-z]|$)/i;
+    const EXPLICIT_SOLID_RX = /(?:^|[^a-z])(road[\s_-]*blocks?|walls?|fences?|hedges?|housing|buildings?|houses?|cottages?|cabins?|trees?|bush(?:es)?|vehicles?|cars?|trucks?|statues?|fountains?|bench(?:es)?|lamps?|poles?|trolleys?|carts?|crates?|boulders?|rocks?|water|pond|river|lake|snowman|snowmen|decorations?)(?:[^a-z]|$)/i;
 
     function decodeSrcSafe(src) {
         const s = String(src || '');
@@ -976,9 +986,10 @@
         const isRoadBlock = ROAD_BLOCK_RX.test(decoded);
         // Normalize separators so URL folder/file names like "Snow_Patches/patch_1.png" or "road_line.png" match cleanly
         const normDecoded = decoded.replace(/[_-]+/g, ' ');
-        const isSurface = !isRoadBlock && SURFACE_RX.test(normDecoded) && !EXPLICIT_SOLID_RX.test(normDecoded);
+        const isExplicitSolid = isRoadBlock || EXPLICIT_SOLID_RX.test(normDecoded);
+        const isHardSolid = isRoadBlock || HARD_SOLID_RX.test(normDecoded);
+        const isSurface = !isExplicitSolid && SURFACE_RX.test(normDecoded);
         const isRoadPref = !isRoadBlock && ROAD_PREFER_RX.test(normDecoded);
-        const isSolid = !isSurface;
 
         if (isRoadPref) {
             for (let c = 0; c < cols; c++) {
@@ -990,7 +1001,13 @@
             }
         }
         if (isSurface && !isRoadBlock) return;
-        if (!isSolid) return;
+        // Safety guard: never solid-block giant unrecognized multi-tile background/park/terrain images (>= 4x4)
+        if (!isExplicitSolid && cols >= 4 && rows >= 4) return;
+        // Also never block base/overlay terrain zBuckets unless explicitly solid
+        if (!isExplicitSolid && !isTopLevel) {
+            const zb = classifyTileMemoryObject(imgSrc, false);
+            if (zb === 0 || zb === 1) return;
+        }
 
         // Canopy overhang safety: for tall .top-level trees/lamps/poles/arches/signs/posts, block only the bottom base row
         const baseOnly = isTopLevel && rows >= 2 && CANOPY_RX.test(normDecoded);
@@ -1004,6 +1021,8 @@
                 const k = `${tx},${ty}`;
                 if (state.doorTiles.has(k)) continue;
                 if (state.confirmedWalkableTiles && state.confirmedWalkableTiles.has(k)) continue;
+                // Protect known roads/sidewalks from being sealed off by non-barrier decorative props
+                if (state.roadTiles.has(k) && !isHardSolid) continue;
                 state.blockedTiles.add(k);
             }
         }
@@ -1090,9 +1109,240 @@
         return raw;
     }
 
+    // === PERSISTENT MULTI-MAP TILE MEMORY STORAGE (IndexedDB + compact URL palette) ===
+    const TM_DB_NAME = 'cths_tile_memory_v1';
+    const TM_STORE = 'maps';
+
+    function openTileMemoryDb() {
+        if (state.tileMemoryDbPromise) return state.tileMemoryDbPromise;
+        state.tileMemoryDbPromise = new Promise((resolve) => {
+            try {
+                if (typeof indexedDB === 'undefined') { resolve(null); return; }
+                const req = indexedDB.open(TM_DB_NAME, 1);
+                req.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains(TM_STORE)) {
+                        db.createObjectStore(TM_STORE, { keyPath: 'mapName' });
+                    }
+                };
+                req.onsuccess = (e) => resolve(e.target.result);
+                req.onerror = () => resolve(null);
+            } catch (_) {
+                resolve(null);
+            }
+        });
+        return state.tileMemoryDbPromise;
+    }
+
+    function encodeMapCache(mapName, cache) {
+        const urls = [];
+        const urlIdx = new Map();
+        const tiles = [];
+        for (const rec of cache.values()) {
+            let idx = urlIdx.get(rec.imgSrc);
+            if (idx === undefined) {
+                idx = urls.length;
+                urlIdx.set(rec.imgSrc, idx);
+                urls.push(rec.imgSrc);
+            }
+            tiles.push([
+                rec.left,
+                rec.top,
+                rec.width,
+                rec.height,
+                idx,
+                Number(rec.zBucket) || 0,
+                rec.isTopLevel ? 1 : 0,
+                Number(rec.order) || 0
+            ]);
+        }
+        return { mapName, updatedAt: Date.now(), urls, tiles };
+    }
+
+    function decodeMapCache(payload, targetCache) {
+        if (!payload || !Array.isArray(payload.urls) || !Array.isArray(payload.tiles)) return 0;
+        let maxOrder = 0;
+        let added = 0;
+        for (let i = 0; i < payload.tiles.length; i++) {
+            const t = payload.tiles[i];
+            if (!Array.isArray(t) || t.length < 7) continue;
+            const imgSrc = payload.urls[t[4]];
+            if (!imgSrc) continue;
+            const left = Number(t[0]);
+            const top = Number(t[1]);
+            const width = Number(t[2]) || 30;
+            const height = Number(t[3]) || 30;
+            if (!Number.isFinite(left) || !Number.isFinite(top)) continue;
+            const zBucket = Number(t[5]) || 0;
+            const isTopLevel = Boolean(t[6]);
+            const order = Number(t[7]) || i;
+            if (order > maxOrder) maxOrder = order;
+            const k = `${left},${top},${width},${height},${imgSrc}`;
+            if (!targetCache.has(k)) {
+                if (targetCache.size >= state.tileMemoryCap) break;
+                targetCache.set(k, {
+                    k, left, top, width, height, imgSrc,
+                    zBucket,
+                    isTopLevel,
+                    order,
+                    zIndex: String(zBucket)
+                });
+                added++;
+            }
+        }
+        if (maxOrder > (state.tileMemorySeq || 0)) state.tileMemorySeq = maxOrder;
+        return added;
+    }
+
+    function persistMapCacheNow(mapName) {
+        if (!mapName || mapName === 'default') return Promise.resolve(false);
+        const cache = state.tileMemoryMaps.get(mapName);
+        if (!cache || !cache.size) return Promise.resolve(false);
+        const payload = encodeMapCache(mapName, cache);
+        return openTileMemoryDb().then((db) => {
+            if (!db) {
+                try { gmSet(`tm_map_${mapName}`, payload); } catch (_) {}
+                return true;
+            }
+            return new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(TM_STORE, 'readwrite');
+                    tx.objectStore(TM_STORE).put(payload);
+                    tx.oncomplete = () => resolve(true);
+                    tx.onerror = () => resolve(false);
+                } catch (_) {
+                    resolve(false);
+                }
+            });
+        });
+    }
+
+    function schedulePersistTileMemory(mapName) {
+        if (!mapName || mapName === 'default') return;
+        state.tileMemoryDirtyMaps.add(mapName);
+        if (state.tileMemorySaveTimer) return;
+        state.tileMemorySaveTimer = setTimeout(() => {
+            state.tileMemorySaveTimer = 0;
+            flushDirtyTileMemory();
+        }, 1200);
+    }
+
+    function flushDirtyTileMemory() {
+        if (state.tileMemorySaveTimer) {
+            clearTimeout(state.tileMemorySaveTimer);
+            state.tileMemorySaveTimer = 0;
+        }
+        if (!state.tileMemoryDirtyMaps.size) return;
+        const names = Array.from(state.tileMemoryDirtyMaps);
+        state.tileMemoryDirtyMaps.clear();
+        for (const n of names) persistMapCacheNow(n);
+    }
+
+    function loadSavedMapCache(mapName) {
+        if (!mapName || mapName === 'default') return;
+        if (state.tileMemoryLoadedMaps.has(mapName)) return;
+        state.tileMemoryLoadedMaps.add(mapName);
+        const applyLoaded = (payload) => {
+            if (!payload) return;
+            let cache = state.tileMemoryMaps.get(mapName);
+            if (!cache) {
+                cache = new Map();
+                state.tileMemoryMaps.set(mapName, cache);
+            }
+            const added = decodeMapCache(payload, cache);
+            if (added > 0 && state.activeMapName === mapName) {
+                scanDomWorldTerrain();
+                scheduleTileMemoryRefresh();
+                if (state.activeWaypoint) renderGuidanceUI();
+            }
+        };
+        openTileMemoryDb().then((db) => {
+            if (!db) {
+                try { applyLoaded(gmGet(`tm_map_${mapName}`, null)); } catch (_) {}
+                return;
+            }
+            try {
+                const tx = db.transaction(TM_STORE, 'readonly');
+                const req = tx.objectStore(TM_STORE).get(mapName);
+                req.onsuccess = () => applyLoaded(req.result || null);
+                req.onerror = () => {};
+            } catch (_) {}
+        });
+    }
+
+    function getSavedMapSummary() {
+        return openTileMemoryDb().then((db) => {
+            if (!db) {
+                return { mapCount: state.tileMemoryMaps.size, totalTiles: Array.from(state.tileMemoryMaps.values()).reduce((s, m) => s + m.size, 0) };
+            }
+            return new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(TM_STORE, 'readonly');
+                    const req = tx.objectStore(TM_STORE).getAll();
+                    req.onsuccess = () => {
+                        const rows = Array.isArray(req.result) ? req.result : [];
+                        let total = 0;
+                        const names = new Set();
+                        for (const r of rows) {
+                            names.add(r.mapName);
+                            total += Array.isArray(r.tiles) ? r.tiles.length : 0;
+                        }
+                        for (const [k, m] of state.tileMemoryMaps.entries()) {
+                            if (!names.has(k) && m.size > 0) { names.add(k); total += m.size; }
+                        }
+                        resolve({ mapCount: names.size, totalTiles: total });
+                    };
+                    req.onerror = () => resolve({ mapCount: state.tileMemoryMaps.size, totalTiles: 0 });
+                } catch (_) {
+                    resolve({ mapCount: state.tileMemoryMaps.size, totalTiles: 0 });
+                }
+            });
+        });
+    }
+
+    function clearSavedMapCache(mapName = null) {
+        if (mapName) {
+            state.tileMemoryMaps.delete(mapName);
+            state.tileMemoryDirtyMaps.delete(mapName);
+            state.tileMemoryLoadedMaps.delete(mapName);
+            if (state.activeMapName === mapName) {
+                clearTileMemoryDOM();
+                state.blockedTiles.clear();
+            }
+        } else {
+            state.tileMemoryMaps.clear();
+            state.tileMemoryDirtyMaps.clear();
+            state.tileMemoryLoadedMaps.clear();
+            clearTileMemoryDOM();
+            state.blockedTiles.clear();
+        }
+        return openTileMemoryDb().then((db) => {
+            if (!db) {
+                if (mapName) { try { gmSet(`tm_map_${mapName}`, null); } catch (_) {} }
+                return;
+            }
+            return new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(TM_STORE, 'readwrite');
+                    const store = tx.objectStore(TM_STORE);
+                    if (mapName) store.delete(mapName);
+                    else store.clear();
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => resolve();
+                } catch (_) {
+                    resolve();
+                }
+            });
+        });
+    }
+
     function getActiveTileCache() {
         const name = getCurrentMapName();
         if (name !== state.activeMapName) {
+            if (state.activeMapName && state.tileMemoryDirtyMaps.has(state.activeMapName)) {
+                persistMapCacheNow(state.activeMapName);
+                state.tileMemoryDirtyMaps.delete(state.activeMapName);
+            }
             state.activeMapName = name;
             state.blockedTiles.clear();
             state.confirmedWalkableTiles.clear();
@@ -1100,6 +1350,7 @@
             state.walkableTiles.clear();
             state.hasExplicitTileGrid = false;
             clearTileMemoryDOM();
+            loadSavedMapCache(name);
         }
         let cache = state.tileMemoryMaps.get(name);
         if (!cache) {
@@ -1148,6 +1399,7 @@
                 order: state.tileMemorySeq,
                 zIndex: String(zBucket)
             });
+            schedulePersistTileMemory(state.activeMapName);
             return true;
         }
         return false;
@@ -1362,15 +1614,53 @@
         if (counts[3] > 0) topLayer.appendChild(frags[3]);
     }
 
-    function scheduleOverlays(path) {
+    function renderLootRangeOverlay() {
+        const old = document.getElementById('cths-loot-range-svg');
+        const enabled = state.prefs.checkbox.loot_range_box === 'yes';
+        const r = Math.max(4, Math.min(10, Number(state.lootRangeRadius ?? state.prefs.lootRangeRadius ?? 7)));
+        if (!enabled || !state.playerPos) {
+            if (old) old.remove();
+            return;
+        }
+        const neg = getNegLayer();
+        if (!neg) return;
+        const ts = state.tileSize || 30;
+        const bx = (state.playerPos.x - r) * ts;
+        const by = -(state.playerPos.y + r) * ts;
+        const size = (2 * r + 1) * ts;
+        const span = 2 * r + 1;
+        const tick = 14;
+
+        let svg = old;
+        if (!svg || svg.parentElement !== neg) {
+            if (old) old.remove();
+            svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.id = 'cths-loot-range-svg';
+            svg.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:41;';
+            neg.appendChild(svg);
+        }
+
+        const x2 = bx + size;
+        const y2 = by + size;
+        svg.innerHTML = `
+            <rect x="${bx}" y="${by}" width="${size}" height="${size}" rx="4" fill="none" stroke="rgba(56,189,248,0.34)" stroke-width="1.5" stroke-dasharray="7 6" />
+            <path d="M ${bx} ${by + tick} V ${by} H ${bx + tick} M ${x2 - tick} ${by} H ${x2} V ${by + tick} M ${bx} ${y2 - tick} V ${y2} H ${bx + tick} M ${x2 - tick} ${y2} H ${x2} V ${y2 - tick}" fill="none" stroke="rgba(56,189,248,0.62)" stroke-width="2" />
+            <text x="${bx + 6}" y="${by + 12}" fill="rgba(56,189,248,0.65)" font-size="9.5" font-weight="600" font-family="system-ui, sans-serif">Loot view ${span}×${span}</text>
+        `;
+    }
+
+    function scheduleOverlays(path, meta = undefined) {
         state.activePath = path || null;
+        if (meta !== undefined) state.activePathMeta = meta;
+        else if (!path) state.activePathMeta = null;
         if (state.overlayRaf) return;
         state.overlayRaf = requestAnimationFrame(() => {
             state.overlayRaf = 0;
             updateTileMemoryLayer();
+            renderLootRangeOverlay();
             renderGuardSightOverlay();
             renderBreadcrumbOverlay();
-            renderMapPathOverlay(state.activePath);
+            renderMapPathOverlay(state.activePath, state.activePathMeta);
         });
     }
 
@@ -1466,9 +1756,14 @@
         svg.innerHTML = dots.join('');
     }
 
-    function renderMapPathOverlay(path) {
+    function renderMapPathOverlay(path, meta = null) {
         const old = document.getElementById('cths-path-svg');
-        if (!Array.isArray(path) || path.length < 2 || !state.playerPos) {
+        const hasTarget = meta && typeof meta.targetX === 'number' && typeof meta.targetY === 'number';
+        if ((!Array.isArray(path) || path.length < 2) && !hasTarget) {
+            if (old) old.remove();
+            return;
+        }
+        if (!state.playerPos) {
             if (old) old.remove();
             return;
         }
@@ -1488,18 +1783,45 @@
         }
 
         const half = ts / 2;
-        const pts = path.map((p) => ({
-            x: p.x * ts + half,
-            y: -p.y * ts + half
-        }));
-        const polyPts = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-        const goal = pts[pts.length - 1];
-        const dotsHtml = pts.slice(1, -1).map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#38bdf8" opacity="0.85" />`).join('');
-        svg.innerHTML = `
-            <polyline points="${polyPts}" fill="none" stroke="rgba(56,189,248,0.88)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" />
-            ${dotsHtml}
-            <circle cx="${goal.x.toFixed(1)}" cy="${goal.y.toFixed(1)}" r="7" fill="rgba(34,197,94,0.28)" stroke="#22c55e" stroke-width="2.5" />
-        `;
+        const isPartial = Boolean(meta && meta.isPartial);
+        let html = '';
+
+        if (Array.isArray(path) && path.length >= 2) {
+            const pts = path.map((p) => ({
+                x: p.x * ts + half,
+                y: -p.y * ts + half
+            }));
+            const polyPts = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+            const endPt = pts[pts.length - 1];
+            const dotsHtml = pts.slice(1, -1).map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#38bdf8" opacity="0.85" />`).join('');
+            const endFill = isPartial ? 'rgba(245,158,11,0.28)' : 'rgba(34,197,94,0.28)';
+            const endStroke = isPartial ? '#f59e0b' : '#22c55e';
+            html += `
+                <polyline points="${polyPts}" fill="none" stroke="rgba(56,189,248,0.88)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" />
+                ${dotsHtml}
+                <circle cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="7" fill="${endFill}" stroke="${endStroke}" stroke-width="2.5" />
+            `;
+            if (isPartial && hasTarget) {
+                const tx = meta.targetX * ts + half;
+                const ty = -meta.targetY * ts + half;
+                html += `
+                    <line x1="${endPt.x.toFixed(1)}" y1="${endPt.y.toFixed(1)}" x2="${tx.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="rgba(245,158,11,0.75)" stroke-width="2.2" stroke-dasharray="4 5" />
+                `;
+            }
+        }
+
+        if (isPartial && hasTarget) {
+            const tx = meta.targetX * ts + half;
+            const ty = -meta.targetY * ts + half;
+            html += `
+                <circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="9" fill="rgba(34,197,94,0.22)" stroke="#22c55e" stroke-width="2.5" />
+                <line x1="${(tx - 13).toFixed(1)}" y1="${ty.toFixed(1)}" x2="${(tx + 13).toFixed(1)}" y2="${ty.toFixed(1)}" stroke="#22c55e" stroke-width="1.8" />
+                <line x1="${tx.toFixed(1)}" y1="${(ty - 13).toFixed(1)}" x2="${tx.toFixed(1)}" y2="${(ty + 13).toFixed(1)}" stroke="#22c55e" stroke-width="1.8" />
+                <text x="${tx.toFixed(1)}" y="${(ty - 14).toFixed(1)}" text-anchor="middle" fill="#86efac" font-size="10" font-weight="700" font-family="system-ui, sans-serif">(${meta.targetX}, ${meta.targetY})</text>
+            `;
+        }
+
+        svg.innerHTML = html;
     }
 
     function findWalkableStepBFS(fromX, fromY, targetX, targetY, maxRadius = 40) {
@@ -1512,6 +1834,8 @@
         const legs = compressPathToLegs(path);
         if (!legs.length) return null;
         const first = legs[0];
+        const last = path[path.length - 1];
+        const isPartial = (last.x !== targetX || last.y !== targetY);
         const directB = calcBearing(fromX, fromY, targetX, targetY);
         return {
             firstDx: Math.sign(path[1].x - fromX),
@@ -1522,6 +1846,9 @@
             legs,
             summary: formatLegsSummary(legs),
             path,
+            isPartial,
+            targetX,
+            targetY,
             guardedWarning: false,
             detoured: first.dir !== directB.compass
         };
@@ -2659,6 +2986,7 @@
         let compassLabel = (wp && wp.compass) || '';
         let routeSummary = '';
         let activePath = null;
+        let activePathMeta = null;
 
         if (wp && wp.kind === 'coord' && state.playerPos) {
             const b = calcBearing(state.playerPos.x, state.playerPos.y, wp.x, wp.y);
@@ -2676,11 +3004,24 @@
                 if (route) {
                     angle = route.angle;
                     activePath = route.path;
-                    routeSummary = route.summary;
-                    compassLabel = `${route.compass} · ${route.path.length - 1}t`;
-                    titleText = `${wp.label} · ${route.summary}`;
+                    activePathMeta = { isPartial: route.isPartial, targetX: wp.x, targetY: wp.y };
+                    if (route.isPartial) {
+                        const last = route.path[route.path.length - 1];
+                        const rem = calcBearing(last.x, last.y, wp.x, wp.y);
+                        const remLegs = [];
+                        if (rem.dy !== 0) remLegs.push(`${rem.dy > 0 ? 'N' : 'S'} ${Math.abs(rem.dy)}`);
+                        if (rem.dx !== 0) remLegs.push(`${rem.dx > 0 ? 'E' : 'W'} ${Math.abs(rem.dx)}`);
+                        routeSummary = `${route.summary} → then ${remLegs.join(' ')} (${rem.manhattan}t left)`;
+                        compassLabel = `${route.compass} · ${b.manhattan}t`;
+                        titleText = `${wp.label} · ${routeSummary}`;
+                    } else {
+                        routeSummary = route.summary;
+                        compassLabel = `${route.compass} · ${route.path.length - 1}t`;
+                        titleText = `${wp.label} · ${route.summary}`;
+                    }
                 } else {
                     angle = b.angle;
+                    activePathMeta = { isPartial: true, targetX: wp.x, targetY: wp.y };
                     compassLabel = `${b.compass} · ${b.manhattan}t`;
                     const legsFallback = [];
                     if (b.dy !== 0) legsFallback.push(`${b.dy > 0 ? 'N' : 'S'} ${Math.abs(b.dy)}`);
@@ -2700,7 +3041,7 @@
             }
         }
 
-        scheduleOverlays(activePath);
+        scheduleOverlays(activePath, activePathMeta);
 
         if (banner) {
             const kind = wp ? wp.kind : 'hint';
@@ -3826,6 +4167,7 @@
         const curScale = String(state.prefs.itemScale || '2');
         const curMemOp = String(state.prefs.tileMemoryOpacity || '1');
         const curGuardRad = String(state.guardSightRadius === 2 ? 2 : 1);
+        const curLootRad = String(state.lootRangeRadius || 7);
         const scaleRowHtml = `
             <div class="cths-pref-group">
                 <h4>Map Display</h4>
@@ -3858,6 +4200,24 @@
                         </select>
                     </div>
                 </label>
+                <label class="cths-pref-row">
+                    <span>Loot Spawn Range Box</span>
+                    <div class="cths-pref-inputs">
+                        <select id="cths-loot-radius-select" style="background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:3px 6px;font-size:12px;">
+                            <option value="5" ${curLootRad === '5' ? 'selected' : ''}>5 tiles (11×11)</option>
+                            <option value="6" ${curLootRad === '6' ? 'selected' : ''}>6 tiles (13×13)</option>
+                            <option value="7" ${curLootRad === '7' ? 'selected' : ''}>7 tiles (15×15)</option>
+                            <option value="8" ${curLootRad === '8' ? 'selected' : ''}>8 tiles (17×17)</option>
+                        </select>
+                    </div>
+                </label>
+                <div class="cths-pref-row" style="align-items:center;">
+                    <span id="cths-tm-stats" style="font-size:11.5px;opacity:0.8;">Saved Map Cache: loading…</span>
+                    <div class="cths-pref-inputs" style="gap:6px;">
+                        <button type="button" id="cths-tm-clear-cur" class="cths-btn-secondary" style="padding:3px 8px;font-size:11px;">Clear Map</button>
+                        <button type="button" id="cths-tm-clear-all" class="cths-btn-secondary" style="padding:3px 8px;font-size:11px;">Clear All</button>
+                    </div>
+                </div>
             </div>
         `;
         modal.innerHTML = `
@@ -3938,9 +4298,34 @@
                 state.prefs.guardSightRadius = rad;
                 state.guardSightRadius = rad;
                 computeGuardSightZones(rad);
-                scheduleOverlays(state.activePath);
+                scheduleOverlays(state.activePath, state.activePathMeta);
             });
         }
+        const liveLootSel = modal.querySelector('#cths-loot-radius-select');
+        if (liveLootSel) {
+            liveLootSel.addEventListener('change', () => {
+                const r = Math.max(4, Math.min(10, Number(liveLootSel.value) || 7));
+                state.prefs.lootRangeRadius = r;
+                state.lootRangeRadius = r;
+                renderLootRangeOverlay();
+            });
+        }
+        const tmStatsEl = modal.querySelector('#cths-tm-stats');
+        const refreshTmStats = () => {
+            if (!tmStatsEl) return;
+            getSavedMapSummary().then(({ mapCount, totalTiles }) => {
+                const cur = state.activeMapName ? (state.tileMemoryMaps.get(state.activeMapName)?.size || 0) : 0;
+                tmStatsEl.textContent = `Saved: ${formatNumber(totalTiles)} tiles across ${mapCount} map${mapCount === 1 ? '' : 's'} (this map: ${formatNumber(cur)})`;
+            });
+        };
+        refreshTmStats();
+        modal.querySelector('#cths-tm-clear-cur')?.addEventListener('click', () => {
+            if (!state.activeMapName) return;
+            clearSavedMapCache(state.activeMapName).then(() => { refreshTmStats(); updateTileMemoryLayer(); });
+        });
+        modal.querySelector('#cths-tm-clear-all')?.addEventListener('click', () => {
+            clearSavedMapCache(null).then(() => { refreshTmStats(); updateTileMemoryLayer(); });
+        });
 
         modal.querySelector('#cths-save-prefs').addEventListener('click', () => {
             modal.querySelectorAll('input[data-cb]').forEach((cb) => {
@@ -3960,12 +4345,18 @@
                 state.guardSightRadius = rad;
                 computeGuardSightZones(rad);
             }
+            const lootRadSel = modal.querySelector('#cths-loot-radius-select');
+            if (lootRadSel) {
+                const r = Math.max(4, Math.min(10, Number(lootRadSel.value) || 7));
+                state.prefs.lootRangeRadius = r;
+                state.lootRangeRadius = r;
+            }
             savePrefs();
             injectDynamicStyles();
             refreshAllHighlights();
             applyUIState();
             updateTileMemoryLayer();
-            scheduleOverlays(state.activePath);
+            scheduleOverlays(state.activePath, state.activePathMeta);
             const msg = modal.querySelector('#cths-modal-msg');
             msg.textContent = 'Saved & applied live!';
             setTimeout(() => { if (msg) msg.textContent = ''; }, 2500);
@@ -5263,6 +5654,11 @@
     function init() {
         loadPrefs();
         window.addEventListener('hashchange', mountForCurrentRoute);
+        window.addEventListener('pagehide', flushDirtyTileMemory);
+        window.addEventListener('beforeunload', flushDirtyTileMemory);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') flushDirtyTileMemory();
+        });
         document.addEventListener('keydown', (e) => {
             if (!state.playerPos) return;
             const tag = (e.target && e.target.tagName) || '';
