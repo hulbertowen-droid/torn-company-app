@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.9.0
+// @version      1.9.1
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.9.0';
+    const SCRIPT_VERSION = '1.9.1';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -240,6 +240,7 @@
         lastMoveAttempt: null, // { dx, dy, fromX, fromY, ts }
         blockedTiles: new Set(),
         walkableTiles: new Set(),
+        confirmedWalkableTiles: new Set(),
         roadTiles: new Set(),
         hazardTiles: new Set(),
         guardSightTiles: new Set(),
@@ -251,9 +252,13 @@
         hasExplicitTileGrid: false,
         lastMapDataKeys: [],
         activeMapName: '',
-        tileMemoryMaps: new Map(),   // mapName -> Map("left,top" -> record)
-        tileMemoryNodes: new Map(),  // "left,top" -> DOM element currently mounted
+        tileMemoryMaps: new Map(),   // mapName -> Map(key -> record)
+        tileMemoryNodes: new Map(),  // key -> DOM element currently mounted
+        tileMemorySeq: 0,
         tileMemoryCap: 4000,
+        objectsObserver: null,
+        objectsLayerRef: null,
+        tileMemoryRaf: 0,
         overlayRaf: 0,
         pinMode: false,
         tileSize: 30,
@@ -288,7 +293,7 @@
             checkbox: (parsed && parsed.checkbox) ? { ...parsed.checkbox } : {},
             color: (parsed && parsed.color) ? { ...parsed.color } : {},
             itemScale: (parsed && parsed.itemScale) ? String(parsed.itemScale) : '2',
-            tileMemoryOpacity: (parsed && parsed.tileMemoryOpacity) ? String(parsed.tileMemoryOpacity) : '0.72',
+            tileMemoryOpacity: (parsed && parsed.tileMemoryOpacity) ? String(parsed.tileMemoryOpacity) : '1',
             guardSightRadius: (parsed && parsed.guardSightRadius) ? Number(parsed.guardSightRadius) : 1
         };
         for (const [key, cfg] of Object.entries(OPTION_SCHEMA)) {
@@ -595,12 +600,16 @@
         return null;
     }
 
-    function findPathAStar(fromX, fromY, goalX, goalY, maxRadius = 24, forbidHazards = false) {
+    function findPathAStar(fromX, fromY, goalX, goalY, maxRadius = 40, forbidHazards = false) {
         const key = (x, y) => `${x},${y}`;
         if (fromX === goalX && fromY === goalY) return [{ x: fromX, y: fromY }];
 
         const isPassable = (x, y) => {
             const k = key(x, y);
+            if (state.confirmedWalkableTiles && state.confirmedWalkableTiles.has(k)) {
+                if (forbidHazards && (state.hazardTiles.has(k) || state.guardSightTiles.has(k))) return false;
+                return true;
+            }
             if (state.blockedTiles.has(k)) return false;
             if (forbidHazards && (state.hazardTiles.has(k) || state.guardSightTiles.has(k))) return false;
             // ONLY enforce walkableTiles whitelist when mapData.tiles explicitly populated a tile grid
@@ -610,27 +619,62 @@
             return true;
         };
 
+        // Lightweight binary min-heap keyed by f-score for fast 6,000-iteration routing
+        const heap = [];
+        const heapPush = (node) => {
+            heap.push(node);
+            let i = heap.length - 1;
+            while (i > 0) {
+                const p = (i - 1) >> 1;
+                if (heap[p].f <= heap[i].f) break;
+                const tmp = heap[p];
+                heap[p] = heap[i];
+                heap[i] = tmp;
+                i = p;
+            }
+        };
+        const heapPop = () => {
+            const top = heap[0];
+            const last = heap.pop();
+            if (heap.length > 0) {
+                heap[0] = last;
+                let i = 0;
+                const n = heap.length;
+                while (true) {
+                    const l = (i << 1) + 1;
+                    const r = l + 1;
+                    let s = i;
+                    if (l < n && heap[l].f < heap[s].f) s = l;
+                    if (r < n && heap[r].f < heap[s].f) s = r;
+                    if (s === i) break;
+                    const tmp = heap[i];
+                    heap[i] = heap[s];
+                    heap[s] = tmp;
+                    i = s;
+                }
+            }
+            return top;
+        };
+
         const gScore = new Map([[key(fromX, fromY), 0]]);
         const cameFrom = new Map();
-        const open = [{ x: fromX, y: fromY, f: Math.abs(goalX - fromX) + Math.abs(goalY - fromY) }];
         const closed = new Set();
         const dirs = [
             { dx: 0, dy: 1 }, { dx: 1, dy: 0 }, { dx: 0, dy: -1 }, { dx: -1, dy: 0 }
         ];
 
+        const startH = Math.abs(goalX - fromX) + Math.abs(goalY - fromY);
+        heapPush({ x: fromX, y: fromY, f: startH });
+
         let bestNode = { x: fromX, y: fromY };
-        let bestDist = Math.abs(goalX - fromX) + Math.abs(goalY - fromY);
+        let bestDist = startH;
         let iters = 0;
 
-        while (open.length && iters < 2500) {
-            iters++;
-            let bestIdx = 0;
-            for (let i = 1; i < open.length; i++) {
-                if (open[i].f < open[bestIdx].f) bestIdx = i;
-            }
-            const cur = open.splice(bestIdx, 1)[0];
+        while (heap.length && iters < 6000) {
+            const cur = heapPop();
             const ck = key(cur.x, cur.y);
             if (closed.has(ck)) continue;
+            iters++;
             closed.add(ck);
 
             const curDist = Math.abs(goalX - cur.x) + Math.abs(goalY - cur.y);
@@ -667,7 +711,7 @@
                     cameFrom.set(nk, ck);
                     gScore.set(nk, tentG);
                     const h = Math.abs(goalX - nx) + Math.abs(goalY - ny);
-                    open.push({ x: nx, y: ny, f: tentG + h });
+                    heapPush({ x: nx, y: ny, f: tentG + h });
                 }
             }
         }
@@ -787,10 +831,34 @@
             if (/\b(door|portal|teleport|exit|entrance|stairs|gate|passage|control room)\b/.test(hint)) {
                 state.doorTiles.add(k);
                 state.walkableTiles.add(k);
+                state.blockedTiles.delete(k);
             } else if (/\b(alarm|sensor|laser|trap|hazard|grinch|guard|police|enemy)\b/.test(hint)) {
                 state.hazardTiles.add(k);
-            } else if (o.solid === true || o.walkable === false) {
-                state.blockedTiles.add(k);
+            } else if (o.solid === true || o.walkable === false || o.passable === false || o.blocked === true) {
+                if (!state.doorTiles.has(k) && !(state.confirmedWalkableTiles && state.confirmedWalkableTiles.has(k))) {
+                    state.blockedTiles.add(k);
+                }
+            }
+        }
+
+        // Explicit solid/walkable flags inside mapData.cells or mapData.map (flat array or 2D grid)
+        const extraCellLists = [mapData.cells, mapData.map];
+        for (const list of extraCellLists) {
+            if (!Array.isArray(list)) continue;
+            for (const entry of list) {
+                const row = Array.isArray(entry) ? entry : [entry];
+                for (const c of row) {
+                    if (!c || typeof c !== 'object') continue;
+                    const cx = Number(c.x ?? c.position?.x);
+                    const cy = Number(c.y ?? c.position?.y);
+                    if (Number.isNaN(cx) || Number.isNaN(cy)) continue;
+                    const ck = key(cx, cy);
+                    if (c.passable === false || c.walkable === false || c.solid === true || c.blocked === true) {
+                        if (!state.doorTiles.has(ck) && !(state.confirmedWalkableTiles && state.confirmedWalkableTiles.has(ck))) {
+                            state.blockedTiles.add(ck);
+                        }
+                    }
+                }
             }
         }
 
@@ -873,49 +941,102 @@
         return found;
     }
 
-    function scanDomWorldTerrain() {
-        if (!state.playerPos) return;
-        const neg = getNegLayer();
-        if (!neg) return;
+    // === TERRAIN, OBSTACLE & MULTI-LAYER TILE MEMORY CLASSIFIERS ===
+    const ROAD_BLOCK_RX = /(?:^|[^a-z])road[\s_-]+blocks?(?:[^a-z]|$)/i;
+    const BASE_TERRAIN_RX = /(?:^|[^a-z])(ground|road(?!\s*block|_block|-block)|paths?|sidewalk|pavement|asphalt|cobble|floor|carpet|grass)(?:[^a-z]|$)/i;
+    const SURFACE_OVERLAY_RX = /(?:^|[^a-z])(snow[\s_-]*patch(?:es)?|crosswalk|lines?|markings?|stripes?|arrows?|lighting|shadows?|footprints?|puddles?|decals?|tracks?)(?:[^a-z]|$)/i;
+    const SURFACE_RX = /(?:^|\/|\b)(ground|road(?!\s*block)|paths?|sidewalk|pavement|asphalt|crosswalk|cobble|floor|carpet|grass|snow\s*patch(?:es)?|ice|rug|mat|bridge|stairs?|doors?|portals?|exits?|entrances?|gates?|openings?|shadows?|lighting|footprints?|lines?|markings?|puddles?|decals?|tracks?)(?:\/|\b|$)/i;
+    const ROAD_PREFER_RX = /(?:^|[^a-z])(road|paths?|sidewalk|pavement|asphalt|crosswalk)(?:[^a-z]|$)/i;
+    const CANOPY_RX = /(?:^|[^a-z])(tree|lamp|pole|light|arch|sign|post)(?:[^a-z]|$)/i;
+    const EXPLICIT_SOLID_RX = /(?:^|[^a-z])(road[\s_-]*blocks?|walls?|fences?|hedges?|housing|buildings?|houses?|cottages?|cabins?|trees?|bush(?:es)?|vehicles?|cars?|trucks?|statues?|fountains?|bench(?:es)?|lamps?|poles?|trolleys?|carts?|crates?|boulders?|rocks?|water|pond|river|lake|decorations?)(?:[^a-z]|$)/i;
+
+    function decodeSrcSafe(src) {
+        const s = String(src || '');
+        try { return decodeURIComponent(s); } catch (_) { return s; }
+    }
+
+    function classifyTileMemoryObject(imgSrc, isTopLevel = false) {
+        const decoded = decodeSrcSafe(imgSrc);
+        if (isTopLevel) return 3;
+        if (ROAD_BLOCK_RX.test(decoded)) return 2;
+        if (SURFACE_OVERLAY_RX.test(decoded)) return 1;
+        if (BASE_TERRAIN_RX.test(decoded)) return 0;
+        return 2;
+    }
+
+    function applyObjectToTerrain(left, top, width, height, imgSrc, isTopLevel = false) {
+        if (!imgSrc) return;
         const ts = state.tileSize || 30;
-        const ROAD_PATH_RX = /\/(?:Road|Paths|Ground)\//i;
-        const WALL_PATH_RX = /\/(?:Wall Jail|Indoor Walls|Road Blocks|Vehicles|Housing)\//i;
-        const FLOOR_ALLOW_RX = /\b(floor|carpet|rug|door|mat|path|road|sidewalk|crosswalk)\b/i;
+        const decoded = decodeSrcSafe(imgSrc);
+        const x0 = Math.round(left / ts);
+        const cols = Math.max(1, Math.round(width / ts));
+        const yTop = Math.round(-top / ts);
+        const rows = Math.max(1, Math.round(height / ts));
 
-        const objs = neg.querySelectorAll('.objects-layer > .ct-object');
-        for (let i = 0; i < objs.length; i++) {
-            const el = objs[i];
-            const img = el.querySelector && el.querySelector('img');
-            const src = img ? (img.getAttribute('src') || '') : '';
-            if (!src) continue;
-            const pos = parseElNegCoords(el);
-            if (!pos) continue;
+        const isRoadBlock = ROAD_BLOCK_RX.test(decoded);
+        // Normalize separators so URL folder/file names like "Snow_Patches/patch_1.png" or "road_line.png" match cleanly
+        const normDecoded = decoded.replace(/[_-]+/g, ' ');
+        const isSurface = !isRoadBlock && SURFACE_RX.test(normDecoded) && !EXPLICIT_SOLID_RX.test(normDecoded);
+        const isRoadPref = !isRoadBlock && ROAD_PREFER_RX.test(normDecoded);
+        const isSolid = !isSurface;
 
-            const w = parseFloat(el.style.width) || ts;
-            const h = parseFloat(el.style.height) || ts;
-            const cols = Math.max(1, Math.round(w / ts));
-            const rows = Math.max(1, Math.round(h / ts));
-            const baseTx = Math.round(pos.x / ts);
-            const baseTy = Math.round(-pos.y / ts);
-
-            const isRoad = ROAD_PATH_RX.test(src);
-            const isSolid = !isRoad && WALL_PATH_RX.test(src) && !FLOOR_ALLOW_RX.test(src);
-            if (!isRoad && !isSolid) continue;
-
+        if (isRoadPref) {
             for (let c = 0; c < cols; c++) {
                 for (let r = 0; r < rows; r++) {
-                    const tx = baseTx + c;
-                    const ty = baseTy - r;
-                    if (tx === state.playerPos.x && ty === state.playerPos.y) continue;
-                    if (Math.abs(tx - state.playerPos.x) > 30 || Math.abs(ty - state.playerPos.y) > 30) continue;
-                    const k = `${tx},${ty}`;
-                    if (isRoad) {
-                        // Add to roadTiles ONLY (never lock walkableTiles)
-                        state.roadTiles.add(k);
-                    } else if (!state.doorTiles.has(k) && !state.roadTiles.has(k)) {
-                        state.blockedTiles.add(k);
-                    }
+                    const tx = x0 + c;
+                    const ty = yTop - r;
+                    state.roadTiles.add(`${tx},${ty}`);
                 }
+            }
+        }
+        if (isSurface && !isRoadBlock) return;
+        if (!isSolid) return;
+
+        // Canopy overhang safety: for tall .top-level trees/lamps/poles/arches/signs/posts, block only the bottom base row
+        const baseOnly = isTopLevel && rows >= 2 && CANOPY_RX.test(normDecoded);
+        const rStart = baseOnly ? (rows - 1) : 0;
+
+        for (let c = 0; c < cols; c++) {
+            for (let r = rStart; r < rows; r++) {
+                const tx = x0 + c;
+                const ty = yTop - r;
+                if (state.playerPos && tx === state.playerPos.x && ty === state.playerPos.y) continue;
+                const k = `${tx},${ty}`;
+                if (state.doorTiles.has(k)) continue;
+                if (state.confirmedWalkableTiles && state.confirmedWalkableTiles.has(k)) continue;
+                state.blockedTiles.add(k);
+            }
+        }
+    }
+
+    function scanDomWorldTerrain() {
+        if (!state.playerPos) return;
+        const ts = state.tileSize || 30;
+        const neg = getNegLayer();
+
+        // 1. Scan live .objects-layer > .ct-object nodes
+        if (neg) {
+            const objs = neg.querySelectorAll('.objects-layer > .ct-object');
+            for (let i = 0; i < objs.length; i++) {
+                const el = objs[i];
+                const img = el.querySelector && el.querySelector('img');
+                const src = img ? (img.getAttribute('src') || '') : '';
+                if (!src) continue;
+                const pos = parseElNegCoords(el);
+                if (!pos) continue;
+                const w = parseFloat(el.style.width) || ts;
+                const h = parseFloat(el.style.height) || ts;
+                const isTopLevel = Boolean(el.classList && el.classList.contains('top-level'));
+                applyObjectToTerrain(pos.x, pos.y, w, h, src, isTopLevel);
+            }
+        }
+
+        // 2. Also scan cached solid objects from active map Tile Memory so fences/buildings just walked past remain blocked
+        const cache = state.activeMapName ? state.tileMemoryMaps.get(state.activeMapName) : null;
+        if (cache) {
+            for (const rec of cache.values()) {
+                if (rec.zBucket === 0 || rec.zBucket === 1) continue;
+                applyObjectToTerrain(rec.left, rec.top, rec.width, rec.height, rec.imgSrc, Boolean(rec.isTopLevel));
             }
         }
     }
@@ -973,6 +1094,11 @@
         const name = getCurrentMapName();
         if (name !== state.activeMapName) {
             state.activeMapName = name;
+            state.blockedTiles.clear();
+            state.confirmedWalkableTiles.clear();
+            state.roadTiles.clear();
+            state.walkableTiles.clear();
+            state.hasExplicitTileGrid = false;
             clearTileMemoryDOM();
         }
         let cache = state.tileMemoryMaps.get(name);
@@ -986,7 +1112,127 @@
     function clearTileMemoryDOM() {
         const layer = document.getElementById('cths-tile-memory-layer');
         if (layer) layer.innerHTML = '';
+        const topLayer = document.getElementById('cths-tile-memory-top');
+        if (topLayer) topLayer.innerHTML = '';
         state.tileMemoryNodes.clear();
+    }
+
+    function captureCtObjectElement(el, cache, liveKeys) {
+        if (!el || !el.classList || !el.classList.contains('ct-object')) return false;
+        const ts = state.tileSize || 30;
+        const left = parseFloat(el.style.left);
+        const top = parseFloat(el.style.top);
+        if (!Number.isFinite(left) || !Number.isFinite(top)) return false;
+        const width = parseFloat(el.style.width) || ts;
+        const height = parseFloat(el.style.height) || ts;
+        const img = el.querySelector && el.querySelector('img');
+        const imgSrc = img ? (img.getAttribute('src') || '') : '';
+        if (!imgSrc) return false;
+        if (GUARD_SPRITE_RX.test(imgSrc)) return false;
+        if (/\/(chests|keys|combinationChest|items)\//i.test(imgSrc)) return false;
+
+        const isTopLevel = el.classList.contains('top-level');
+        const k = `${left},${top},${width},${height},${imgSrc}`;
+        if (liveKeys) liveKeys.add(k);
+        if (!cache.has(k)) {
+            if (cache.size >= state.tileMemoryCap) {
+                const oldest = cache.keys().next().value;
+                if (oldest !== undefined) cache.delete(oldest);
+            }
+            const zBucket = classifyTileMemoryObject(imgSrc, isTopLevel);
+            state.tileMemorySeq = (state.tileMemorySeq || 0) + 1;
+            cache.set(k, {
+                k, left, top, width, height, imgSrc,
+                zBucket,
+                isTopLevel,
+                order: state.tileMemorySeq,
+                zIndex: String(zBucket)
+            });
+            return true;
+        }
+        return false;
+    }
+
+    function scheduleTileMemoryRefresh() {
+        if (state.tileMemoryRaf) return;
+        state.tileMemoryRaf = requestAnimationFrame(() => {
+            state.tileMemoryRaf = 0;
+            updateTileMemoryLayer();
+        });
+    }
+
+    function startObjectsObserver() {
+        const neg = getNegLayer();
+        if (!neg) return;
+        const objLayer = neg.querySelector('.objects-layer');
+        if (!objLayer) return;
+        if (state.objectsObserver && state.objectsLayerRef === objLayer) return;
+        if (state.objectsObserver) {
+            state.objectsObserver.disconnect();
+            state.objectsObserver = null;
+        }
+        state.objectsLayerRef = objLayer;
+        state.objectsObserver = new MutationObserver((mutations) => {
+            if (state.prefs.checkbox.tile_memory !== 'yes') return;
+            const cache = getActiveTileCache();
+            let captured = false;
+            for (let m = 0; m < mutations.length; m++) {
+                const mut = mutations[m];
+                if (mut.addedNodes && mut.addedNodes.length) {
+                    for (let i = 0; i < mut.addedNodes.length; i++) {
+                        if (captureCtObjectElement(mut.addedNodes[i], cache, null)) captured = true;
+                    }
+                }
+                if (mut.removedNodes && mut.removedNodes.length) {
+                    for (let i = 0; i < mut.removedNodes.length; i++) {
+                        if (captureCtObjectElement(mut.removedNodes[i], cache, null)) captured = true;
+                    }
+                }
+            }
+            if (captured || mutations.length > 0) {
+                scheduleTileMemoryRefresh();
+            }
+        });
+        state.objectsObserver.observe(objLayer, { childList: true });
+    }
+
+    function ensureTileMemoryLayers(neg, objLayer) {
+        let baseLayer = document.getElementById('cths-tile-memory-layer');
+        if (!baseLayer || baseLayer.parentElement !== neg || baseLayer.nextElementSibling !== objLayer) {
+            if (baseLayer) baseLayer.remove();
+            baseLayer = document.createElement('div');
+            baseLayer.id = 'cths-tile-memory-layer';
+            baseLayer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:0;';
+            // Sub-containers guarantee exact stacking: zBucket 0 (base asphalt) < 1 (road lines/snow) < 2 (props/fences/buildings)
+            for (let zb = 0; zb <= 2; zb++) {
+                const sub = document.createElement('div');
+                sub.className = `cths-tm-zb${zb}`;
+                sub.dataset.zb = String(zb);
+                sub.style.cssText = `position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:${zb};`;
+                baseLayer.appendChild(sub);
+            }
+            neg.insertBefore(baseLayer, objLayer);
+            state.tileMemoryNodes.clear();
+        }
+
+        const itemsLayer = neg.querySelector('.items-layer');
+        let topLayer = document.getElementById('cths-tile-memory-top');
+        const desiredParent = neg;
+        const needsTopRemount = !topLayer || topLayer.parentElement !== desiredParent;
+        if (needsTopRemount) {
+            if (topLayer) topLayer.remove();
+            topLayer = document.createElement('div');
+            topLayer.id = 'cths-tile-memory-top';
+            topLayer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:5;';
+            if (itemsLayer) neg.insertBefore(topLayer, itemsLayer);
+            else if (objLayer.nextSibling) neg.insertBefore(topLayer, objLayer.nextSibling);
+            else neg.appendChild(topLayer);
+            // Clear any stale zBucket 3 refs so they re-mount into the new topLayer
+            for (const [k, node] of state.tileMemoryNodes.entries()) {
+                if (node.dataset && node.dataset.zbucket === '3') state.tileMemoryNodes.delete(k);
+            }
+        }
+        return { baseLayer, topLayer };
     }
 
     function isStaticTileElement(el) {
@@ -1026,63 +1272,36 @@
         const objLayer = neg.querySelector('.objects-layer');
         if (!objLayer) return;
 
+        startObjectsObserver();
+
         const cache = getActiveTileCache();
         const ts = state.tileSize || 30;
         const liveKeys = new Set();
 
-        // 1. Fast zero-reflow capture directly from .objects-layer > .ct-object (no getComputedStyle / getBoundingClientRect!)
+        // 1. Fast zero-reflow capture directly from .objects-layer > .ct-object
         const objects = objLayer.children;
         for (let i = 0; i < objects.length; i++) {
-            const el = objects[i];
-            if (!el.classList || !el.classList.contains('ct-object')) continue;
-            const left = parseFloat(el.style.left);
-            const top = parseFloat(el.style.top);
-            if (!Number.isFinite(left) || !Number.isFinite(top)) continue;
-            const width = parseFloat(el.style.width) || ts;
-            const height = parseFloat(el.style.height) || ts;
-            const img = el.querySelector && el.querySelector('img');
-            const imgSrc = img ? (img.getAttribute('src') || '') : '';
-            if (!imgSrc) continue;
-            if (GUARD_SPRITE_RX.test(imgSrc)) continue;
-            if (/\/(chests|keys|combinationChest|items)\//i.test(imgSrc)) continue;
-
-            const k = `${left},${top},${width},${height},${imgSrc}`;
-            liveKeys.add(k);
-            if (!cache.has(k)) {
-                if (cache.size >= state.tileMemoryCap) {
-                    const oldest = cache.keys().next().value;
-                    if (oldest !== undefined) cache.delete(oldest);
-                }
-                cache.set(k, {
-                    k, left, top, width, height, imgSrc,
-                    zIndex: el.style.zIndex || '0'
-                });
-            }
+            captureCtObjectElement(objects[i], cache, liveKeys);
         }
 
-        // 2. Mount dedicated layer INSIDE .negative-coordinates immediately BEFORE .objects-layer (z-index: 0)
-        let layer = document.getElementById('cths-tile-memory-layer');
-        if (!layer || layer.parentElement !== neg) {
-            if (layer) layer.remove();
-            layer = document.createElement('div');
-            layer.id = 'cths-tile-memory-layer';
-            layer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:0;';
-            neg.insertBefore(layer, objLayer);
-            state.tileMemoryNodes.clear();
-        }
-        const opacity = String(state.prefs.tileMemoryOpacity || '0.72');
-        const filter = opacity === '1' ? 'none' : 'saturate(0.75)';
-        if (layer.style.opacity !== opacity) layer.style.opacity = opacity;
-        if (layer.style.filter !== filter) layer.style.filter = filter;
+        // 2. Mount base layer (zBucket 0-2, before .objects-layer) and top layer (zBucket 3, after .objects-layer & before .items-layer)
+        const { baseLayer, topLayer } = ensureTileMemoryLayers(neg, objLayer);
+        const opacity = String(state.prefs.tileMemoryOpacity || '1');
+        const filter = opacity === '1' ? 'none' : 'saturate(0.78)';
+        if (baseLayer.style.opacity !== opacity) baseLayer.style.opacity = opacity;
+        if (baseLayer.style.filter !== filter) baseLayer.style.filter = filter;
+        if (topLayer.style.opacity !== opacity) topLayer.style.opacity = opacity;
+        if (topLayer.style.filter !== filter) topLayer.style.filter = filter;
 
-        // 3. Exact viewport culling directly from state.playerPos in .negative-coordinates space (+60px buffer)
+        // 3. Generous viewport culling (+4 tiles / 120px beyond each Extended View edge)
         const vp = document.querySelector('#christmastownroot .map-overview') || document.querySelector('#christmastownroot .user-map-container');
         const vpW = (vp && vp.clientWidth) ? vp.clientWidth : 784;
         const vpH = (vp && vp.clientHeight) ? vp.clientHeight : 600;
         const centerX = state.playerPos.x * ts;
         const centerY = -state.playerPos.y * ts;
-        const halfW = (vpW / 2) + 60;
-        const halfH = (vpH / 2) + 60;
+        const pad = 4 * ts; // 120px
+        const halfW = (vpW / 2) + pad;
+        const halfH = (vpH / 2) + pad;
         const minX = centerX - halfW;
         const maxX = centerX + halfW;
         const minY = centerY - halfH;
@@ -1097,28 +1316,50 @@
             }
         }
 
-        // 5. Render only cached tiles inside the visible box that Torn has currently unmounted
-        const frag = document.createDocumentFragment();
-        let added = 0;
+        // 5. Render only cached tiles inside the visible box that Torn has currently unmounted, sorted by (zBucket, order)
+        const pending = [];
         for (const [k, rec] of cache.entries()) {
             if (liveKeys.has(k) || state.tileMemoryNodes.has(k)) continue;
             if (rec.left + rec.width < minX || rec.left > maxX || rec.top + rec.height < minY || rec.top > maxY) continue;
+            pending.push(rec);
+        }
+        if (!pending.length) return;
+        pending.sort((a, b) => (a.zBucket - b.zBucket) || ((a.order || 0) - (b.order || 0)));
+
+        const frags = [
+            document.createDocumentFragment(),
+            document.createDocumentFragment(),
+            document.createDocumentFragment(),
+            document.createDocumentFragment()
+        ];
+        const counts = [0, 0, 0, 0];
+        for (let i = 0; i < pending.length; i++) {
+            const rec = pending[i];
+            const zb = Math.min(3, Math.max(0, Number(rec.zBucket) || 0));
             const node = document.createElement('img');
             node.src = rec.imgSrc;
             node.alt = '';
             node.decoding = 'async';
+            node.dataset.zbucket = String(zb);
+            node.dataset.order = String(rec.order || 0);
             node.style.position = 'absolute';
             node.style.left = `${rec.left}px`;
             node.style.top = `${rec.top}px`;
             node.style.width = `${rec.width}px`;
             node.style.height = `${rec.height}px`;
-            node.style.zIndex = rec.zIndex;
+            node.style.zIndex = String(zb);
             node.style.pointerEvents = 'none';
-            state.tileMemoryNodes.set(k, node);
-            frag.appendChild(node);
-            added++;
+            state.tileMemoryNodes.set(rec.k, node);
+            frags[zb].appendChild(node);
+            counts[zb]++;
         }
-        if (added > 0) layer.appendChild(frag);
+        for (let zb = 0; zb <= 2; zb++) {
+            if (counts[zb] > 0) {
+                const sub = baseLayer.querySelector(`.cths-tm-zb${zb}`);
+                if (sub) sub.appendChild(frags[zb]);
+            }
+        }
+        if (counts[3] > 0) topLayer.appendChild(frags[3]);
     }
 
     function scheduleOverlays(path) {
@@ -1261,7 +1502,7 @@
         `;
     }
 
-    function findWalkableStepBFS(fromX, fromY, targetX, targetY, maxRadius = 24) {
+    function findWalkableStepBFS(fromX, fromY, targetX, targetY, maxRadius = 40) {
         // HARD REJECTION: never route through guard tiles or guard sight zones
         if (isTileGuarded(targetX, targetY) && state.doorTiles.has(`${targetX},${targetY}`)) {
             return null;
@@ -2604,17 +2845,20 @@
                     } else if (jump > 0 && jump <= 3) {
                         state.lastMoveVec = { dx, dy };
                     } else if (jump > 3) {
-                        state.hasExplicitTileGrid = false;
-                        state.blockedTiles.clear();
-                        state.walkableTiles.clear();
-                        state.roadTiles.clear();
-                        state.hazardTiles.clear();
                         state.guardSightTiles.clear();
                         state.guardPositions = [];
-                        state.doorTiles.clear();
-                        state.visitedTiles.clear();
                         state.mapPois = [];
-                        if (jump > 10) clearTileMemoryDOM();
+                        if (jump > 20) {
+                            state.hasExplicitTileGrid = false;
+                            state.blockedTiles.clear();
+                            state.walkableTiles.clear();
+                            state.confirmedWalkableTiles.clear();
+                            state.roadTiles.clear();
+                            state.hazardTiles.clear();
+                            state.doorTiles.clear();
+                            state.visitedTiles.clear();
+                            clearTileMemoryDOM();
+                        }
                         scheduleOverlays(null);
                         document.documentElement.classList.add('cths-snap-frame');
                         requestAnimationFrame(() => {
@@ -2623,7 +2867,11 @@
                     }
                 }
                 state.playerPos = { x: nx, y: ny };
-                state.visitedTiles.add(`${nx},${ny}`);
+                const pk = `${nx},${ny}`;
+                state.visitedTiles.add(pk);
+                state.confirmedWalkableTiles.add(pk);
+                state.blockedTiles.delete(pk);
+                startObjectsObserver();
                 ingestMapGridData(mapData);
                 renderGuidanceUI();
             }
@@ -3576,7 +3824,7 @@
         }).join('');
 
         const curScale = String(state.prefs.itemScale || '2');
-        const curMemOp = String(state.prefs.tileMemoryOpacity || '0.72');
+        const curMemOp = String(state.prefs.tileMemoryOpacity || '1');
         const curGuardRad = String(state.guardSightRadius === 2 ? 2 : 1);
         const scaleRowHtml = `
             <div class="cths-pref-group">
@@ -3596,8 +3844,8 @@
                     <span>Tile Memory Style</span>
                     <div class="cths-pref-inputs">
                         <select id="cths-mem-opacity-select" style="background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:3px 6px;font-size:12px;">
-                            <option value="0.72" ${curMemOp === '0.72' ? 'selected' : ''}>Fog-of-War (0.72)</option>
                             <option value="1" ${curMemOp === '1' ? 'selected' : ''}>Seamless (1.0)</option>
+                            <option value="0.78" ${curMemOp === '0.78' ? 'selected' : ''}>Fog-of-War (0.78)</option>
                         </select>
                     </div>
                 </label>
@@ -5004,6 +5252,7 @@
             .then((container) => {
                 buildHUD(container);
                 startItemObserver();
+                startObjectsObserver();
                 const ctRoot = document.getElementById('christmastownroot') || container;
                 startStatusObserver(ctRoot);
                 scheduleHighlight();
