@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.13.0
+// @version      1.14.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.13.0';
+    const SCRIPT_VERSION = '1.14.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -1132,6 +1132,9 @@
             const sy = -gy * ts;
             rects.push(`<rect x="${sx.toFixed(1)}" y="${sy.toFixed(1)}" width="${ts}" height="${ts}" rx="3" fill="rgba(239,68,68,0.22)" stroke="rgba(239,68,68,0.85)" stroke-width="1.5" stroke-dasharray="4 3" />`);
         }
+        const sig = `${ts}|${rects.length}|${Array.from(state.guardSightTiles).join(';')}`;
+        if (svg.getAttribute('data-cths-sig') === sig) return;
+        svg.setAttribute('data-cths-sig', sig);
         svg.innerHTML = rects.join('');
     }
 
@@ -1560,32 +1563,6 @@
         return { baseLayer, overlayLayer };
     }
 
-    function isStaticTileElement(el) {
-        if (!el || el.nodeType !== 1) return false;
-        if (el.id && el.id.startsWith('cths-')) return false;
-        if (el.closest && el.closest('.ct-user, .items-layer, #cths-tile-memory-base, #cths-tile-memory-overlays, [data-cths-npc]')) return false;
-        const cls = String(el.className || '');
-        if (/\b(ct-user|ct-item|npc)\b/i.test(cls)) return false;
-        const src = el.tagName === 'IMG' ? (el.getAttribute('src') || '') : '';
-        const bg = (el.style && el.style.backgroundImage && el.style.backgroundImage !== 'none')
-            ? el.style.backgroundImage
-            : '';
-        let compBg = bg;
-        let hasSolidColor = false;
-        if (!src && !compBg && el.tagName === 'DIV') {
-            const cs = getComputedStyle(el);
-            if (cs.backgroundImage && cs.backgroundImage !== 'none') compBg = cs.backgroundImage;
-            else if (cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent' && cs.backgroundColor !== 'rgb(255, 255, 255)') {
-                hasSolidColor = true;
-            }
-        }
-        const combined = `${src} ${compBg} ${el.getAttribute?.('alt') || ''} ${cls}`;
-        if (!src && !compBg && !hasSolidColor) return false;
-        if (GUARD_SPRITE_RX.test(combined)) return false;
-        if (/\/(chests|keys|combinationChest|items)\//i.test(combined)) return false;
-        return true;
-    }
-
     function updateTileMemoryLayer() {
         const enabled = state.prefs.checkbox.tile_memory === 'yes';
         if (!enabled) {
@@ -1721,15 +1698,18 @@
 
         if (mountedOnPlayer) {
             playerEl.classList.add('cths-player-host');
-            const spriteEl = playerEl.querySelector('svg, img');
-            if (spriteEl && typeof playerEl.getBoundingClientRect === 'function') {
-                const pRect = playerEl.getBoundingClientRect();
-                const sRect = spriteEl.getBoundingClientRect();
-                if (pRect.width > 0 && sRect.width > 0) {
-                    const cx = (sRect.left + sRect.width / 2) - pRect.left;
-                    const cy = (sRect.top + sRect.height / 2) - pRect.top;
-                    playerEl.style.setProperty('--cths-player-cx', `${cx.toFixed(1)}px`);
-                    playerEl.style.setProperty('--cths-player-cy', `${cy.toFixed(1)}px`);
+            if (playerEl.dataset?.cthsCenterDone !== '1') {
+                const spriteEl = playerEl.querySelector('svg, img');
+                if (spriteEl && typeof playerEl.getBoundingClientRect === 'function') {
+                    const pRect = playerEl.getBoundingClientRect();
+                    const sRect = spriteEl.getBoundingClientRect();
+                    if (pRect.width > 0 && sRect.width > 0) {
+                        const cx = (sRect.left + sRect.width / 2) - pRect.left;
+                        const cy = (sRect.top + sRect.height / 2) - pRect.top;
+                        playerEl.style.setProperty('--cths-player-cx', `${cx.toFixed(1)}px`);
+                        playerEl.style.setProperty('--cths-player-cy', `${cy.toFixed(1)}px`);
+                        if (playerEl.dataset) playerEl.dataset.cthsCenterDone = '1';
+                    }
                 }
             }
         }
@@ -1794,14 +1774,19 @@
             svg.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:43;';
             neg.appendChild(svg);
         }
+        const sigParts = [];
         const rects = [];
         for (const bk of state.blockedTiles) {
             const [bx, by] = bk.split(',').map(Number);
             if (Math.abs(bx - state.playerPos.x) > 28 || Math.abs(by - state.playerPos.y) > 28) continue;
+            sigParts.push(bk);
             const sx = bx * ts;
             const sy = -by * ts;
             rects.push(`<rect x="${sx}" y="${sy}" width="${ts}" height="${ts}" fill="rgba(168,85,247,0.28)" stroke="rgba(192,132,252,0.55)" stroke-width="1" />`);
         }
+        const sig = `${ts}|${sigParts.length}|${sigParts.join(';')}`;
+        if (svg.getAttribute('data-cths-sig') === sig) return;
+        svg.setAttribute('data-cths-sig', sig);
         svg.innerHTML = rects.join('');
     }
 
@@ -1902,14 +1887,19 @@
             neg.appendChild(svg);
         }
 
+        const sigParts = [];
         const dots = [];
         for (const vk of state.visitedTiles) {
             const [vx, vy] = vk.split(',').map(Number);
             if (vx === state.playerPos.x && vy === state.playerPos.y) continue;
+            sigParts.push(vk);
             const sx = vx * ts + half;
             const sy = -vy * ts + half;
             dots.push(`<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="2.6" fill="rgba(148,163,184,0.38)" />`);
         }
+        const sig = `${ts}|${state.playerPos.x},${state.playerPos.y}|${sigParts.length}|${sigParts.join(';')}`;
+        if (svg.getAttribute('data-cths-sig') === sig) return;
+        svg.setAttribute('data-cths-sig', sig);
         svg.innerHTML = dots.join('');
     }
 
@@ -1946,6 +1936,14 @@
         const half = ts / 2;
         const isPartial = Boolean(meta && meta.isPartial);
         const isDirRay = Boolean(meta && meta.isDirectionRay);
+        const pathKey = Array.isArray(path) && path.length >= 2
+            ? path.map((p) => `${p.x},${p.y}`).join(';')
+            : '';
+        const targetKey = hasTarget ? `${meta.targetX},${meta.targetY}` : '';
+        const sig = `${ts}|${isPartial ? 1 : 0}|${isDirRay ? 1 : 0}|${targetKey}|${pathKey}`;
+        if (svg.getAttribute('data-cths-sig') === sig) return;
+        svg.setAttribute('data-cths-sig', sig);
+
         let html = '';
 
         if (Array.isArray(path) && path.length >= 2) {
@@ -1957,7 +1955,7 @@
             const endPt = pts[pts.length - 1];
             const prevPt = pts[pts.length - 2];
             const dotsHtml = pts.slice(1, -1).map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#38bdf8" opacity="0.85" />`).join('');
-            html += `<polyline points="${polyPts}" fill="none" stroke="rgba(56,189,248,0.88)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" />${dotsHtml}`;
+            html += `<polyline class="cths-route-line" points="${polyPts}" fill="none" stroke="rgba(56,189,248,0.88)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" />${dotsHtml}`;
 
             if (isDirRay) {
                 // Directional hint ray: draw a clean directional arrow chevron, NEVER a misleading green arrival circle!
@@ -1970,7 +1968,7 @@
             } else {
                 const endFill = isPartial ? 'rgba(245,158,11,0.28)' : 'rgba(34,197,94,0.28)';
                 const endStroke = isPartial ? '#f59e0b' : '#22c55e';
-                html += `<circle cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="7" fill="${endFill}" stroke="${endStroke}" stroke-width="2.5" />`;
+                html += `<circle class="cths-goal-ring" cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="7" fill="${endFill}" stroke="${endStroke}" stroke-width="2.5" />`;
             }
             if (isPartial && hasTarget) {
                 const tx = meta.targetX * ts + half;
@@ -2616,34 +2614,46 @@
         const pill = document.getElementById('cths-loot-wave-pill');
         if (!pill) return;
         const enabled = state.prefs.checkbox.loot_wave_timer === 'yes';
-        pill.style.display = enabled ? 'inline-flex' : 'none';
+        const nextDisp = enabled ? 'inline-flex' : 'none';
+        if (pill.style.display !== nextDisp) pill.style.display = nextDisp;
         if (!enabled) return;
         if (!state.lootWave) state.lootWave = loadLootWaveState();
         if (flashReset) {
-            pill.dataset.state = 'active';
-            pill.textContent = '⏱️ Lap reset!';
+            if (pill.dataset.state !== 'active') pill.dataset.state = 'active';
+            if (pill.textContent !== '⏱️ Lap reset!') pill.textContent = '⏱️ Lap reset!';
             setTimeout(() => updateLootWavePill(false), 1200);
             return;
         }
         const elapsed = Date.now() - (state.lootWave.lastSpawnTs || Date.now());
         const mins = elapsed / 60000;
         const drops = state.lootWave.sessionDrops || 0;
+        let nextState = 'active';
+        let nextText = `⏱️ ${formatWaveDuration(elapsed)} · ${drops} drop${drops === 1 ? '' : 's'}`;
         if (mins >= 10) {
-            pill.dataset.state = 'dry';
-            pill.textContent = `⏱️ Dry ${Math.floor(mins)}m+ — pause lap · ${drops}`;
+            nextState = 'dry';
+            nextText = `⏱️ Dry ${Math.floor(mins)}m+ — pause lap · ${drops}`;
         } else if (mins >= 5) {
-            pill.dataset.state = 'slow';
-            pill.textContent = `⏱️ ${formatWaveDuration(elapsed)} · ${drops} drop${drops === 1 ? '' : 's'}`;
-        } else {
-            pill.dataset.state = 'active';
-            pill.textContent = `⏱️ ${formatWaveDuration(elapsed)} · ${drops} drop${drops === 1 ? '' : 's'}`;
+            nextState = 'slow';
         }
+        if (pill.dataset.state !== nextState) pill.dataset.state = nextState;
+        if (pill.textContent !== nextText) pill.textContent = nextText;
     }
 
     function startLootWaveTimer() {
         if (state.lootWaveInterval) clearInterval(state.lootWaveInterval);
         updateLootWavePill(false);
+        updateDailyToggleLabel();
+        if (!state.lootWaveVisBound && typeof document.addEventListener === 'function') {
+            state.lootWaveVisBound = true;
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState !== 'hidden') {
+                    updateLootWavePill(false);
+                    updateDailyToggleLabel();
+                }
+            });
+        }
         state.lootWaveInterval = setInterval(() => {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
             updateLootWavePill(false);
             updateDailyToggleLabel();
         }, 1000);
@@ -2725,15 +2735,17 @@
         const btn = document.getElementById('cths-daily-toggle');
         if (!btn) return;
         const enabled = state.prefs.checkbox.daily_checklist === 'yes';
-        btn.style.display = enabled ? 'inline-flex' : 'none';
+        const nextDisp = enabled ? 'inline-flex' : 'none';
+        if (btn.style.display !== nextDisp) btn.style.display = nextDisp;
         if (!enabled) {
             const bar = document.getElementById('cths-daily-bar');
-            if (bar) bar.style.display = 'none';
+            if (bar && bar.style.display !== 'none') bar.style.display = 'none';
             return;
         }
         const cl = ensureDailyFresh();
         const done = countDailyComplete(cl);
-        btn.textContent = `Daily (${done}/5) · ${getTctCountdownText()} ${state.dailyOpen ? '▴' : '▾'}`;
+        const nextText = `Daily (${done}/5) · ${getTctCountdownText()} ${state.dailyOpen ? '▴' : '▾'}`;
+        if (btn.textContent !== nextText) btn.textContent = nextText;
     }
 
     function renderDailyChecklistUI() {
@@ -2903,8 +2915,13 @@
             state.comboObserver.disconnect();
             state.comboObserver = null;
         }
+        if (state.comboRaf) {
+            cancelAnimationFrame(state.comboRaf);
+            state.comboRaf = 0;
+        }
         if (!statusArea) return;
         const scan = () => {
+            state.comboRaf = 0;
             if (state.prefs.checkbox.combo_chest_autoreader !== 'yes') return;
             const lockRoot = statusArea.querySelector('[class*="combination"], [class*="comboLock"], [class*="comboChest"]') || null;
             if (!lockRoot) {
@@ -2937,7 +2954,12 @@
                 }
             });
         };
-        state.comboObserver = new MutationObserver(scan);
+        const scheduleComboScan = () => {
+            if (state.prefs.checkbox.combo_chest_autoreader !== 'yes') return;
+            if (state.comboRaf) return;
+            state.comboRaf = requestAnimationFrame(scan);
+        };
+        state.comboObserver = new MutationObserver(scheduleComboScan);
         state.comboObserver.observe(statusArea, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
         scan();
     }
@@ -3022,16 +3044,17 @@
     const HOSTILE_NPC_RX = /\b(grinch|guard|police|patrol|hostile|monster|bad|evil|robber|thief|enemy|krampus|security|cop|navidad|mugger|trap)\b/i;
 
     function centerNpcHighlightRing(npc) {
-        if (!npc || typeof npc.getBoundingClientRect !== 'function') return;
+        if (!npc || typeof npc.getBoundingClientRect !== 'function') return false;
         const spriteEl = npc.querySelector('svg, img');
-        if (!spriteEl) return;
+        if (!spriteEl) return false;
         const nRect = npc.getBoundingClientRect();
         const sRect = spriteEl.getBoundingClientRect();
-        if (nRect.width <= 0 || sRect.width <= 0) return;
+        if (nRect.width <= 0 || sRect.width <= 0) return false;
         const cx = (sRect.left + sRect.width / 2) - nRect.left;
         const cy = (sRect.top + sRect.height / 2) - nRect.top;
         npc.style.setProperty('--cths-npc-cx', `${cx.toFixed(1)}px`);
         npc.style.setProperty('--cths-npc-cy', `${cy.toFixed(1)}px`);
+        return true;
     }
 
     function highlightNPCs() {
@@ -3045,6 +3068,7 @@
             const sig = `${fill}|${hint}`;
             if (npc.dataset.cthsNpcSig !== sig) {
                 npc.dataset.cthsNpcSig = sig;
+                delete npc.dataset.cthsNpcCentered;
                 const isSanta = fill === '#FA5B27' || /\bsanta\b/i.test(hint);
                 const isHostile = !isSanta && (HOSTILE_NPC_RX.test(hint) || fill === '#E53935' || fill === '#DC2626' || fill === '#EF4444' || fill === '#CC0000' || fill === '#FF0000');
 
@@ -3059,7 +3083,11 @@
                     else npc.removeAttribute('data-cths-npc');
                 }
             }
-            if (npc.hasAttribute('data-cths-npc')) centerNpcHighlightRing(npc);
+            if (npc.hasAttribute('data-cths-npc') && npc.dataset.cthsNpcCentered !== sig) {
+                if (centerNpcHighlightRing(npc)) {
+                    npc.dataset.cthsNpcCentered = sig;
+                }
+            }
         }
     }
 
@@ -3070,6 +3098,7 @@
         });
         document.querySelectorAll('.ct-user.npc, #world [class*="npc"], .items-layer [class*="npc"], .objects-layer [class*="npc"]').forEach((el) => {
             delete el.dataset.cthsNpcSig;
+            delete el.dataset.cthsNpcCentered;
             el.removeAttribute('data-cths-npc');
         });
         highlightItems();
@@ -3382,14 +3411,18 @@
             for (let c = 0; c < candidates.length; c++) {
                 const parent = candidates[c];
                 if (parent.id && parent.id.startsWith('cths-')) continue;
-                const kids = Array.from(parent.children).filter((k) => {
-                    if (!k || k.nodeType !== 1 || k.hasAttribute('data-cths-wf-ui')) return false;
-                    if (k.id && k.id.startsWith('cths-')) return false;
+                const rects = [];
+                const children = parent.children;
+                for (let kIdx = 0; kIdx < children.length; kIdx++) {
+                    const k = children[kIdx];
+                    if (!k || k.nodeType !== 1 || k.hasAttribute('data-cths-wf-ui')) continue;
+                    if (k.id && k.id.startsWith('cths-')) continue;
                     const r = k.getBoundingClientRect();
-                    return r.width > 14 && r.height > 14;
-                });
-                if (kids.length !== targetLen) continue;
-                const rects = kids.map((k) => ({ el: k, rect: k.getBoundingClientRect(), ch: readTileSingleLetter(k) }));
+                    if (r.width > 14 && r.height > 14) {
+                        rects.push({ el: k, rect: r, ch: readTileSingleLetter(k) });
+                    }
+                }
+                if (rects.length !== targetLen) continue;
                 if (rects.some((x) => !/^[A-Z]$/.test(x.ch))) continue;
                 const minTop = Math.min(...rects.map((x) => x.rect.top));
                 const maxTop = Math.max(...rects.map((x) => x.rect.top));
@@ -4649,10 +4682,20 @@
             }
         };
 
-        state.statusObserver = new MutationObserver(() => {
-            if (!state.statusRaf) {
-                state.statusRaf = requestAnimationFrame(checkStatus);
+        state.statusObserver = new MutationObserver((mutations) => {
+            if (state.statusRaf) return;
+            // Skip high-frequency map/tile/HUD mutations (player steps, tile memory, item pops, WF badges)
+            let relevant = false;
+            for (let i = 0; i < mutations.length; i++) {
+                const t = mutations[i].target;
+                const el = t && t.nodeType === 1 ? t : t?.parentElement;
+                if (!el || !el.closest || !el.closest('#world, .items-layer, #cths-hud, #cths-tile-memory-base, #cths-tile-memory-overlays, #cths-wf-arrow-svg, [data-cths-wf-ui]')) {
+                    relevant = true;
+                    break;
+                }
             }
+            if (!relevant) return;
+            state.statusRaf = requestAnimationFrame(checkStatus);
         });
         state.statusObserver.observe(ctRoot, { childList: true, subtree: true, characterData: true });
         checkStatus();
@@ -5783,6 +5826,91 @@
                 transform: scale(0.96);
             }
 
+            /* === CSS LAYOUT CONTAINMENT (never on #world or .ct-user so overflow:visible stays intact) === */
+            #cths-tile-memory-base,
+            #cths-tile-memory-overlays,
+            #cths-hud,
+            .cths-game-box,
+            .cths-loot-bar {
+                contain: layout style;
+            }
+
+            /* === UPGRADED GPU-SMOOTH ANIMATIONS (gated under html.cths-smooth-on) === */
+            @keyframes cths-route-flow {
+                from { stroke-dashoffset: 22; }
+                to { stroke-dashoffset: 0; }
+            }
+            @keyframes cths-goal-pulse {
+                0%, 100% { opacity: 1; }
+                50% { opacity: 0.42; }
+            }
+            @keyframes cths-item-spawn-in {
+                from { opacity: 0; }
+                to { opacity: 1; }
+            }
+            @keyframes cths-loot-corner-breathe {
+                0%, 100% { opacity: 1; }
+                50% { opacity: 0.55; }
+            }
+            @keyframes cths-panel-reveal {
+                from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.985); }
+                to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+            }
+            @keyframes cths-banner-slide {
+                from { opacity: 0; transform: translate3d(0, -4px, 0); }
+                to { opacity: 1; transform: translate3d(0, 0, 0); }
+            }
+            @keyframes cths-joy-unlock-pulse {
+                0%, 100% { opacity: 1; transform: scale(1); }
+                50% { opacity: 0.72; transform: scale(1.04); }
+            }
+            html.cths-smooth-on .cths-path-svg polyline.cths-route-line {
+                animation: cths-route-flow 0.9s linear infinite;
+            }
+            html.cths-smooth-on .cths-path-svg circle.cths-goal-ring {
+                will-change: opacity;
+                animation: cths-goal-pulse 1.5s ease-in-out infinite;
+            }
+            html.cths-smooth-on #christmastownroot .items-layer .ct-item {
+                animation: cths-item-spawn-in 240ms var(--cths-ease) both;
+            }
+            html.cths-smooth-on #cths-loot-range-svg path {
+                will-change: opacity;
+                animation: cths-loot-corner-breathe 2.8s ease-in-out infinite;
+            }
+            html.cths-smooth-on #christmastownroot [class*="santaMessageWrapper"],
+            html.cths-smooth-on #christmastownroot [class*="ctMiniGameWrapper"] {
+                animation: cths-panel-reveal 220ms var(--cths-ease) both;
+            }
+            html.cths-smooth-on #cths-guidance-banner.cths-open,
+            html.cths-smooth-on #cths-daily-bar,
+            html.cths-smooth-on #cths-prompt-log {
+                animation: cths-banner-slide 180ms var(--cths-ease) both;
+            }
+            html.cths-smooth-on .cths-modal-card {
+                transform: translate3d(0, 8px, 0) scale(0.97);
+                transition: transform 200ms var(--cths-ease);
+            }
+            html.cths-smooth-on .cths-modal-backdrop.cths-open .cths-modal-card {
+                transform: translate3d(0, 0, 0) scale(1);
+            }
+            .cths-poi-chip,
+            .cths-daily-chip,
+            .cths-loot-wave-pill,
+            .cths-wp-go,
+            .cths-wp-clear,
+            .cths-log-toggle {
+                transition: transform 120ms var(--cths-ease), opacity 120ms ease, background-color 140ms ease, border-color 140ms ease;
+            }
+            .cths-poi-chip:active,
+            .cths-daily-chip:active,
+            .cths-loot-wave-pill:active,
+            .cths-wp-go:active,
+            .cths-wp-clear:active,
+            .cths-log-toggle:active {
+                transform: scale(0.95);
+            }
+
             .ct-user-wrap .user-map:before { display: none; }
 
             /* === HUD BAR === */
@@ -5953,7 +6081,8 @@
                 background: rgba(56, 189, 248, 0.25);
                 color: #38bdf8;
                 font-size: 14px;
-                transition: transform 180ms var(--cths-ease);
+                will-change: transform;
+                transition: transform 220ms var(--cths-ease);
             }
             .cths-guide-icon { font-size: 18px; flex-shrink: 0; }
             .cths-guide-text { min-width: 0; }
@@ -6028,7 +6157,8 @@
                 font-size: 20px;
                 line-height: 1;
                 color: #38bdf8;
-                transition: transform 180ms var(--cths-ease);
+                will-change: transform;
+                transition: transform 220ms var(--cths-ease);
             }
             .cths-map-compass[data-kind="warn"] .cths-compass-arrow { color: #f87171; }
             .cths-compass-text {
@@ -6224,21 +6354,23 @@
                 outline: 2.5px solid #38bdf8 !important;
                 outline-offset: 0 !important;
                 box-shadow: 0 0 12px rgba(251, 191, 36, 0.65) !important;
+                will-change: transform, opacity !important;
                 animation: cths-wf-pulse-src 1.1s ease-in-out infinite !important;
             }
             [data-cths-wf="dest"] {
                 outline: 2.5px dashed #4ade80 !important;
                 outline-offset: 1px !important;
                 box-shadow: 0 0 12px rgba(74, 222, 128, 0.55) !important;
+                will-change: transform, opacity !important;
                 animation: cths-wf-pulse-dest 1.1s ease-in-out infinite !important;
             }
             @keyframes cths-wf-pulse-src {
-                0%, 100% { box-shadow: 0 0 6px rgba(56, 189, 248, 0.55); }
-                50% { box-shadow: 0 0 16px rgba(251, 191, 36, 0.85); }
+                0%, 100% { transform: scale(1); opacity: 1; }
+                50% { transform: scale(1.06); opacity: 0.88; }
             }
             @keyframes cths-wf-pulse-dest {
-                0%, 100% { outline-color: rgba(74, 222, 128, 0.65); }
-                50% { outline-color: #22c55e; }
+                0%, 100% { transform: scale(1); opacity: 1; }
+                50% { transform: scale(1.04); opacity: 0.72; }
             }
             .cths-wf-slot-badge,
             .cths-wf-ok-badge,
@@ -6361,10 +6493,14 @@
                 font-size: 12px;
             }
             .cths-loot-bar.cths-open { display: flex; }
-            .cths-loot-bar.cths-loot-flash { animation: cths-loot-flash 0.6s ease-out; }
+            .cths-loot-bar.cths-loot-flash {
+                will-change: transform, opacity;
+                animation: cths-loot-flash 0.42s var(--cths-ease);
+            }
             @keyframes cths-loot-flash {
-                0% { background: rgba(74, 222, 128, 0.45); }
-                100% { background: rgba(16, 185, 129, 0.14); }
+                0% { opacity: 0.35; transform: translate3d(0, -4px, 0) scale(0.99); }
+                55% { opacity: 1; transform: translate3d(0, 0, 0) scale(1.008); }
+                100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
             }
             body:not(.dark-mode) .cths-loot-bar { color: #064e3b; }
             .cths-loot-main {
@@ -6574,7 +6710,8 @@
                 cursor: move;
                 border: 2px dashed #38bdf8;
                 box-shadow: 0 0 14px rgba(56, 189, 248, 0.65);
-                animation: cths-wf-pulse-dest 1.2s ease-in-out infinite;
+                will-change: transform, opacity;
+                animation: cths-joy-unlock-pulse 1.2s ease-in-out infinite;
             }
             .cths-joy-base {
                 width: 108px;
@@ -7272,6 +7409,54 @@
                     padding: 7px 8px;
                     font-size: 12px;
                     white-space: nowrap;
+                }
+                /* Disable expensive backdrop-filter blurs on mobile/TornPDA WebView for higher FPS */
+                .cths-map-compass,
+                .cths-joy-base,
+                .cths-chest-panel,
+                .cths-modal-backdrop {
+                    backdrop-filter: none !important;
+                    -webkit-backdrop-filter: none !important;
+                }
+                .cths-map-compass { background: rgba(15, 23, 42, 0.94); }
+                .cths-joy-base { background: rgba(15, 23, 42, 0.72); }
+                .cths-chest-panel { background: rgba(24, 28, 36, 0.97); }
+                .cths-modal-backdrop { background: rgba(0, 0, 0, 0.72); }
+            }
+
+            /* === REDUCED MOTION ACCESSIBILITY === */
+            @media (prefers-reduced-motion: reduce) {
+                html.cths-smooth-on #christmastownroot #world,
+                html.cths-smooth-on #christmastownroot .ct-user,
+                html.cths-smooth-on #cths-loot-range-svg,
+                html.cths-smooth-on .cths-modal-card,
+                .cths-guide-arrow,
+                .cths-compass-arrow,
+                .cths-poi-chip,
+                .cths-daily-chip,
+                .cths-loot-wave-pill,
+                .cths-wp-go,
+                .cths-wp-clear,
+                .cths-log-toggle {
+                    transition: none !important;
+                }
+                html.cths-smooth-on .cths-path-svg polyline.cths-route-line,
+                html.cths-smooth-on .cths-path-svg circle.cths-goal-ring,
+                html.cths-smooth-on #christmastownroot .items-layer .ct-item,
+                html.cths-smooth-on #cths-loot-range-svg path,
+                html.cths-smooth-on #christmastownroot [class*="santaMessageWrapper"],
+                html.cths-smooth-on #christmastownroot [class*="ctMiniGameWrapper"],
+                html.cths-smooth-on #cths-guidance-banner.cths-open,
+                html.cths-smooth-on #cths-daily-bar,
+                html.cths-smooth-on #cths-prompt-log,
+                .cths-nearby-row,
+                .cths-loot-bar.cths-loot-flash,
+                [data-cths-wf="src"],
+                [data-cths-wf="dest"],
+                .cths-joystick.cths-joy-unlocked .cths-joy-base,
+                .items-layer .ct-item[data-cths-hl]::after,
+                [data-cths-npc]::before {
+                    animation: none !important;
                 }
             }
         `);
