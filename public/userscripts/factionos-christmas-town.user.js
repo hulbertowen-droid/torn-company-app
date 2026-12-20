@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.14.0
+// @version      1.14.1
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.14.0';
+    const SCRIPT_VERSION = '1.14.1';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -301,7 +301,9 @@
         chestPanelApi: null,
         comboSeenTurns: new Set(),
         comboChestActive: false,
+        comboSolved: false,
         comboObserver: null,
+        comboObservedEl: null,
         itemObserver: null,
         statusObserver: null,
         typoObserver: null,
@@ -2502,6 +2504,7 @@
             const possSet = new Set(this.possibilities.map((p) => p[0] * 100 + p[1] * 10 + p[2]));
             const buckets = new Int16Array(27);
             let bestGuess = this.possibilities[0];
+            let bestSq = Infinity;
             let bestWorst = Infinity;
             let bestInPoss = false;
 
@@ -2511,13 +2514,19 @@
                 let worst = 0;
                 for (let j = 0; j < n; j++) {
                     const count = ++buckets[scoreChestFeedback(this.possibilities[j], cand)];
-                    if (count > worst) {
-                        worst = count;
-                        if (worst > bestWorst) break;
-                    }
+                    if (count > worst) worst = count;
+                }
+                let sq = 0;
+                for (let k = 0; k < 27; k++) {
+                    if (buckets[k]) sq += buckets[k] * buckets[k];
                 }
                 const inPoss = possSet.has(cand[0] * 100 + cand[1] * 10 + cand[2]);
-                if (worst < bestWorst || (worst === bestWorst && inPoss && !bestInPoss)) {
+                if (
+                    sq < bestSq
+                    || (sq === bestSq && inPoss && !bestInPoss)
+                    || (sq === bestSq && inPoss === bestInPoss && worst < bestWorst)
+                ) {
+                    bestSq = sq;
                     bestWorst = worst;
                     bestGuess = cand;
                     bestInPoss = inPoss;
@@ -2843,36 +2852,87 @@
 
     function parseComboColorToFb(str) {
         const s = String(str || '').toLowerCase();
-        const m = s.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
-        if (m) {
+        const rgbaMatches = s.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/g);
+        for (const m of rgbaMatches) {
             const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
-            if (g > 150 && g > r + 25) return 'green';
-            if (r > 170 && g > 95 && b < 110) return 'orange';
-            if (r > 160 && g < 110) return 'red';
+            const a = m[4] !== undefined ? Number(m[4]) : 1;
+            if (a < 0.15) continue;
+            if (g > 125 && g > r + 20 && g > b + 20) return 'green';
+            if (r > 155 && g > 95 && b < 120) return 'orange';
+            if (r > 140 && g < 110 && r > b + 35) return 'red';
         }
-        if (/green|correct|exact|success/.test(s)) return 'green';
-        if (/orange|yellow|amber|partial|close|warn/.test(s)) return 'orange';
-        if (/red|wrong|error|fail|miss/.test(s)) return 'red';
+        if (/\b(green|correct|exact)\b/.test(s)) return 'green';
+        if (/\b(orange|yellow|amber|misplaced|partial)\b/.test(s)) return 'orange';
+        if (/\b(red|wrong|incorrect|absent)\b/.test(s)) return 'red';
         return null;
     }
 
-    function processComboTurn(solver, digits, fb, seenTurns, turnKey) {
+    function canonicalComboTurnKey(digits, fb) {
+        return `${digits.join('')}|${fb.join(',')}`;
+    }
+
+    function processComboTurn(solver, digits, fb, seenTurns) {
         if (!solver || !Array.isArray(digits) || digits.length !== 3 || !Array.isArray(fb) || fb.length !== 3) return null;
-        if (digits.some((d) => !(d >= 1 && d <= 9)) || fb.some((f) => f !== 'red' && f !== 'orange' && f !== 'green')) return null;
-        const sig = String(turnKey ?? `${digits.join('')}|${fb.join(',')}`);
+        if (digits.some((d) => !(d >= 1 && d <= 9) || !Number.isInteger(d))) return null;
+        if (new Set(digits).size !== 3) return null;
+        if (fb.some((f) => f !== 'red' && f !== 'orange' && f !== 'green')) return null;
+        const sig = canonicalComboTurnKey(digits, fb);
         if (seenTurns && seenTurns.has(sig)) return null;
         if (seenTurns) seenTurns.add(sig);
         const remaining = solver.applyFeedback(digits, fb);
         const next = solver.getBestGuess();
-        return { digits, fb, remaining, next, turnNum: solver.turnCount };
+        return { digits, fb, remaining, next, turnNum: solver.turnCount, key: sig };
+    }
+
+    function parseComboRequestObj(reqBody) {
+        if (!reqBody) return null;
+        if (typeof FormData !== 'undefined' && reqBody instanceof FormData) {
+            const obj = {};
+            for (const [k, v] of reqBody.entries()) {
+                if (k in obj) {
+                    if (!Array.isArray(obj[k])) obj[k] = [obj[k]];
+                    obj[k].push(v);
+                } else {
+                    obj[k] = v;
+                }
+            }
+            return obj;
+        }
+        if (typeof reqBody === 'object') return reqBody;
+        if (typeof reqBody === 'string') {
+            try { return JSON.parse(reqBody); } catch (_) {
+                const params = new URLSearchParams(reqBody);
+                const obj = {};
+                for (const [k, v] of params.entries()) {
+                    const cleanK = k.replace(/\[\]$/, '');
+                    if (k.endsWith('[]') || cleanK in obj) {
+                        if (!Array.isArray(obj[cleanK])) obj[cleanK] = cleanK in obj ? [obj[cleanK]] : [];
+                        obj[cleanK].push(v);
+                    } else {
+                        obj[cleanK] = v;
+                    }
+                }
+                return obj;
+            }
+        }
+        return null;
     }
 
     function handleOpenChestPayload(url, data, reqBody) {
         if (state.prefs.checkbox.combo_chest_autoreader !== 'yes') return;
-        const bodyStr = typeof reqBody === 'string' ? reqBody : (reqBody ? JSON.stringify(reqBody) : '');
-        const isCombo = /combo|combination/i.test(`${url} ${bodyStr} ${data?.message || ''} ${data?.type || ''}`)
-            || Array.isArray(data?.result) || Array.isArray(data?.feedback) || Array.isArray(data?.guesses) || Boolean(data?.combination);
-        if (!isCombo) return;
+        const reqObj = parseComboRequestObj(reqBody);
+        const bodyStr = reqObj ? JSON.stringify(reqObj) : (typeof reqBody === 'string' ? reqBody : '');
+        const rawCodeCandidate = (reqObj?.digit1 && reqObj?.digit2 && reqObj?.digit3)
+            ? `${reqObj.digit1}${reqObj.digit2}${reqObj.digit3}`
+            : (reqObj?.code ?? reqObj?.combination ?? reqObj?.guess ?? reqObj?.digits ?? data?.guess ?? data?.code ?? '');
+        const rawCode = (Array.isArray(rawCodeCandidate) ? rawCodeCandidate.join('') : String(rawCodeCandidate)).replace(/[^1-9]/g, '');
+        const rawFb = data?.feedback || data?.result?.feedback || data?.colors || data?.statusCodes || (Array.isArray(data?.result) && data.result.length === 3 ? data.result : null);
+        const parsedFb = (Array.isArray(rawFb) && rawFb.length === 3)
+            ? rawFb.map((x) => parseComboFeedbackToken(typeof x === 'object' ? (x.color ?? x.status ?? x.state) : x))
+            : null;
+        const hasValidFb = Boolean(parsedFb && parsedFb.every(Boolean));
+        const hasComboHint = /combo|combination/i.test(`${url} ${bodyStr} ${data?.message || ''} ${data?.type || ''}`) || Boolean(data?.combination);
+        if (!hasComboHint && !(rawCode.length === 3 && hasValidFb)) return;
 
         // Open panel automatically if closed
         if (!isToggleOn('wb_ct_chest')) {
@@ -2881,27 +2941,15 @@
         }
         if (!state.comboChestActive && state.chestPanelApi) {
             state.comboChestActive = true;
-            state.comboSeenTurns.clear();
-            state.chestPanelApi.reset();
+            if (chestSolver.turnCount === 0 || state.comboSolved) {
+                state.comboSeenTurns.clear();
+                state.chestPanelApi.reset();
+            }
         }
 
-        // Parse request digits
-        let reqObj = null;
-        if (reqBody && typeof reqBody === 'object') reqObj = reqBody;
-        else if (typeof reqBody === 'string') {
-            try { reqObj = JSON.parse(reqBody); } catch (_) {
-                const params = new URLSearchParams(reqBody);
-                reqObj = Object.fromEntries(params.entries());
-            }
-        }
-        const rawCode = String(reqObj?.code ?? reqObj?.combination ?? reqObj?.guess ?? reqObj?.digits ?? data?.guess ?? data?.code ?? '').replace(/[^1-9]/g, '');
-        const rawFb = data?.feedback || data?.result?.feedback || data?.colors || data?.statusCodes || (Array.isArray(data?.result) ? data.result : null);
-        if (rawCode.length === 3 && Array.isArray(rawFb) && rawFb.length === 3 && state.chestPanelApi) {
+        if (rawCode.length === 3 && hasValidFb && state.chestPanelApi) {
             const digits = rawCode.split('').map(Number);
-            const fb = rawFb.map((x) => parseComboFeedbackToken(typeof x === 'object' ? (x.color ?? x.status ?? x.state) : x));
-            if (fb.every(Boolean)) {
-                state.chestPanelApi.applyAutoTurn(digits, fb, `net|${data?.turn ?? data?.attempt ?? ''}|${rawCode}|${fb.join(',')}`);
-            }
+            state.chestPanelApi.applyAutoTurn(digits, parsedFb);
         }
 
         if (data?.solved === true || (data?.status === 'success' && Array.isArray(data?.prizes) && data.prizes.length > 0)) {
@@ -2919,6 +2967,7 @@
             cancelAnimationFrame(state.comboRaf);
             state.comboRaf = 0;
         }
+        state.comboObservedEl = statusArea || null;
         if (!statusArea) return;
         const scan = () => {
             state.comboRaf = 0;
@@ -2932,25 +2981,35 @@
             }
             if (!state.comboChestActive) {
                 state.comboChestActive = true;
-                state.comboSeenTurns.clear();
                 if (!isToggleOn('wb_ct_chest')) {
                     localStorage.setItem('wb_ct_chest', 'true');
                     applyUIState();
                 }
-                if (state.chestPanelApi) state.chestPanelApi.reset();
+                // Preserve turns if the user already started entering Turn 1 manually; auto-reset after a solved chest
+                if ((chestSolver.turnCount === 0 || state.comboSolved) && state.chestPanelApi) {
+                    state.comboSeenTurns.clear();
+                    state.chestPanelApi.reset();
+                }
             }
-            // Scan attempt history rows (groups of exactly 3 single-digit 1-9 elements)
+            // Scan attempt history rows (strictly non-interactive groups of 3 distinct single-digit 1-9 elements)
             const rows = lockRoot.querySelectorAll('div, li, tr');
-            rows.forEach((row, rIdx) => {
-                const kids = Array.from(row.children).filter((k) => /^[1-9]$/.test((k.textContent || '').trim()));
+            rows.forEach((row) => {
+                if (row.closest && row.closest('button, input, select, form, [class*="keypad"], [class*="keyboard"], [class*="controls"]')) return;
+                const kids = Array.from(row.children).filter((k) => {
+                    if (!k || k.nodeType !== 1) return false;
+                    if (k.tagName === 'BUTTON' || k.tagName === 'INPUT' || k.tagName === 'SELECT') return false;
+                    if (k.querySelector && k.querySelector('input, button, select')) return false;
+                    return /^[1-9]$/.test((k.textContent || '').trim());
+                });
                 if (kids.length !== 3) return;
                 const digits = kids.map((k) => Number(k.textContent.trim()));
+                if (new Set(digits).size !== 3) return;
                 const fb = kids.map((k) => {
                     const cs = getComputedStyle(k);
-                    return parseComboColorToFb(`${k.className || ''} ${cs.backgroundColor} ${cs.color} ${cs.borderColor}`);
+                    return parseComboColorToFb(`${k.className || ''} ${cs.backgroundColor} ${cs.borderColor}`);
                 });
                 if (fb.every(Boolean) && state.chestPanelApi) {
-                    state.chestPanelApi.applyAutoTurn(digits, fb, `dom|${rIdx}|${digits.join('')}|${fb.join(',')}`);
+                    state.chestPanelApi.applyAutoTurn(digits, fb);
                 }
             });
         };
@@ -4530,6 +4589,7 @@
                 if (rect.right < 40 || rect.left > window.innerWidth - 40 || rect.top > window.innerHeight - 40 || rect.bottom < 20) {
                     chestEl.style.setProperty('--drag-x', '0px');
                     chestEl.style.setProperty('--drag-y', '0px');
+                    if (state.chestPanelApi && state.chestPanelApi.resetDrag) state.chestPanelApi.resetDrag();
                 }
             }
             chestEl.classList.toggle('cths-open', chestOn && !isItemsRoute);
@@ -4665,7 +4725,7 @@
                 }
             }
             if (hasSantaDialog) markDailyDone('santa');
-            if (statusArea && !state.comboObserver) startComboChestDomObserver(statusArea);
+            if (statusArea && statusArea !== state.comboObservedEl) startComboChestDomObserver(statusArea);
 
             const santaMsg = ctRoot.querySelector('[class*="santaMessageWrapper"] p.paragraph');
             if (santaMsg && isToggleOn('wb_ct_ex_on') && (santaMsg.textContent || '').includes('There are no more presents for you today')) {
@@ -5146,9 +5206,9 @@
                     <button type="button" class="cths-key-btn cths-key-bk" data-k="bk">⌫</button>
                 </div>
                 <div class="cths-fb-row">
-                    <button type="button" class="cths-fb-btn" data-idx="0" data-val="red">R</button>
-                    <button type="button" class="cths-fb-btn" data-idx="1" data-val="red">R</button>
-                    <button type="button" class="cths-fb-btn" data-idx="2" data-val="red">R</button>
+                    <button type="button" class="cths-fb-btn" data-idx="0" data-val="red" title="Tap to cycle: R (Wrong) → O (Wrong spot) → G (Exact)">R</button>
+                    <button type="button" class="cths-fb-btn" data-idx="1" data-val="red" title="Tap to cycle: R (Wrong) → O (Wrong spot) → G (Exact)">R</button>
+                    <button type="button" class="cths-fb-btn" data-idx="2" data-val="red" title="Tap to cycle: R (Wrong) → O (Wrong spot) → G (Exact)">R</button>
                 </div>
                 <div class="cths-action-row">
                     <button type="button" id="cths-chest-reset">RESET</button>
@@ -5167,6 +5227,20 @@
         const digitEls = [0, 1, 2].map((i) => panel.querySelector(`#cths-d${i}`));
         const NEXT_FB = { red: 'orange', orange: 'green', green: 'red' };
 
+        const keyBtns = Array.from(panel.querySelectorAll('.cths-key-btn[data-k]'));
+        const sanitizeDistinctDigits = (raw) => {
+            const out = [];
+            const seen = new Set();
+            const s = String(raw || '').replace(/[^1-9]/g, '');
+            for (let i = 0; i < s.length && out.length < 3; i++) {
+                if (!seen.has(s[i])) {
+                    seen.add(s[i]);
+                    out.push(s[i]);
+                }
+            }
+            return out.join('');
+        };
+
         const syncVisualDigits = () => {
             const val = inputEl.value;
             const match = sugEl.textContent.match(/\d \d \d/);
@@ -5183,6 +5257,11 @@
                     digitEls[i].style.opacity = '1';
                 }
             }
+            keyBtns.forEach((kb) => {
+                const k = kb.dataset.k;
+                if (k === 'bk') return;
+                kb.disabled = val.includes(k) || val.length >= 3;
+            });
         };
 
         const resetFbButtons = () => {
@@ -5195,10 +5274,11 @@
 
         const resetChestUI = () => {
             chestSolver.reset();
+            state.comboSolved = false;
             inputEl.value = '';
             possEl.textContent = 'CHEST HELPER';
             sugEl.textContent = 'TRY: 1 5 9';
-            sugEl.classList.remove('cths-glow');
+            sugEl.classList.remove('cths-glow', 'cths-error');
             historyEl.innerHTML = '';
             resetFbButtons();
             syncVisualDigits();
@@ -5237,17 +5317,17 @@
         panel.querySelector('#cths-lock-wrap').addEventListener('click', () => inputEl.focus());
         panel.querySelector('#cths-keypad').addEventListener('click', (e) => {
             const kBtn = e.target.closest('.cths-key-btn');
-            if (!kBtn) return;
+            if (!kBtn || kBtn.disabled) return;
             const k = kBtn.dataset.k;
             if (k === 'bk') {
                 inputEl.value = inputEl.value.slice(0, -1);
-            } else if (inputEl.value.length < 3) {
+            } else if (inputEl.value.length < 3 && !inputEl.value.includes(k)) {
                 inputEl.value += k;
             }
             syncVisualDigits();
         });
         inputEl.addEventListener('input', () => {
-            inputEl.value = inputEl.value.replace(/[^1-9]/g, '').slice(0, 3);
+            inputEl.value = sanitizeDistinctDigits(inputEl.value);
             syncVisualDigits();
         });
 
@@ -5263,9 +5343,9 @@
         sugEl.addEventListener('click', () => {
             const m = sugEl.textContent.match(/\d \d \d/);
             if (m) {
-                inputEl.value = m[0].replace(/ /g, '');
+                inputEl.value = sanitizeDistinctDigits(m[0].replace(/ /g, ''));
                 syncVisualDigits();
-                inputEl.focus();
+                if (window.innerWidth > 784) inputEl.focus();
             }
         });
 
@@ -5282,40 +5362,67 @@
             historyEl.classList.toggle('cths-collapsed');
         });
 
-        panel.querySelector('#cths-chest-reset').addEventListener('click', resetChestUI);
-
-        panel.querySelector('#cths-chest-check').addEventListener('click', () => {
-            const val = inputEl.value;
-            if (val.length !== 3) return;
+        const submitManualCheck = () => {
+            let val = sanitizeDistinctDigits(inputEl.value);
+            if (!val) {
+                const m = sugEl.textContent.match(/\d \d \d/);
+                if (m) val = sanitizeDistinctDigits(m[0].replace(/ /g, ''));
+            }
+            if (val.length !== 3) {
+                possEl.textContent = 'ENTER 3 DISTINCT DIGITS';
+                return;
+            }
             const digits = val.split('').map(Number);
             const fb = fbBtns.map((b) => b.dataset.val);
+            state.comboChestActive = true;
+            const res = processComboTurn(chestSolver, digits, fb, state.comboSeenTurns);
+            if (!res) {
+                possEl.textContent = 'ALREADY CHECKED';
+                return;
+            }
 
-            const turnNum = chestSolver.turnCount + 1;
             const row = document.createElement('div');
             row.className = 'cths-hist-row';
-            row.innerHTML = `<span class="cths-hist-turn">T${turnNum}</span><div class="cths-hist-digits">${
-                digits.map((d, i) => `<span class="cths-hist-d" data-val="${fb[i]}">${d}</span>`).join('')
+            row.innerHTML = `<span class="cths-hist-turn">T${res.turnNum}</span><div class="cths-hist-digits">${
+                res.digits.map((d, i) => `<span class="cths-hist-d" data-val="${res.fb[i]}">${d}</span>`).join('')
             }</div>`;
             historyEl.prepend(row);
 
-            const rem = chestSolver.applyFeedback(digits, fb);
-            possEl.textContent = `Possibilities: ${rem}`;
-            const next = chestSolver.getBestGuess();
-            sugEl.textContent = next.text;
-            sugEl.classList.toggle('cths-glow', next.type === 'solved');
+            possEl.textContent = `Possibilities: ${res.remaining}`;
+            sugEl.textContent = res.next.text;
+            sugEl.classList.toggle('cths-glow', res.next.type === 'solved');
+            sugEl.classList.toggle('cths-error', res.next.type === 'error');
 
             inputEl.value = '';
             resetFbButtons();
             syncVisualDigits();
+        };
+
+        inputEl.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submitManualCheck();
+            }
         });
+
+        panel.querySelector('#cths-chest-reset').addEventListener('click', () => {
+            state.comboSeenTurns.clear();
+            resetChestUI();
+        });
+
+        panel.querySelector('#cths-chest-check').addEventListener('click', submitManualCheck);
 
         state.chestPanelApi = {
             reset: () => {
                 state.comboSeenTurns.clear();
                 resetChestUI();
             },
-            applyAutoTurn: (digits, fb, turnKey) => {
-                const res = processComboTurn(chestSolver, digits, fb, state.comboSeenTurns, turnKey);
+            resetDrag: () => {
+                dragX = 0;
+                dragY = 0;
+            },
+            applyAutoTurn: (digits, fb) => {
+                const res = processComboTurn(chestSolver, digits, fb, state.comboSeenTurns);
                 if (!res) return false;
                 const row = document.createElement('div');
                 row.className = 'cths-hist-row';
@@ -5326,11 +5433,15 @@
                 possEl.textContent = `Possibilities: ${res.remaining}`;
                 sugEl.textContent = res.next.text;
                 sugEl.classList.toggle('cths-glow', res.next.type === 'solved');
+                sugEl.classList.toggle('cths-error', res.next.type === 'error');
+                syncVisualDigits();
                 return true;
             },
             markSolved: () => {
+                state.comboSolved = true;
                 possEl.textContent = 'SOLVED!';
                 sugEl.classList.add('cths-glow');
+                sugEl.classList.remove('cths-error');
             }
         };
 
@@ -6803,6 +6914,7 @@
                 cursor: pointer;
             }
             .cths-key-btn:active { transform: scale(0.93); background: rgba(56, 189, 248, 0.28); }
+            .cths-key-btn:disabled { opacity: 0.3; cursor: not-allowed; }
             .cths-key-bk { color: #fca5a5; }
             .cths-chest-panel.cths-dragging { transition: none; }
             .cths-chest-panel.cths-minimized .cths-chest-body { display: none; }
@@ -6845,6 +6957,16 @@
             .cths-suggestion.cths-glow {
                 box-shadow: 0 0 14px rgba(74, 222, 128, 0.55);
                 border-color: #4ade80;
+            }
+            .cths-suggestion.cths-error {
+                background: rgba(239, 68, 68, 0.16);
+                border-color: rgba(239, 68, 68, 0.55);
+                color: #fca5a5;
+            }
+            .cths-suggestion,
+            #cths-chest-reset,
+            #cths-chest-check {
+                touch-action: manipulation;
             }
             .cths-lock-wrap {
                 position: relative;
