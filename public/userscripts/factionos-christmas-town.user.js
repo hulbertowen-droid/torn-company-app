@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.8.1
+// @version      1.8.2
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.8.1';
+    const SCRIPT_VERSION = '1.8.2';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -955,12 +955,16 @@
             ? el.style.backgroundImage
             : '';
         let compBg = bg;
+        let hasSolidColor = false;
         if (!src && !compBg && el.tagName === 'DIV') {
-            const cs = getComputedStyle(el).backgroundImage;
-            if (cs && cs !== 'none') compBg = cs;
+            const cs = getComputedStyle(el);
+            if (cs.backgroundImage && cs.backgroundImage !== 'none') compBg = cs.backgroundImage;
+            else if (cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent' && cs.backgroundColor !== 'rgb(255, 255, 255)') {
+                hasSolidColor = true;
+            }
         }
         const combined = `${src} ${compBg} ${el.getAttribute?.('alt') || ''} ${cls}`;
-        if (!src && !compBg) return false;
+        if (!src && !compBg && !hasSolidColor) return false;
         if (GUARD_SPRITE_RX.test(combined)) return false;
         if (/\/(chests|keys|combinationChest|items)\//i.test(combined)) return false;
         return true;
@@ -991,8 +995,8 @@
             if (!isStaticTileElement(el)) continue;
             const r = el.getBoundingClientRect();
             if (r.width < 4 || r.height < 4) continue;
-            // Ignore huge map-wide container wrappers (keep actual tiles/props <= 8 tiles wide/tall)
-            if (r.width > ts * 8 * sX || r.height > ts * 8 * sY) continue;
+            // Capture multi-tile ground/road/grass strips too (up to 24 tiles / 720px; only skip full-map containers)
+            if (r.width > ts * 24 * sX || r.height > ts * 24 * sY) continue;
 
             const left = Math.round((r.left - worldRect.left) / sX);
             const top = Math.round((r.top - worldRect.top) / sY);
@@ -1002,6 +1006,7 @@
 
             const imgSrc = el.tagName === 'IMG' ? (el.getAttribute('src') || '') : '';
             let bgImage = (el.style && el.style.backgroundImage && el.style.backgroundImage !== 'none') ? el.style.backgroundImage : '';
+            let bgColor = (el.style && el.style.backgroundColor && el.style.backgroundColor !== 'transparent') ? el.style.backgroundColor : '';
             let bgPos = el.style?.backgroundPosition || '';
             let bgSize = el.style?.backgroundSize || '';
             let zIndex = el.style?.zIndex || '0';
@@ -1012,14 +1017,17 @@
                     bgPos = cs.backgroundPosition || '';
                     bgSize = cs.backgroundSize || '';
                     if (cs.zIndex && cs.zIndex !== 'auto') zIndex = cs.zIndex;
+                } else if (!bgColor && cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent' && cs.backgroundColor !== 'rgb(255, 255, 255)') {
+                    bgColor = cs.backgroundColor;
+                    if (cs.zIndex && cs.zIndex !== 'auto') zIndex = cs.zIndex;
                 }
             }
-            if (!imgSrc && !bgImage) continue;
+            if (!imgSrc && !bgImage && !bgColor) continue;
 
             // Quantize coordinate key so 1px subpixel drift never duplicates a tile
             const qx = Math.round(left / 2) * 2;
             const qy = Math.round(top / 2) * 2;
-            const k = `${qx},${qy},${imgSrc || bgImage}|${bgPos}`;
+            const k = `${qx},${qy},${imgSrc || bgImage || bgColor}|${bgPos}`;
             liveKeys.add(k);
             if (!cache.has(k)) {
                 if (cache.size >= state.tileMemoryCap) {
@@ -1028,7 +1036,7 @@
                 }
                 cache.set(k, {
                     k, left, top, width, height,
-                    bgImage, bgPos, bgSize, imgSrc, zIndex
+                    bgImage, bgColor, bgPos, bgSize, imgSrc, zIndex
                 });
             }
         }
@@ -1091,7 +1099,8 @@
                 node.decoding = 'async';
             } else {
                 node = document.createElement('div');
-                node.style.backgroundImage = rec.bgImage;
+                if (rec.bgImage) node.style.backgroundImage = rec.bgImage;
+                if (rec.bgColor) node.style.backgroundColor = rec.bgColor;
                 if (rec.bgPos) node.style.backgroundPosition = rec.bgPos;
                 if (rec.bgSize) node.style.backgroundSize = rec.bgSize;
             }
@@ -4274,11 +4283,19 @@
                 display: none !important;
             }
             @media screen and (min-width: 785px) {
-                html.cths-compact-prompt .cths-map-col .user-map-container,
-                html.cths-compact-prompt .cths-map-col .map-overview {
-                    width: 100% !important;
-                    min-height: 500px !important;
-                    height: 540px !important;
+                html.cths-compact-prompt .content-wrapper:not(.wb-extended) .cths-map-col .user-map-container,
+                html.cths-compact-prompt .content-wrapper:not(.wb-extended) .cths-map-col .map-overview {
+                    width: 784px !important;
+                    height: 600px !important;
+                    margin: 0 auto !important;
+                    overflow: hidden !important;
+                }
+                html.cths-compact-prompt .content-wrapper.wb-extended .cths-map-col .user-map-container,
+                html.cths-compact-prompt .content-wrapper.wb-extended .cths-map-col .map-overview {
+                    width: 784px !important;
+                    height: 600px !important;
+                    margin: 0 auto !important;
+                    overflow: hidden !important;
                 }
             }
             html.cths-compact-prompt #christmastownroot .status-area,
