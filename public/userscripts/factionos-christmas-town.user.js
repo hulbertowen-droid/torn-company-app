@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.9.9
+// @version      1.10.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.9.9';
+    const SCRIPT_VERSION = '1.10.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -3442,20 +3442,28 @@
     function renderNearbyList(selector, entries) {
         const el = document.querySelector(selector);
         if (!el) return;
+        const col = el.closest('.cths-nearby-col');
         if (!entries.length) {
             el.innerHTML = '';
-            return;
+            if (col) col.classList.remove('cths-has-items');
+        } else {
+            el.innerHTML = entries
+                .map(([name, x, y]) => {
+                    let distBadge = '';
+                    if (state.playerPos && x !== undefined && y !== undefined) {
+                        const b = calcBearing(state.playerPos.x, state.playerPos.y, Number(x), Number(y));
+                        distBadge = ` <em>${b.compass} ${b.manhattan}t</em>`;
+                    }
+                    return `<button type="button" class="cths-nearby-row" data-wx="${escapeHtml(x)}" data-wy="${escapeHtml(y)}" data-wname="${escapeHtml(name)}" title="Click to point compass here">${escapeHtml(name)} <span>(${x}, ${y})</span>${distBadge}</button>`;
+                })
+                .join('');
+            if (col) col.classList.add('cths-has-items');
         }
-        el.innerHTML = entries
-            .map(([name, x, y]) => {
-                let distBadge = '';
-                if (state.playerPos && x !== undefined && y !== undefined) {
-                    const b = calcBearing(state.playerPos.x, state.playerPos.y, Number(x), Number(y));
-                    distBadge = ` <em>${b.compass} ${b.manhattan}t</em>`;
-                }
-                return `<button type="button" class="cths-nearby-row" data-wx="${escapeHtml(x)}" data-wy="${escapeHtml(y)}" data-wname="${escapeHtml(name)}" title="Click to point compass here">${escapeHtml(name)} <span>(${x}, ${y})</span>${distBadge}</button>`;
-            })
-            .join('');
+        const hudBody = el.closest('.cths-hud-body');
+        if (hudBody) {
+            const hasAny = Boolean(hudBody.querySelector('.cths-nearby-row'));
+            hudBody.classList.toggle('cths-has-nearby', hasAny);
+        }
     }
 
     function updateRateBonusesUI() {
@@ -3753,9 +3761,12 @@
         const hud = document.createElement('div');
         hud.id = 'cths-hud';
         hud.className = 'cths-hud';
+        const startMobCollapsed = window.innerWidth <= 784;
+        if (startMobCollapsed) hud.classList.add('cths-mob-collapsed');
         hud.innerHTML = `
             <div class="cths-hud-header">
                 <div class="cths-hud-title">CT Helper <span class="cths-badge">Smooth v${SCRIPT_VERSION}</span></div>
+                <button type="button" id="cths-mob-toggle" class="cths-mob-toggle" title="Expand/collapse controls">${startMobCollapsed ? '▾' : '▴'}</button>
                 <div class="cths-hud-controls">
                     <button type="button" id="toggleNav" class="cths-btn" title="Smart Prompt Navigator &amp; Compass">🧭</button>
                     <button type="button" id="toggleCompactPrompt" class="cths-btn" title="Compact Prompt / Status Panel">🗜️</button>
@@ -3794,6 +3805,14 @@
         `;
 
         container.insertBefore(hud, container.firstChild ? container.firstChild.nextSibling : null);
+
+        const mobToggleBtn = hud.querySelector('#cths-mob-toggle');
+        if (mobToggleBtn) {
+            mobToggleBtn.addEventListener('click', () => {
+                const collapsed = hud.classList.toggle('cths-mob-collapsed');
+                mobToggleBtn.textContent = collapsed ? '▾' : '▴';
+            });
+        }
 
         hud.querySelector('.cths-hud-controls').addEventListener('click', (e) => {
             const btn = e.target.closest('button');
@@ -5279,13 +5298,23 @@
                 .wb-extended.wb-extended-fog .wb_fog.bottom { top: 525px; left: 0; width: 784px; height: 75px; }
             }
             @media screen and (max-width: 784px) {
-                .wb-extended #ct-wrap .user-map-container { width: 100% !important; }
-                .wb-extended #ct-wrap .map-overview { width: 384px !important; height: 385px !important; top: -27px; }
+                .wb-extended #ct-wrap .user-map-container,
+                .wb-extended #ct-wrap .map-overview,
+                #ct-wrap .user-map-container,
+                #ct-wrap .map-overview {
+                    width: 100% !important;
+                    max-width: 100% !important;
+                    top: 0 !important;
+                    margin: 0 !important;
+                    overflow: hidden !important;
+                    box-sizing: border-box !important;
+                }
+                .wb-extended #ct-wrap .map-overview { height: 385px !important; }
                 .wb-extended #ct-wrap .map-overview #world { top: 122px; left: 122px; zoom: 67%; }
-                .wb-extended.wb-extended-fog .wb_fog.left { width: 21px; top: -27px; left: -1px; height: 384px; }
-                .wb-extended.wb-extended-fog .wb_fog.right { width: 21px; top: -6.5px; left: 364px; height: 344px; }
-                .wb-extended.wb-extended-fog .wb_fog.top { width: 385px; height: 21px; top: -27px; left: 0; }
-                .wb-extended.wb-extended-fog .wb_fog.bottom { top: 337px; left: 0; width: 385px; height: 21px; }
+                .wb-extended.wb-extended-fog .wb_fog.left { width: 21px; top: 0; left: 0; height: 100%; }
+                .wb-extended.wb-extended-fog .wb_fog.right { width: 21px; top: 0; right: 0; left: auto; height: 100%; }
+                .wb-extended.wb-extended-fog .wb_fog.top { width: 100%; height: 21px; top: 0; left: 0; }
+                .wb-extended.wb-extended-fog .wb_fog.bottom { width: 100%; height: 21px; bottom: 0; top: auto; left: 0; }
             }
 
             /* === VIRTUAL JOYSTICK === */
@@ -5666,7 +5695,8 @@
                 border: 1px solid rgba(239, 68, 68, 0.4);
             }
 
-            /* === MOBILE & TORNPDA TOUCH OPTIMIZATIONS === */
+            /* === MOBILE & TORNPDA TOUCH OPTIMIZATIONS (Strictly <= 784px; Desktop untouched) === */
+            .cths-mob-toggle { display: none; }
             .cths-btn,
             .cths-poi-chip,
             .cths-nearby-row,
@@ -5677,37 +5707,122 @@
                 -webkit-tap-highlight-color: transparent;
             }
             @media screen and (max-width: 784px) {
+                /* 1. Kill horizontal screen overflow / wobble while keeping position: sticky working */
+                html,
+                body,
+                .content-wrapper,
+                #christmastownroot,
+                #ct-wrap,
+                .cths-layout-parent,
+                .cths-map-col,
+                .cths-prompt-col,
+                .status-area-container,
                 .cths-hud {
+                    max-width: 100% !important;
+                    width: 100% !important;
+                    box-sizing: border-box !important;
+                    overflow-x: hidden !important;
+                    overflow-x: clip !important;
+                }
+                .cths-prompt-col,
+                .status-area-container {
+                    position: relative !important;
+                }
+                .cths-compact-pill {
+                    right: 8px !important;
+                    max-width: calc(100% - 16px) !important;
+                    padding: 4px 10px;
+                    font-size: 11px;
+                }
+
+                /* 2. Reorder Torn's item/ornament pouch BELOW the map & prompt */
+                #ct-wrap {
+                    display: flex !important;
+                    flex-direction: column !important;
+                    gap: 6px !important;
+                }
+                #ct-wrap > .title-wrap,
+                #ct-wrap > [class*="titleWrap"] {
+                    order: 1 !important;
+                }
+                #ct-wrap > .user-map-container,
+                #ct-wrap > .cths-map-col,
+                .cths-layout-parent > .cths-map-col {
+                    order: 2 !important;
+                }
+                #ct-wrap > .status-area-container,
+                #ct-wrap > .cths-prompt-col,
+                .cths-layout-parent > .cths-prompt-col {
+                    order: 3 !important;
+                }
+                #ct-wrap > .items-container,
+                #ct-wrap > [class*="itemsContainer"],
+                #christmastownroot .items-container,
+                #christmastownroot [class*="itemsContainer"] {
+                    order: 4 !important;
+                    max-width: 100% !important;
+                    box-sizing: border-box !important;
+                }
+
+                /* 3. Sticky compact mobile HUD above the map */
+                #cths-hud,
+                .cths-hud {
+                    position: sticky !important;
+                    top: 0 !important;
+                    z-index: 250 !important;
                     border-radius: 8px;
                     margin-bottom: 6px;
-                    max-width: 100%;
-                    box-sizing: border-box;
+                    max-width: 100% !important;
+                    box-sizing: border-box !important;
                 }
                 .cths-hud-header {
-                    padding: 6px 8px;
-                    gap: 6px;
+                    padding: 4px 8px;
+                    gap: 4px;
                 }
                 .cths-hud-title {
-                    font-size: 13px;
+                    font-size: 12.5px;
+                    flex: 1 1 auto;
+                    min-width: 0;
+                }
+                .cths-mob-toggle {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    width: 26px;
+                    height: 24px;
+                    border: 1px solid rgba(255, 255, 255, 0.22);
+                    border-radius: 5px;
+                    background: rgba(255, 255, 255, 0.1);
+                    color: #f8fafc;
+                    font-size: 12px;
+                    cursor: pointer;
+                    flex: 0 0 auto;
+                    touch-action: manipulation;
                 }
                 .cths-hud-controls {
                     width: 100%;
                     justify-content: flex-start;
-                    flex-wrap: nowrap;
-                    overflow-x: auto;
-                    -webkit-overflow-scrolling: touch;
-                    gap: 5px;
-                    padding-bottom: 2px;
-                    scrollbar-width: none;
+                    flex-wrap: wrap;
+                    gap: 3px;
+                    padding: 2px 0 0;
                 }
-                .cths-hud-controls::-webkit-scrollbar { display: none; }
                 .cths-btn {
                     flex: 0 0 auto;
-                    min-width: 34px;
-                    width: 34px;
-                    height: 34px;
-                    font-size: 16px;
-                    border-radius: 8px;
+                    width: 26px;
+                    min-width: 26px;
+                    height: 25px;
+                    font-size: 13px;
+                    padding: 0;
+                    border-radius: 5px;
+                }
+                #cths-hud.cths-mob-collapsed .cths-hud-controls,
+                #cths-hud.cths-mob-collapsed .cths-nav-toolbar,
+                #cths-hud.cths-mob-collapsed #cths-prompt-log {
+                    display: none !important;
+                }
+                #cths-guidance-banner {
+                    padding: 5px 8px;
+                    font-size: 11.5px;
                 }
                 .cths-nav-toolbar {
                     padding: 6px 8px;
@@ -5743,39 +5858,64 @@
                 .cths-poi-chips::-webkit-scrollbar { display: none; }
                 .cths-poi-chip {
                     flex: 0 0 auto;
-                    padding: 5px 9px;
-                    font-size: 11.5px;
+                    padding: 4px 8px;
+                    font-size: 11px;
                 }
+                #cths-loot-bar,
                 .cths-loot-bar {
                     padding: 5px 8px;
-                    font-size: 11.5px;
+                    font-size: 11px;
                     overflow-x: auto;
                     -webkit-overflow-scrolling: touch;
                 }
+                /* Slim single-row nearby pills strip when items/chests exist; collapsed to 0px when empty */
                 .cths-hud-body {
-                    gap: 6px;
-                    padding: 6px;
+                    display: none;
+                    padding: 4px 6px;
+                    gap: 5px;
+                    overflow-x: auto;
+                    -webkit-overflow-scrolling: touch;
+                    flex-wrap: nowrap;
+                    align-items: center;
+                }
+                .cths-hud-body.cths-has-nearby {
+                    display: flex !important;
                 }
                 .cths-nearby-col {
-                    padding: 5px 6px;
-                    min-width: 0;
+                    display: none;
+                    flex: 0 0 auto;
+                    padding: 0;
+                    min-height: 0;
+                    border: none;
+                    background: transparent;
+                }
+                .cths-nearby-col.cths-has-items {
+                    display: flex !important;
+                    align-items: center;
+                    gap: 4px;
+                }
+                .cths-col-label {
+                    display: none !important;
                 }
                 .cths-list {
-                    max-height: 76px;
-                    -webkit-overflow-scrolling: touch;
+                    flex-direction: row;
+                    flex-wrap: nowrap;
+                    max-height: none;
+                    overflow: visible;
+                    gap: 4px;
                 }
                 .cths-nearby-row {
-                    min-height: 30px;
-                    padding: 4px 6px;
-                    font-size: 11.5px;
-                    display: flex;
-                    align-items: center;
-                    flex-wrap: wrap;
-                    gap: 2px;
-                }
-                .cths-compact-pill {
-                    padding: 4px 10px;
+                    flex: 0 0 auto;
+                    min-height: 24px;
+                    padding: 3px 7px;
                     font-size: 11px;
+                    white-space: nowrap;
+                    border-radius: 999px;
+                    border: 1px solid rgba(253, 224, 71, 0.35);
+                    background: rgba(15, 23, 42, 0.55);
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 3px;
                 }
                 .cths-map-compass {
                     top: 6px;
@@ -5787,25 +5927,33 @@
                     max-height: 68px !important;
                     -webkit-overflow-scrolling: touch;
                 }
+
+                /* 4. Lift Virtual Joystick cleanly above TornPDA's bottom chat bar */
                 .cths-joystick {
-                    bottom: max(18px, calc(env(safe-area-inset-bottom, 0px) + 16px));
-                    left: max(12px, calc(env(safe-area-inset-left, 0px) + 12px));
-                    width: 122px;
-                    height: 122px;
-                    transform-origin: bottom left;
+                    bottom: 78px !important;
+                    left: 14px !important;
+                    width: 96px !important;
+                    height: 96px !important;
+                    transform-origin: bottom left !important;
                 }
                 .cths-joy-base {
-                    width: 114px;
-                    height: 114px;
+                    width: 90px;
+                    height: 90px;
                 }
                 .cths-joy-stick {
-                    top: 33px;
-                    left: 33px;
+                    width: 36px;
+                    height: 36px;
+                    top: 25px;
+                    left: 25px;
                 }
-                .cths-joy-up { top: 9px; left: 49px; }
-                .cths-joy-down { bottom: 9px; left: 49px; }
-                .cths-joy-left { left: 9px; top: 49px; }
-                .cths-joy-right { right: 9px; top: 49px; }
+                .cths-joy-ind {
+                    width: 10px;
+                    height: 10px;
+                }
+                .cths-joy-up { top: 7px; left: 38px; }
+                .cths-joy-down { bottom: 7px; left: 38px; }
+                .cths-joy-left { left: 7px; top: 38px; }
+                .cths-joy-right { right: 7px; top: 38px; }
                 .cths-chest-panel {
                     top: auto;
                     right: auto;
