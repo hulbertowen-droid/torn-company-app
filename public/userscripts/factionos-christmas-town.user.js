@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.8.0
+// @version      1.8.1
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.8.0';
+    const SCRIPT_VERSION = '1.8.1';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -951,9 +951,16 @@
         const cls = String(el.className || '');
         if (/\b(ct-user|ct-item|npc)\b/i.test(cls)) return false;
         const src = el.tagName === 'IMG' ? (el.getAttribute('src') || '') : '';
-        const bg = (el.style && el.style.backgroundImage) || '';
-        const combined = `${src} ${bg} ${el.getAttribute?.('alt') || ''} ${cls}`;
-        if (!src && (!bg || bg === 'none')) return false;
+        const bg = (el.style && el.style.backgroundImage && el.style.backgroundImage !== 'none')
+            ? el.style.backgroundImage
+            : '';
+        let compBg = bg;
+        if (!src && !compBg && el.tagName === 'DIV') {
+            const cs = getComputedStyle(el).backgroundImage;
+            if (cs && cs !== 'none') compBg = cs;
+        }
+        const combined = `${src} ${compBg} ${el.getAttribute?.('alt') || ''} ${cls}`;
+        if (!src && !compBg) return false;
         if (GUARD_SPRITE_RX.test(combined)) return false;
         if (/\/(chests|keys|combinationChest|items)\//i.test(combined)) return false;
         return true;
@@ -967,24 +974,52 @@
         }
         const world = document.querySelector('#christmastownroot #world');
         if (!world) return;
-        const playerEl = world.querySelector('.ct-user:not(.npc)');
-        if (!playerEl) return;
 
         const cache = getActiveTileCache();
         const ts = state.tileSize || 30;
         const liveKeys = new Set();
+        const worldRect = world.getBoundingClientRect();
+        const scaleX = (world.offsetWidth > 0 && worldRect.width > 0) ? (worldRect.width / world.offsetWidth) : 1;
+        const scaleY = (world.offsetHeight > 0 && worldRect.height > 0) ? (worldRect.height / world.offsetHeight) : 1;
+        const sX = (scaleX > 0.2 && scaleX < 5) ? scaleX : 1;
+        const sY = (scaleY > 0.2 && scaleY < 5) ? scaleY : 1;
 
-        // 1. Capture live static tiles/props currently rendered inside #world
-        const candidates = world.querySelectorAll('[style*="left"]');
+        // 1. Capture ALL live static tiles, roads, walls & props inside #world using real relative rects
+        const candidates = world.querySelectorAll('img, [style*="background-image"], [style*="left"], [style*="transform"], div[class*="tile"], div[class*="cell"]');
         for (let i = 0; i < candidates.length; i++) {
             const el = candidates[i];
             if (!isStaticTileElement(el)) continue;
-            const left = Math.round(parseFloat(el.style.left));
-            const top = Math.round(parseFloat(el.style.top));
+            const r = el.getBoundingClientRect();
+            if (r.width < 4 || r.height < 4) continue;
+            // Ignore huge map-wide container wrappers (keep actual tiles/props <= 8 tiles wide/tall)
+            if (r.width > ts * 8 * sX || r.height > ts * 8 * sY) continue;
+
+            const left = Math.round((r.left - worldRect.left) / sX);
+            const top = Math.round((r.top - worldRect.top) / sY);
+            const width = Math.round(r.width / sX) || ts;
+            const height = Math.round(r.height / sY) || ts;
             if (!Number.isFinite(left) || !Number.isFinite(top)) continue;
-            const bgImage = (el.style && el.style.backgroundImage && el.style.backgroundImage !== 'none') ? el.style.backgroundImage : '';
+
             const imgSrc = el.tagName === 'IMG' ? (el.getAttribute('src') || '') : '';
-            const k = `${left},${top},${imgSrc || bgImage}`;
+            let bgImage = (el.style && el.style.backgroundImage && el.style.backgroundImage !== 'none') ? el.style.backgroundImage : '';
+            let bgPos = el.style?.backgroundPosition || '';
+            let bgSize = el.style?.backgroundSize || '';
+            let zIndex = el.style?.zIndex || '0';
+            if (!imgSrc && !bgImage) {
+                const cs = getComputedStyle(el);
+                if (cs.backgroundImage && cs.backgroundImage !== 'none') {
+                    bgImage = cs.backgroundImage;
+                    bgPos = cs.backgroundPosition || '';
+                    bgSize = cs.backgroundSize || '';
+                    if (cs.zIndex && cs.zIndex !== 'auto') zIndex = cs.zIndex;
+                }
+            }
+            if (!imgSrc && !bgImage) continue;
+
+            // Quantize coordinate key so 1px subpixel drift never duplicates a tile
+            const qx = Math.round(left / 2) * 2;
+            const qy = Math.round(top / 2) * 2;
+            const k = `${qx},${qy},${imgSrc || bgImage}|${bgPos}`;
             liveKeys.add(k);
             if (!cache.has(k)) {
                 if (cache.size >= state.tileMemoryCap) {
@@ -992,16 +1027,8 @@
                     if (oldest !== undefined) cache.delete(oldest);
                 }
                 cache.set(k, {
-                    k,
-                    left,
-                    top,
-                    width: parseFloat(el.style.width) || el.offsetWidth || ts,
-                    height: parseFloat(el.style.height) || el.offsetHeight || ts,
-                    bgImage,
-                    bgPos: el.style.backgroundPosition || '',
-                    bgSize: el.style.backgroundSize || '',
-                    imgSrc,
-                    zIndex: el.style.zIndex || '0'
+                    k, left, top, width, height,
+                    bgImage, bgPos, bgSize, imgSrc, zIndex
                 });
             }
         }
@@ -1016,21 +1043,30 @@
             world.insertBefore(layer, world.firstChild);
             state.tileMemoryNodes.clear();
         }
-        const opacity = String(state.prefs.tileMemoryOpacity || '0.72');
-        const filter = opacity === '1' ? 'none' : 'saturate(0.75)';
+        const opacity = String(state.prefs.tileMemoryOpacity || '0.88');
+        const filter = opacity === '1' ? 'none' : 'saturate(0.82)';
         if (layer.style.opacity !== opacity) layer.style.opacity = opacity;
         if (layer.style.filter !== filter) layer.style.filter = filter;
 
-        // 3. Compute visible Extended View bounding box in #world coordinates (+1 tile buffer)
+        // 3. Compute exact visible Extended View bounding box in #world-local coordinates (+2 tile buffer)
         const vp = document.querySelector('#christmastownroot .map-overview') || document.querySelector('#christmastownroot .user-map-container');
-        const halfW = ((vp && vp.clientWidth) ? vp.clientWidth : 784) / 2 + ts;
-        const halfH = ((vp && vp.clientHeight) ? vp.clientHeight : 600) / 2 + ts;
-        const px = parseFloat(playerEl.style.left) || 0;
-        const py = parseFloat(playerEl.style.top) || 0;
-        const minX = px - halfW;
-        const maxX = px + halfW;
-        const minY = py - halfH;
-        const maxY = py + halfH;
+        let minX, maxX, minY, maxY;
+        const pad = ts * 2;
+        if (vp) {
+            const vr = vp.getBoundingClientRect();
+            const exActive = document.querySelector('.content-wrapper')?.classList.contains('wb-extended');
+            // Guarantee full Extended View coverage (784x600 desktop) even mid-CSS-transition
+            const vw = exActive && window.innerWidth >= 785 ? Math.max(vr.width, 784) : vr.width;
+            const vh = exActive && window.innerWidth >= 785 ? Math.max(vr.height, 600) : vr.height;
+            const cx = (vr.left + vr.right) / 2;
+            const cy = (vr.top + vr.bottom) / 2;
+            minX = ((cx - vw / 2) - worldRect.left) / sX - pad;
+            maxX = ((cx + vw / 2) - worldRect.left) / sX + pad;
+            minY = ((cy - vh / 2) - worldRect.top) / sY - pad;
+            maxY = ((cy + vh / 2) - worldRect.top) / sY + pad;
+        } else {
+            minX = -500; maxX = 1000; minY = -500; maxY = 1000;
+        }
 
         // 4. AUTO-CULL any mounted node that is now outside the viewport OR rendered live by Torn
         for (const [k, node] of state.tileMemoryNodes.entries()) {
@@ -2807,6 +2843,7 @@
 
         ensureMapFogAndCompass();
         ensureCompactPill();
+        scheduleOverlays(state.activePath);
 
         const setBtnActive = (id, active) => {
             const b = document.getElementById(id);
