@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.12.1
+// @version      1.13.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.12.1';
+    const SCRIPT_VERSION = '1.13.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -166,6 +166,10 @@
         show_route_line: { name: 'Show Route / Guide Line on Map', def: 'yes', group: 'Navigation & Smoothness' },
         loot_range_box: { name: 'Loot Spawn Range Box (Follows Player)', def: 'yes', group: 'Navigation & Smoothness' },
         joystick_unlocked: { name: 'Unlock Joystick Position (Drag to Move)', def: 'no', group: 'Navigation & Smoothness' },
+        loot_wave_timer: { name: 'Loot Wave & Dry-Spell Timer', def: 'yes', group: 'Navigation & Smoothness' },
+        daily_checklist: { name: 'Daily CT Checklist (00:00 TCT Reset)', def: 'yes', group: 'Navigation & Smoothness' },
+        key_chest_matcher: { name: 'Key-to-Chest Smart Matcher', def: 'yes', group: 'Navigation & Smoothness' },
+        combo_chest_autoreader: { name: 'Auto-Read Combination Chest', def: 'yes', group: 'Games Helper' },
         debug_blocked_tiles: { name: 'Show Blocked Tiles (Debug)', def: 'no', group: 'Navigation & Smoothness' },
         tile_memory: { name: 'Tile Memory (Fog-of-War Persistence)', def: 'yes', group: 'Navigation & Smoothness' },
         smooth_transitions: { name: 'Smooth Map & UI Transitions', def: 'yes', group: 'Navigation & Smoothness' },
@@ -288,6 +292,16 @@
         lastLootSig: '',
         lastLootTs: 0,
         hangman: { list: [], chars: new Set(), len: null },
+        keys: { gold: 0, silver: 0, bronze: 0 },
+        lootWave: null,
+        lootWaveInterval: 0,
+        dailyChecklist: null,
+        dailyOpen: false,
+        dailyFinishedSigs: new Set(),
+        chestPanelApi: null,
+        comboSeenTurns: new Set(),
+        comboChestActive: false,
+        comboObserver: null,
         itemObserver: null,
         statusObserver: null,
         typoObserver: null,
@@ -1690,29 +1704,45 @@
             if (old) old.remove();
             return;
         }
-        const neg = getNegLayer();
-        if (!neg) return;
         const ts = state.tileSize || 30;
         const size = (2 * r + 1) * ts;
-        const half = size / 2;
-        const tx = state.playerPos.x * ts + ts / 2 - half;
-        const ty = -state.playerPos.y * ts + ts / 2 - half;
         const span = 2 * r + 1;
         const tick = 14;
         const rgb = hexToRgbTuple(state.prefs.lootRangeColor || '#38bdf8');
         const op = Math.max(0.1, Math.min(1, Number.isFinite(Number(state.prefs.lootRangeOpacity)) ? Number(state.prefs.lootRangeOpacity) : 0.4));
         const opStrong = Math.min(1, op * 1.65);
 
+        // Mount DIRECTLY inside the local player element so the browser compositor locks
+        // the loot box to the player's glide frame-for-frame at the exact same speed!
+        const playerEl = typeof getLocalPlayerEl === 'function' ? getLocalPlayerEl() : null;
+        const mountParent = playerEl || getNegLayer();
+        if (!mountParent) return;
+        const mountedOnPlayer = Boolean(playerEl && mountParent === playerEl);
+
+        if (mountedOnPlayer) {
+            playerEl.classList.add('cths-player-host');
+            const spriteEl = playerEl.querySelector('svg, img');
+            if (spriteEl && typeof playerEl.getBoundingClientRect === 'function') {
+                const pRect = playerEl.getBoundingClientRect();
+                const sRect = spriteEl.getBoundingClientRect();
+                if (pRect.width > 0 && sRect.width > 0) {
+                    const cx = (sRect.left + sRect.width / 2) - pRect.left;
+                    const cy = (sRect.top + sRect.height / 2) - pRect.top;
+                    playerEl.style.setProperty('--cths-player-cx', `${cx.toFixed(1)}px`);
+                    playerEl.style.setProperty('--cths-player-cy', `${cy.toFixed(1)}px`);
+                }
+            }
+        }
+
         let svg = old;
-        if (!svg || svg.parentElement !== neg) {
+        if (!svg || svg.parentElement !== mountParent) {
             if (old) old.remove();
             svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
             svg.id = 'cths-loot-range-svg';
-            svg.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;pointer-events:none;will-change:transform;z-index:41;';
-            neg.appendChild(svg);
+            svg.setAttribute('data-cths-wf-ui', '1');
+            mountParent.appendChild(svg);
         }
 
-        // Sync size & GPU transform directly so stepping glides smoothly without rebuilding inner SVG
         const visualKey = `${size}|${rgb}|${op.toFixed(2)}`;
         if (svg.dataset?.visualKey !== visualKey) {
             svg.style.width = `${size}px`;
@@ -1727,20 +1757,23 @@
             if (svg.dataset) svg.dataset.visualKey = visualKey;
         }
 
-        // Match player's transition timing in Vanilla mode; Smooth mode uses CSS rule (90ms cubic-bezier)
-        if (document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('cths-smooth-on')) {
-            if (svg.style.transition) svg.style.transition = '';
+        svg.style.position = 'absolute';
+        svg.style.pointerEvents = 'none';
+        svg.style.overflow = 'visible';
+        svg.style.zIndex = '41';
+        if (mountedOnPlayer) {
+            svg.style.transition = 'none';
+            svg.style.left = 'var(--cths-player-cx, 50%)';
+            svg.style.top = 'var(--cths-player-cy, 50%)';
+            svg.style.transform = 'translate(-50%, -50%)';
         } else {
-            const pEl = typeof getLocalPlayerEl === 'function' ? getLocalPlayerEl() : null;
-            if (pEl && typeof getComputedStyle === 'function') {
-                const dur = getComputedStyle(pEl).transitionDuration;
-                const timing = getComputedStyle(pEl).transitionTimingFunction || 'linear';
-                const nextTr = dur && dur !== '0s' ? `transform ${dur} ${timing}` : 'none';
-                if (svg.style.transition !== nextTr) svg.style.transition = nextTr;
-            }
+            const half = size / 2;
+            const tx = state.playerPos.x * ts + ts / 2 - half;
+            const ty = -state.playerPos.y * ts + ts / 2 - half;
+            svg.style.left = '0';
+            svg.style.top = '0';
+            svg.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
         }
-
-        svg.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
     }
 
     function renderBlockedDebugOverlay() {
@@ -2502,8 +2535,413 @@
     const chestSolver = new ChestSolver();
 
     // =========================================================================
-    // 6. ITEM PARSING, HIGHLIGHTING & LOOT RECORDING (React-Safe)
+    // 6. ITEM PARSING, HIGHLIGHTING, LOOT WAVE, DAILY CHECKLIST, KEY MATCHER & COMBO READER
     // =========================================================================
+    // --- A. Loot Wave & Dry-Spell Timer (localStorage: cths_loot_wave) ---
+    function formatWaveDuration(ms) {
+        const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+        const m = Math.floor(totalSec / 60);
+        const s = totalSec % 60;
+        return `${m}m ${String(s).padStart(2, '0')}s`;
+    }
+
+    function loadLootWaveState() {
+        try {
+            const parsed = JSON.parse(localStorage.getItem('cths_loot_wave') || 'null');
+            if (parsed && typeof parsed === 'object') {
+                return {
+                    lastSpawnTs: Number(parsed.lastSpawnTs) || Date.now(),
+                    sessionDrops: Math.max(0, Number(parsed.sessionDrops) || 0),
+                    seenSpawnKeys: Array.isArray(parsed.seenSpawnKeys) ? parsed.seenSpawnKeys.slice(-250) : []
+                };
+            }
+        } catch (_) {}
+        return { lastSpawnTs: Date.now(), sessionDrops: 0, seenSpawnKeys: [] };
+    }
+
+    function saveLootWaveState(lw) {
+        try {
+            localStorage.setItem('cths_loot_wave', JSON.stringify({
+                lastSpawnTs: lw.lastSpawnTs,
+                sessionDrops: lw.sessionDrops,
+                seenSpawnKeys: lw.seenSpawnKeys.slice(-250)
+            }));
+        } catch (_) {}
+    }
+
+    function registerLootWaveSpawn(lw, spawnItems, nowTs = Date.now()) {
+        if (!lw || !Array.isArray(spawnItems) || !spawnItems.length) return false;
+        const seen = new Set(lw.seenSpawnKeys || []);
+        let added = 0;
+        for (const it of spawnItems) {
+            const k = `${it.name || 'item'}|${it.x}|${it.y}`;
+            if (!seen.has(k)) {
+                seen.add(k);
+                lw.seenSpawnKeys.push(k);
+                added++;
+            }
+        }
+        if (added > 0) {
+            if (lw.seenSpawnKeys.length > 250) lw.seenSpawnKeys = lw.seenSpawnKeys.slice(-250);
+            lw.lastSpawnTs = nowTs;
+            lw.sessionDrops += added;
+            return true;
+        }
+        return false;
+    }
+
+    function recordWaveEvent(spawnItems) {
+        if (!state.lootWave) state.lootWave = loadLootWaveState();
+        if (registerLootWaveSpawn(state.lootWave, spawnItems, Date.now())) {
+            saveLootWaveState(state.lootWave);
+            updateLootWavePill();
+        }
+    }
+
+    function recordWaveDropNow() {
+        if (!state.lootWave) state.lootWave = loadLootWaveState();
+        state.lootWave.lastSpawnTs = Date.now();
+        state.lootWave.sessionDrops += 1;
+        saveLootWaveState(state.lootWave);
+        updateLootWavePill();
+    }
+
+    function resetLootWave() {
+        state.lootWave = { lastSpawnTs: Date.now(), sessionDrops: 0, seenSpawnKeys: [] };
+        saveLootWaveState(state.lootWave);
+        updateLootWavePill(true);
+    }
+
+    function updateLootWavePill(flashReset = false) {
+        const pill = document.getElementById('cths-loot-wave-pill');
+        if (!pill) return;
+        const enabled = state.prefs.checkbox.loot_wave_timer === 'yes';
+        pill.style.display = enabled ? 'inline-flex' : 'none';
+        if (!enabled) return;
+        if (!state.lootWave) state.lootWave = loadLootWaveState();
+        if (flashReset) {
+            pill.dataset.state = 'active';
+            pill.textContent = '⏱️ Lap reset!';
+            setTimeout(() => updateLootWavePill(false), 1200);
+            return;
+        }
+        const elapsed = Date.now() - (state.lootWave.lastSpawnTs || Date.now());
+        const mins = elapsed / 60000;
+        const drops = state.lootWave.sessionDrops || 0;
+        if (mins >= 10) {
+            pill.dataset.state = 'dry';
+            pill.textContent = `⏱️ Dry ${Math.floor(mins)}m+ — pause lap · ${drops}`;
+        } else if (mins >= 5) {
+            pill.dataset.state = 'slow';
+            pill.textContent = `⏱️ ${formatWaveDuration(elapsed)} · ${drops} drop${drops === 1 ? '' : 's'}`;
+        } else {
+            pill.dataset.state = 'active';
+            pill.textContent = `⏱️ ${formatWaveDuration(elapsed)} · ${drops} drop${drops === 1 ? '' : 's'}`;
+        }
+    }
+
+    function startLootWaveTimer() {
+        if (state.lootWaveInterval) clearInterval(state.lootWaveInterval);
+        updateLootWavePill(false);
+        state.lootWaveInterval = setInterval(() => {
+            updateLootWavePill(false);
+            updateDailyToggleLabel();
+        }, 1000);
+    }
+
+    // --- B. Daily CT Checklist (localStorage: cths_daily_checklist, 00:00 TCT / UTC reset) ---
+    function getTctDateKey(now = new Date()) {
+        return now.toISOString().slice(0, 10);
+    }
+
+    function getTctCountdownText(now = new Date()) {
+        const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0);
+        const remMin = Math.max(0, Math.floor((next - now.getTime()) / 60000));
+        const hh = String(Math.floor(remMin / 60)).padStart(2, '0');
+        const mm = String(remMin % 60).padStart(2, '0');
+        return `${hh}:${mm} TCT`;
+    }
+
+    function loadDailyChecklist(raw = null, now = new Date()) {
+        const today = getTctDateKey(now);
+        let parsed = null;
+        if (raw && typeof raw === 'object') parsed = raw;
+        else if (typeof raw === 'string') { try { parsed = JSON.parse(raw); } catch (_) {} }
+        else { try { parsed = JSON.parse(localStorage.getItem('cths_daily_checklist') || 'null'); } catch (_) {} }
+        if (parsed && parsed.date === today) {
+            return {
+                date: today,
+                santa: Boolean(parsed.santa),
+                rudolph: Boolean(parsed.rudolph),
+                wheel: Boolean(parsed.wheel),
+                present: Boolean(parsed.present),
+                minigames: Math.max(0, Math.min(5, Number(parsed.minigames) || 0))
+            };
+        }
+        return { date: today, santa: false, rudolph: false, wheel: false, present: false, minigames: 0 };
+    }
+
+    function saveDailyChecklist() {
+        try {
+            if (state.dailyChecklist) localStorage.setItem('cths_daily_checklist', JSON.stringify(state.dailyChecklist));
+        } catch (_) {}
+    }
+
+    function ensureDailyFresh() {
+        const today = getTctDateKey();
+        if (!state.dailyChecklist || state.dailyChecklist.date !== today) {
+            state.dailyChecklist = loadDailyChecklist(null);
+            saveDailyChecklist();
+        }
+        return state.dailyChecklist;
+    }
+
+    function incrementDailyMinigame(cl) {
+        if (!cl) return cl;
+        cl.minigames = Math.min(5, (Number(cl.minigames) || 0) + 1);
+        return cl;
+    }
+
+    function markDailyDone(field) {
+        const cl = ensureDailyFresh();
+        let changed = false;
+        if (field === 'minigames') {
+            if (cl.minigames < 5) { incrementDailyMinigame(cl); changed = true; }
+        } else if (field in cl && !cl[field]) {
+            cl[field] = true;
+            changed = true;
+        }
+        if (changed) {
+            saveDailyChecklist();
+            renderDailyChecklistUI();
+        }
+    }
+
+    function countDailyComplete(cl) {
+        return (cl.santa ? 1 : 0) + (cl.rudolph ? 1 : 0) + (cl.wheel ? 1 : 0) + (cl.present ? 1 : 0) + (cl.minigames >= 5 ? 1 : 0);
+    }
+
+    function updateDailyToggleLabel() {
+        const btn = document.getElementById('cths-daily-toggle');
+        if (!btn) return;
+        const enabled = state.prefs.checkbox.daily_checklist === 'yes';
+        btn.style.display = enabled ? 'inline-flex' : 'none';
+        if (!enabled) {
+            const bar = document.getElementById('cths-daily-bar');
+            if (bar) bar.style.display = 'none';
+            return;
+        }
+        const cl = ensureDailyFresh();
+        const done = countDailyComplete(cl);
+        btn.textContent = `Daily (${done}/5) · ${getTctCountdownText()} ${state.dailyOpen ? '▴' : '▾'}`;
+    }
+
+    function renderDailyChecklistUI() {
+        updateDailyToggleLabel();
+        const bar = document.getElementById('cths-daily-bar');
+        if (!bar) return;
+        if (state.prefs.checkbox.daily_checklist !== 'yes' || !state.dailyOpen) {
+            bar.style.display = 'none';
+            return;
+        }
+        const cl = ensureDailyFresh();
+        bar.style.display = 'flex';
+        bar.innerHTML = [
+            `<button type="button" class="cths-daily-chip ${cl.santa ? 'done' : ''}" data-daily="santa">${cl.santa ? '✓' : '○'} Santa</button>`,
+            `<button type="button" class="cths-daily-chip ${cl.rudolph ? 'done' : ''}" data-daily="rudolph">${cl.rudolph ? '✓' : '○'} Rudolph</button>`,
+            `<button type="button" class="cths-daily-chip ${cl.wheel ? 'done' : ''}" data-daily="wheel">${cl.wheel ? '✓' : '○'} Wheel</button>`,
+            `<button type="button" class="cths-daily-chip ${cl.present ? 'done' : ''}" data-daily="present">${cl.present ? '✓' : '○'} Present</button>`,
+            `<button type="button" class="cths-daily-chip ${cl.minigames >= 5 ? 'done' : ''}" data-daily="minigames">🎮 ${cl.minigames}/5</button>`
+        ].join('');
+    }
+
+    // --- C. Key-to-Chest Smart Matcher ---
+    function isChestUnlockable(name, keys) {
+        const n = String(name || '').toLowerCase();
+        if (n.includes('combination') || n.includes('combo')) return true;
+        const k = keys || { gold: 0, silver: 0, bronze: 0 };
+        if (n.includes('gold')) return (Number(k.gold) || 0) > 0;
+        if (n.includes('silver')) return (Number(k.silver) || 0) > 0;
+        if (n.includes('bronze')) return (Number(k.bronze) || 0) > 0;
+        return true;
+    }
+
+    function sortChestsByUnlockable(entries, keys) {
+        return entries.slice().sort((a, b) => {
+            const ua = isChestUnlockable(a[0], keys) ? 0 : 1;
+            const ub = isChestUnlockable(b[0], keys) ? 0 : 1;
+            if (ua !== ub) return ua - ub;
+            return (a[3] ?? 99) - (b[3] ?? 99);
+        });
+    }
+
+    function syncKeysFromInventory(inventory) {
+        const next = { gold: 0, silver: 0, bronze: 0 };
+        let sawInventory = false;
+        if (Array.isArray(inventory)) {
+            sawInventory = true;
+            for (const inv of inventory) {
+                const cat = String(inv?.category || '').toLowerCase();
+                const label = `${inv?.name || ''} ${inv?.image?.url || ''} ${inv?.title || ''}`.toLowerCase();
+                if (!cat.includes('key') && !label.includes('/keys/') && !/\b(gold|golden|silver|bronze)\s+key\b/.test(label)) continue;
+                const qty = Math.max(0, Number(inv?.quantity ?? inv?.amount ?? inv?.qty ?? inv?.count ?? 1) || 0);
+                if (label.includes('gold')) next.gold += qty;
+                else if (label.includes('silver')) next.silver += qty;
+                else if (label.includes('bronze')) next.bronze += qty;
+            }
+        }
+        if (sawInventory) {
+            state.keys = next;
+            return true;
+        }
+        return false;
+    }
+
+    function syncKeysFromDom() {
+        const pouch = document.querySelector('#christmastownroot .items-container, #christmastownroot [class*="itemsContainer"]');
+        if (!pouch) return false;
+        const next = { gold: 0, silver: 0, bronze: 0 };
+        let foundAny = false;
+        pouch.querySelectorAll('img').forEach((img) => {
+            const src = `${img.getAttribute('src') || ''} ${img.getAttribute('alt') || ''}`.toLowerCase();
+            if (!src.includes('/keys/')) return;
+            foundAny = true;
+            const host = img.closest('li, button, div') || img.parentElement;
+            const badgeText = host ? (host.textContent || '').replace(/\D+/g, '') : '';
+            const qty = badgeText ? Math.max(1, Number(badgeText) || 1) : 1;
+            if (src.includes('gold')) next.gold += qty;
+            else if (src.includes('silver')) next.silver += qty;
+            else if (src.includes('bronze')) next.bronze += qty;
+        });
+        if (foundAny) {
+            state.keys = next;
+            return true;
+        }
+        return false;
+    }
+
+    // --- D. Combination Chest Auto-Reader (100% visual-only, zero automation) ---
+    function parseComboFeedbackToken(tok) {
+        const s = String(tok ?? '').trim().toLowerCase();
+        if (s === '2' || s === 'green' || s === 'correct' || s === 'exact' || s === 'match' || s === 'right') return 'green';
+        if (s === '1' || s === 'orange' || s === 'yellow' || s === 'amber' || s === 'misplaced' || s === 'partial' || s === 'close' || s === 'present') return 'orange';
+        if (s === '0' || s === 'red' || s === 'wrong' || s === 'miss' || s === 'incorrect' || s === 'absent') return 'red';
+        return null;
+    }
+
+    function parseComboColorToFb(str) {
+        const s = String(str || '').toLowerCase();
+        const m = s.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+        if (m) {
+            const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
+            if (g > 150 && g > r + 25) return 'green';
+            if (r > 170 && g > 95 && b < 110) return 'orange';
+            if (r > 160 && g < 110) return 'red';
+        }
+        if (/green|correct|exact|success/.test(s)) return 'green';
+        if (/orange|yellow|amber|partial|close|warn/.test(s)) return 'orange';
+        if (/red|wrong|error|fail|miss/.test(s)) return 'red';
+        return null;
+    }
+
+    function processComboTurn(solver, digits, fb, seenTurns, turnKey) {
+        if (!solver || !Array.isArray(digits) || digits.length !== 3 || !Array.isArray(fb) || fb.length !== 3) return null;
+        if (digits.some((d) => !(d >= 1 && d <= 9)) || fb.some((f) => f !== 'red' && f !== 'orange' && f !== 'green')) return null;
+        const sig = String(turnKey ?? `${digits.join('')}|${fb.join(',')}`);
+        if (seenTurns && seenTurns.has(sig)) return null;
+        if (seenTurns) seenTurns.add(sig);
+        const remaining = solver.applyFeedback(digits, fb);
+        const next = solver.getBestGuess();
+        return { digits, fb, remaining, next, turnNum: solver.turnCount };
+    }
+
+    function handleOpenChestPayload(url, data, reqBody) {
+        if (state.prefs.checkbox.combo_chest_autoreader !== 'yes') return;
+        const bodyStr = typeof reqBody === 'string' ? reqBody : (reqBody ? JSON.stringify(reqBody) : '');
+        const isCombo = /combo|combination/i.test(`${url} ${bodyStr} ${data?.message || ''} ${data?.type || ''}`)
+            || Array.isArray(data?.result) || Array.isArray(data?.feedback) || Array.isArray(data?.guesses) || Boolean(data?.combination);
+        if (!isCombo) return;
+
+        // Open panel automatically if closed
+        if (!isToggleOn('wb_ct_chest')) {
+            localStorage.setItem('wb_ct_chest', 'true');
+            applyUIState();
+        }
+        if (!state.comboChestActive && state.chestPanelApi) {
+            state.comboChestActive = true;
+            state.comboSeenTurns.clear();
+            state.chestPanelApi.reset();
+        }
+
+        // Parse request digits
+        let reqObj = null;
+        if (reqBody && typeof reqBody === 'object') reqObj = reqBody;
+        else if (typeof reqBody === 'string') {
+            try { reqObj = JSON.parse(reqBody); } catch (_) {
+                const params = new URLSearchParams(reqBody);
+                reqObj = Object.fromEntries(params.entries());
+            }
+        }
+        const rawCode = String(reqObj?.code ?? reqObj?.combination ?? reqObj?.guess ?? reqObj?.digits ?? data?.guess ?? data?.code ?? '').replace(/[^1-9]/g, '');
+        const rawFb = data?.feedback || data?.result?.feedback || data?.colors || data?.statusCodes || (Array.isArray(data?.result) ? data.result : null);
+        if (rawCode.length === 3 && Array.isArray(rawFb) && rawFb.length === 3 && state.chestPanelApi) {
+            const digits = rawCode.split('').map(Number);
+            const fb = rawFb.map((x) => parseComboFeedbackToken(typeof x === 'object' ? (x.color ?? x.status ?? x.state) : x));
+            if (fb.every(Boolean)) {
+                state.chestPanelApi.applyAutoTurn(digits, fb, `net|${data?.turn ?? data?.attempt ?? ''}|${rawCode}|${fb.join(',')}`);
+            }
+        }
+
+        if (data?.solved === true || (data?.status === 'success' && Array.isArray(data?.prizes) && data.prizes.length > 0)) {
+            state.comboChestActive = false;
+            if (state.chestPanelApi) state.chestPanelApi.markSolved();
+        }
+    }
+
+    function startComboChestDomObserver(statusArea) {
+        if (state.comboObserver) {
+            state.comboObserver.disconnect();
+            state.comboObserver = null;
+        }
+        if (!statusArea) return;
+        const scan = () => {
+            if (state.prefs.checkbox.combo_chest_autoreader !== 'yes') return;
+            const lockRoot = statusArea.querySelector('[class*="combination"], [class*="comboLock"], [class*="comboChest"]') || null;
+            if (!lockRoot) {
+                if (state.comboChestActive && !statusArea.querySelector('input[maxlength="1"], [class*="combination"]')) {
+                    state.comboChestActive = false;
+                }
+                return;
+            }
+            if (!state.comboChestActive) {
+                state.comboChestActive = true;
+                state.comboSeenTurns.clear();
+                if (!isToggleOn('wb_ct_chest')) {
+                    localStorage.setItem('wb_ct_chest', 'true');
+                    applyUIState();
+                }
+                if (state.chestPanelApi) state.chestPanelApi.reset();
+            }
+            // Scan attempt history rows (groups of exactly 3 single-digit 1-9 elements)
+            const rows = lockRoot.querySelectorAll('div, li, tr');
+            rows.forEach((row, rIdx) => {
+                const kids = Array.from(row.children).filter((k) => /^[1-9]$/.test((k.textContent || '').trim()));
+                if (kids.length !== 3) return;
+                const digits = kids.map((k) => Number(k.textContent.trim()));
+                const fb = kids.map((k) => {
+                    const cs = getComputedStyle(k);
+                    return parseComboColorToFb(`${k.className || ''} ${cs.backgroundColor} ${cs.color} ${cs.borderColor}`);
+                });
+                if (fb.every(Boolean) && state.chestPanelApi) {
+                    state.chestPanelApi.applyAutoTurn(digits, fb, `dom|${rIdx}|${digits.join('')}|${fb.join(',')}`);
+                }
+            });
+        };
+        state.comboObserver = new MutationObserver(scan);
+        state.comboObserver.observe(statusArea, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+        scan();
+    }
+
     const ITEM_CLASS_MAP = {
         'Mystery Gift': 'items',
         'Gold Chest': 'gold_chest',
@@ -2541,17 +2979,22 @@
 
     function highlightItems() {
         const items = document.querySelectorAll('.items-layer .ct-item');
+        const matchKeys = state.prefs.checkbox.key_chest_matcher === 'yes';
+        const keysSig = `${matchKeys ? 1 : 0}|${state.keys.gold},${state.keys.silver},${state.keys.bronze}`;
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
             const img = item.querySelector('img');
             if (!img) {
                 item.removeAttribute('data-cths-hl');
+                item.removeAttribute('data-cths-locked');
+                item.removeAttribute('data-cths-unlockable');
                 delete item.dataset.cthsSrc;
                 continue;
             }
             const src = img.getAttribute('src') || img.src || '';
-            if (item.dataset.cthsSrc === src) continue;
-            item.dataset.cthsSrc = src;
+            const fullSig = `${src}|${keysSig}`;
+            if (item.dataset.cthsSrc === fullSig) continue;
+            item.dataset.cthsSrc = fullSig;
 
             const info = parseItemInfo(src);
             const key = ITEM_CLASS_MAP[info.name];
@@ -2560,10 +3003,36 @@
             } else {
                 item.removeAttribute('data-cths-hl');
             }
+
+            if (matchKeys && (info.type === 'chests' || info.type === 'combo_chest')) {
+                if (isChestUnlockable(info.name, state.keys)) {
+                    item.setAttribute('data-cths-unlockable', 'yes');
+                    item.removeAttribute('data-cths-locked');
+                } else {
+                    item.setAttribute('data-cths-locked', 'yes');
+                    item.removeAttribute('data-cths-unlockable');
+                }
+            } else {
+                item.removeAttribute('data-cths-locked');
+                item.removeAttribute('data-cths-unlockable');
+            }
         }
     }
 
     const HOSTILE_NPC_RX = /\b(grinch|guard|police|patrol|hostile|monster|bad|evil|robber|thief|enemy|krampus|security|cop|navidad|mugger|trap)\b/i;
+
+    function centerNpcHighlightRing(npc) {
+        if (!npc || typeof npc.getBoundingClientRect !== 'function') return;
+        const spriteEl = npc.querySelector('svg, img');
+        if (!spriteEl) return;
+        const nRect = npc.getBoundingClientRect();
+        const sRect = spriteEl.getBoundingClientRect();
+        if (nRect.width <= 0 || sRect.width <= 0) return;
+        const cx = (sRect.left + sRect.width / 2) - nRect.left;
+        const cy = (sRect.top + sRect.height / 2) - nRect.top;
+        npc.style.setProperty('--cths-npc-cx', `${cx.toFixed(1)}px`);
+        npc.style.setProperty('--cths-npc-cy', `${cy.toFixed(1)}px`);
+    }
 
     function highlightNPCs() {
         const npcs = document.querySelectorAll('.ct-user.npc, #world [class*="npc"], .items-layer [class*="npc"], .objects-layer [class*="npc"]');
@@ -2574,22 +3043,23 @@
             const fill = svg ? (svg.getAttribute('fill') || '').toUpperCase() : '';
             const hint = `${img?.getAttribute('src') || ''} ${img?.getAttribute('alt') || ''} ${npc.getAttribute('title') || ''} ${npc.getAttribute('aria-label') || ''} ${npc.dataset?.name || ''}`;
             const sig = `${fill}|${hint}`;
-            if (npc.dataset.cthsNpcSig === sig) continue;
-            npc.dataset.cthsNpcSig = sig;
+            if (npc.dataset.cthsNpcSig !== sig) {
+                npc.dataset.cthsNpcSig = sig;
+                const isSanta = fill === '#FA5B27' || /\bsanta\b/i.test(hint);
+                const isHostile = !isSanta && (HOSTILE_NPC_RX.test(hint) || fill === '#E53935' || fill === '#DC2626' || fill === '#EF4444' || fill === '#CC0000' || fill === '#FF0000');
 
-            const isSanta = fill === '#FA5B27' || /\bsanta\b/i.test(hint);
-            const isHostile = !isSanta && (HOSTILE_NPC_RX.test(hint) || fill === '#E53935' || fill === '#DC2626' || fill === '#EF4444' || fill === '#CC0000' || fill === '#FF0000');
-
-            if (isHostile) {
-                if (state.prefs.checkbox.highlight_hostile === 'yes') npc.setAttribute('data-cths-npc', 'hostile');
-                else npc.removeAttribute('data-cths-npc');
-            } else if (isSanta) {
-                if (state.prefs.checkbox.highlight_santa === 'yes') npc.setAttribute('data-cths-npc', 'santa');
-                else npc.removeAttribute('data-cths-npc');
-            } else {
-                if (state.prefs.checkbox.highlight_npc === 'yes') npc.setAttribute('data-cths-npc', 'other');
-                else npc.removeAttribute('data-cths-npc');
+                if (isHostile) {
+                    if (state.prefs.checkbox.highlight_hostile === 'yes') npc.setAttribute('data-cths-npc', 'hostile');
+                    else npc.removeAttribute('data-cths-npc');
+                } else if (isSanta) {
+                    if (state.prefs.checkbox.highlight_santa === 'yes') npc.setAttribute('data-cths-npc', 'santa');
+                    else npc.removeAttribute('data-cths-npc');
+                } else {
+                    if (state.prefs.checkbox.highlight_npc === 'yes') npc.setAttribute('data-cths-npc', 'other');
+                    else npc.removeAttribute('data-cths-npc');
+                }
             }
+            if (npc.hasAttribute('data-cths-npc')) centerNpcHighlightRing(npc);
         }
     }
 
@@ -2685,6 +3155,7 @@
         state.sessionLootValue += totalValue;
         state.recentLoot.unshift({ sourceLabel, items, totalValue, ts: now });
         if (state.recentLoot.length > 5) state.recentLoot.length = 5;
+        recordWaveDropNow();
         renderLootBar(true);
     }
 
@@ -3362,7 +3833,12 @@
     function getAutoNearestWaypoint() {
         if (state.prefs.checkbox.auto_track_nearest !== 'yes') return null;
         if (!state.lastNearbyEntries.length) return null;
-        const sorted = state.lastNearbyEntries.slice().sort((a, b) => {
+        const matchKeys = state.prefs.checkbox.key_chest_matcher === 'yes';
+        const eligible = matchKeys
+            ? state.lastNearbyEntries.filter((e) => !/chest/i.test(e.name) || isChestUnlockable(e.name, state.keys))
+            : state.lastNearbyEntries;
+        if (!eligible.length) return null;
+        const sorted = eligible.slice().sort((a, b) => {
             if (a.priority !== b.priority) return a.priority - b.priority;
             if (state.playerPos) {
                 const da = Math.abs(a.x - state.playerPos.x) + Math.abs(a.y - state.playerPos.y);
@@ -3572,6 +4048,7 @@
         } else if (isMiniGame) {
             handleMiniGameData(data, reqBody);
         } else if (isOpenChest) {
+            handleOpenChestPayload(url, data, reqBody);
             if (data.status === 'success' && Array.isArray(data.prizes)) {
                 const bodyStr = typeof reqBody === 'string' ? reqBody : '';
                 const isCombo = /combo|combination/i.test(url + bodyStr + (data.message || ''));
@@ -3579,6 +4056,12 @@
                 if (items.length) {
                     recordLootDrop(isCombo ? '🔐 Combo Chest' : '🧰 Chest', items);
                 }
+            }
+            if (Array.isArray(data.inventory)) {
+                syncKeysFromInventory(data.inventory);
+                highlightItems();
+            } else if (syncKeysFromDom()) {
+                highlightItems();
             }
         }
     }
@@ -3718,9 +4201,12 @@
                     }
                 }
                 state.lastNearbyEntries = tracked;
-                nearbyChests.sort((a, b) => a[3] - b[3]);
+                recordWaveEvent(tracked);
+                const sortedChests = state.prefs.checkbox.key_chest_matcher === 'yes'
+                    ? sortChestsByUnlockable(nearbyChests, state.keys)
+                    : nearbyChests.slice().sort((a, b) => a[3] - b[3]);
                 renderNearbyList('.cths-nearby-items .cths-list', nearbyItems);
-                renderNearbyList('.cths-nearby-chests .cths-list', nearbyChests);
+                renderNearbyList('.cths-nearby-chests .cths-list', sortedChests, true);
                 playItemAlert();
                 renderGuidanceUI();
             } else if (state.hadNearbyItems) {
@@ -3732,7 +4218,7 @@
             }
         }
 
-        // 3. Ornament spawn & speed bonuses
+        // 3. Ornament spawn/speed bonuses & Key inventory detection
         if (Array.isArray(mapData.inventory) && mapData.inventory.length > 0) {
             let spawn = 0;
             let speed = 0;
@@ -3744,8 +4230,18 @@
             }
             state.spawnRate = spawn;
             state.speedRate = speed;
+            syncKeysFromInventory(mapData.inventory);
             updateRateBonusesUI();
+        } else {
+            syncKeysFromDom();
         }
+
+        // 3b. Daily checklist auto-detection from cellEvent / trigger
+        const evtText = `${mapData.cellEvent?.name || ''} ${mapData.cellEvent?.message || ''} ${mapData.cellEvent?.text || ''} ${mapData.trigger?.message || ''}`.toLowerCase();
+        if (/\bsanta\b/.test(evtText) && mapData.cellEvent) markDailyDone('santa');
+        if (/\brudolph\b/.test(evtText)) markDailyDone('rudolph');
+        if (/spin the wheel/.test(evtText)) markDailyDone('wheel');
+        if (/pick your present|present pick/.test(evtText)) markDailyDone('present');
 
         // 4. Loot recording (Gifts, Cell Events, NPCs)
         if (mapData.trigger?.item) {
@@ -3773,6 +4269,18 @@
         if (Array.isArray(data.prizes)) {
             const mgItems = mapPrizesToLoot(data.prizes);
             if (mgItems.length) recordLootDrop('🎮 Minigame', mgItems);
+        }
+        // Daily checklist auto-tracking for wheel, present pick, and completed minigames
+        const finished = Boolean(data.finished || (Array.isArray(data.prizes) && data.prizes.length > 0) || (data.message && /congratulations/i.test(data.message)));
+        if (finished) {
+            const sig = `${getTctDateKey()}|${gameHelper.activeGame}|${data.message || ''}|${(data.prizes || []).map((p) => p.id || p.name).join(',')}`;
+            if (!state.dailyFinishedSigs.has(sig)) {
+                state.dailyFinishedSigs.add(sig);
+                const gameNameLow = `${gameHelper.activeGame || ''} ${typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody || '')}`.toLowerCase();
+                if (/wheel/.test(gameNameLow)) markDailyDone('wheel');
+                else if (/present/.test(gameNameLow)) markDailyDone('present');
+                else markDailyDone('minigames');
+            }
         }
 
         let body = null;
@@ -3810,10 +4318,11 @@
         }
     }
 
-    function renderNearbyList(selector, entries) {
+    function renderNearbyList(selector, entries, isChestList = false) {
         const el = document.querySelector(selector);
         if (!el) return;
         const col = el.closest('.cths-nearby-col');
+        const matchKeys = isChestList && state.prefs.checkbox.key_chest_matcher === 'yes';
         if (!entries.length) {
             el.innerHTML = '';
             if (col) col.classList.remove('cths-has-items');
@@ -3825,7 +4334,17 @@
                         const b = calcBearing(state.playerPos.x, state.playerPos.y, Number(x), Number(y));
                         distBadge = ` <em>${b.compass} ${b.manhattan}t</em>`;
                     }
-                    return `<button type="button" class="cths-nearby-row" data-wx="${escapeHtml(x)}" data-wy="${escapeHtml(y)}" data-wname="${escapeHtml(name)}" title="Click to point compass here">${escapeHtml(name)} <span>(${x}, ${y})</span>${distBadge}</button>`;
+                    let keyBadge = '';
+                    let lockedCls = '';
+                    if (matchKeys) {
+                        if (isChestUnlockable(name, state.keys)) {
+                            keyBadge = ' <span class="cths-key-ready">🔑 Ready</span>';
+                        } else {
+                            keyBadge = ' <span class="cths-key-locked">🔒 No Key</span>';
+                            lockedCls = ' cths-row-locked';
+                        }
+                    }
+                    return `<button type="button" class="cths-nearby-row${lockedCls}" data-wx="${escapeHtml(x)}" data-wy="${escapeHtml(y)}" data-wname="${escapeHtml(name)}" title="Click to point compass here">${escapeHtml(name)} <span>(${x}, ${y})</span>${distBadge}${keyBadge}</button>`;
                 })
                 .join('');
             if (col) col.classList.add('cths-has-items');
@@ -3985,6 +4504,8 @@
 
         ensureMapFogAndCompass();
         ensureCompactPill();
+        updateLootWavePill(false);
+        renderDailyChecklistUI();
         scheduleOverlays(state.activePath);
 
         const setBtnActive = (id, active) => {
@@ -4104,7 +4625,14 @@
             }
 
             const promptText = extractBelowMapPrompt(ctRoot);
-            if (promptText) evaluatePromptText(promptText);
+            if (promptText) {
+                evaluatePromptText(promptText);
+                if (/\brudolph\b/i.test(promptText) && statusArea && statusArea.querySelector('p')) {
+                    markDailyDone('rudolph');
+                }
+            }
+            if (hasSantaDialog) markDailyDone('santa');
+            if (statusArea && !state.comboObserver) startComboChestDomObserver(statusArea);
 
             const santaMsg = ctRoot.querySelector('[class*="santaMessageWrapper"] p.paragraph');
             if (santaMsg && isToggleOn('wb_ct_ex_on') && (santaMsg.textContent || '').includes('There are no more presents for you today')) {
@@ -4167,8 +4695,11 @@
                     <button type="submit" class="cths-wp-go">Go</button>
                     <button type="button" id="cths-wp-clear" class="cths-wp-clear" title="Clear waypoint">✕</button>
                 </form>
+                <button type="button" id="cths-loot-wave-pill" class="cths-loot-wave-pill" data-state="active" title="Click to reset Loot Wave lap timer">⏱️ 0m 00s · 0 drops</button>
+                <button type="button" id="cths-daily-toggle" class="cths-log-toggle">Daily (0/5) · --:-- TCT ▾</button>
                 <button type="button" id="cths-log-toggle" class="cths-log-toggle">Log (0) ▾</button>
             </div>
+            <div id="cths-daily-bar" class="cths-daily-bar" style="display:none;"></div>
             <div id="cths-prompt-log" class="cths-prompt-log" style="display:none;"></div>
             <div class="cths-hud-body">
                 <div class="cths-nearby-col cths-nearby-items">
@@ -4269,6 +4800,27 @@
             state.promptLogOpen = !state.promptLogOpen;
             renderPromptLog();
         });
+
+        hud.querySelector('#cths-loot-wave-pill')?.addEventListener('click', () => resetLootWave());
+        hud.querySelector('#cths-daily-toggle')?.addEventListener('click', () => {
+            state.dailyOpen = !state.dailyOpen;
+            renderDailyChecklistUI();
+        });
+        hud.querySelector('#cths-daily-bar')?.addEventListener('click', (e) => {
+            const chip = e.target.closest('.cths-daily-chip');
+            if (!chip) return;
+            const field = chip.dataset.daily;
+            const cl = ensureDailyFresh();
+            if (field === 'minigames') {
+                cl.minigames = cl.minigames >= 5 ? 0 : (cl.minigames + 1);
+            } else if (field in cl) {
+                cl[field] = !cl[field];
+            }
+            saveDailyChecklist();
+            renderDailyChecklistUI();
+        });
+        startLootWaveTimer();
+        renderDailyChecklistUI();
 
         // Click any nearby item/chest to track it on the live compass
         hud.querySelector('.cths-hud-body').addEventListener('click', (e) => {
@@ -4713,6 +5265,31 @@
             resetFbButtons();
             syncVisualDigits();
         });
+
+        state.chestPanelApi = {
+            reset: () => {
+                state.comboSeenTurns.clear();
+                resetChestUI();
+            },
+            applyAutoTurn: (digits, fb, turnKey) => {
+                const res = processComboTurn(chestSolver, digits, fb, state.comboSeenTurns, turnKey);
+                if (!res) return false;
+                const row = document.createElement('div');
+                row.className = 'cths-hist-row';
+                row.innerHTML = `<span class="cths-hist-turn">T${res.turnNum}</span><div class="cths-hist-digits">${
+                    res.digits.map((d, i) => `<span class="cths-hist-d" data-val="${res.fb[i]}">${d}</span>`).join('')
+                }</div>`;
+                historyEl.prepend(row);
+                possEl.textContent = `Possibilities: ${res.remaining}`;
+                sugEl.textContent = res.next.text;
+                sugEl.classList.toggle('cths-glow', res.next.type === 'solved');
+                return true;
+            },
+            markSolved: () => {
+                possEl.textContent = 'SOLVED!';
+                sugEl.classList.add('cths-glow');
+            }
+        };
 
         resetChestUI();
     }
@@ -5545,6 +6122,94 @@
             .cths-game-content { padding: 10px 12px; font-size: 14px; max-height: 160px; overflow-y: auto; }
             .cths-success { color: #4ade80; font-weight: 700; }
             .cths-error { color: #f87171; font-weight: 700; }
+            /* === LOOT BOX HOST, LOOT WAVE PILL, DAILY CHECKLIST & KEY MATCHER === */
+            .cths-player-host { overflow: visible !important; }
+            .cths-loot-wave-pill {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                padding: 3px 8px;
+                border-radius: 999px;
+                border: 1px solid rgba(34, 197, 94, 0.55);
+                background: rgba(20, 83, 45, 0.55);
+                color: #86efac;
+                font-size: 11px;
+                font-weight: 700;
+                cursor: pointer;
+                white-space: nowrap;
+                touch-action: manipulation;
+            }
+            .cths-loot-wave-pill[data-state="slow"] {
+                border-color: rgba(245, 158, 11, 0.65);
+                background: rgba(120, 53, 15, 0.55);
+                color: #fde68a;
+            }
+            .cths-loot-wave-pill[data-state="dry"] {
+                border-color: rgba(239, 68, 68, 0.72);
+                background: rgba(127, 29, 29, 0.62);
+                color: #fca5a5;
+            }
+            .cths-daily-bar {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 5px;
+                padding: 6px 10px;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+                background: rgba(15, 23, 42, 0.45);
+            }
+            .cths-daily-chip {
+                padding: 3px 9px;
+                border-radius: 999px;
+                border: 1px solid rgba(148, 163, 184, 0.4);
+                background: rgba(30, 41, 59, 0.75);
+                color: #cbd5e1;
+                font-size: 11px;
+                font-weight: 600;
+                cursor: pointer;
+                touch-action: manipulation;
+            }
+            .cths-daily-chip.done {
+                border-color: rgba(34, 197, 94, 0.65);
+                background: rgba(20, 83, 45, 0.65);
+                color: #86efac;
+            }
+            .cths-key-ready {
+                font-size: 10px;
+                font-weight: 700;
+                padding: 1px 5px;
+                border-radius: 4px;
+                background: rgba(34, 197, 94, 0.22);
+                color: #4ade80;
+                margin-left: 3px;
+            }
+            .cths-key-locked {
+                font-size: 10px;
+                font-weight: 600;
+                padding: 1px 5px;
+                border-radius: 4px;
+                background: rgba(100, 116, 139, 0.24);
+                color: #94a3b8;
+                margin-left: 3px;
+            }
+            .cths-nearby-row.cths-row-locked { opacity: 0.55; }
+            .items-layer .ct-item[data-cths-locked="yes"] {
+                opacity: 0.42 !important;
+                filter: grayscale(0.55) !important;
+            }
+            .items-layer .ct-item[data-cths-locked="yes"]::after { display: none !important; }
+            .items-layer .ct-item[data-cths-locked="yes"]::before {
+                content: "🔒";
+                position: absolute;
+                top: -6px;
+                right: -6px;
+                font-size: 10px;
+                line-height: 1;
+                z-index: 30;
+                pointer-events: none;
+            }
+            .items-layer .ct-item[data-cths-unlockable="yes"] img {
+                filter: drop-shadow(0 0 8px rgba(74, 222, 128, 0.7)) !important;
+            }
             /* === WORD FIXER VISUAL MOVE GUIDE (100% visual-only, zero automation) === */
             .cths-wf-sep { opacity: 0.55; margin: 0 4px; }
             .cths-wf-step { color: #e0f2fe; font-weight: 600; font-size: 13px; }
@@ -6664,8 +7329,8 @@
                 [data-cths-npc]::before {
                     content: "";
                     position: absolute;
-                    top: 50%;
-                    left: 50%;
+                    top: var(--cths-npc-cy, 50%);
+                    left: var(--cths-npc-cx, 50%);
                     width: 30px;
                     height: 30px;
                     box-sizing: border-box;
