@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.16.2
+// @version      1.17.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.16.2';
+    const SCRIPT_VERSION = '1.17.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -2808,11 +2808,20 @@
         const elapsed = Date.now() - (state.lootWave.lastSpawnTs || Date.now());
         const mins = elapsed / 60000;
         const drops = state.lootWave.sessionDrops || 0;
+        const isMob = typeof window !== 'undefined' && window.innerWidth <= 784;
         let nextState = 'active';
-        let nextText = `⏱️ ${formatWaveDuration(elapsed)} · ${drops} drop${drops === 1 ? '' : 's'}`;
+        let nextText = isMob
+            ? `⏱️ ${formatWaveDuration(elapsed)} · ${drops}`
+            : `⏱️ ${formatWaveDuration(elapsed)} · ${drops} drop${drops === 1 ? '' : 's'}`;
         if (mins >= 10) {
             nextState = 'dry';
-            nextText = `⏱️ Dry ${Math.floor(mins)}m+ — pause lap · ${drops}`;
+            const hrs = Math.floor(mins / 60);
+            const span = hrs >= 24
+                ? `${Math.floor(hrs / 24)}d+`
+                : (hrs >= 1 ? `${hrs}h+` : `${Math.floor(mins)}m+`);
+            nextText = isMob
+                ? `⏱️ Dry ${span} · ${drops}`
+                : `⏱️ Dry ${span} — pause lap · ${drops}`;
         } else if (mins >= 5) {
             nextState = 'slow';
         }
@@ -2925,7 +2934,10 @@
         }
         const cl = ensureDailyFresh();
         const done = countDailyComplete(cl);
-        const nextText = `Daily (${done}/5) · ${getTctCountdownText()} ${state.dailyOpen ? '▴' : '▾'}`;
+        const isMob = typeof window !== 'undefined' && window.innerWidth <= 784;
+        const nextText = isMob
+            ? `Daily (${done}/5) ${state.dailyOpen ? '▴' : '▾'}`
+            : `Daily (${done}/5) · ${getTctCountdownText()} ${state.dailyOpen ? '▴' : '▾'}`;
         if (btn.textContent !== nextText) btn.textContent = nextText;
     }
 
@@ -2939,13 +2951,16 @@
         }
         const cl = ensureDailyFresh();
         bar.style.display = 'flex';
+        const isMob = typeof window !== 'undefined' && window.innerWidth <= 784;
+        const tctSpan = isMob ? `<span class="cths-daily-tct">Resets in ${getTctCountdownText()}</span>` : '';
         bar.innerHTML = [
+            tctSpan,
             `<button type="button" class="cths-daily-chip ${cl.santa ? 'done' : ''}" data-daily="santa">${cl.santa ? '✓' : '○'} Santa</button>`,
             `<button type="button" class="cths-daily-chip ${cl.rudolph ? 'done' : ''}" data-daily="rudolph">${cl.rudolph ? '✓' : '○'} Rudolph</button>`,
             `<button type="button" class="cths-daily-chip ${cl.wheel ? 'done' : ''}" data-daily="wheel">${cl.wheel ? '✓' : '○'} Wheel</button>`,
             `<button type="button" class="cths-daily-chip ${cl.present ? 'done' : ''}" data-daily="present">${cl.present ? '✓' : '○'} Present</button>`,
             `<button type="button" class="cths-daily-chip ${cl.minigames >= 5 ? 'done' : ''}" data-daily="minigames">🎮 ${cl.minigames}/5</button>`
-        ].join('');
+        ].filter(Boolean).join('');
     }
 
     // --- C. Key-to-Chest Smart Matcher ---
@@ -5022,8 +5037,12 @@
         if (startMobCollapsed) hud.classList.add('cths-mob-collapsed');
         hud.innerHTML = `
             <div class="cths-hud-header">
-                <div class="cths-hud-title">CT Helper <span class="cths-badge">Smooth v${SCRIPT_VERSION}</span></div>
                 <button type="button" id="cths-mob-toggle" class="cths-mob-toggle" aria-label="Expand or collapse controls">${startMobCollapsed ? '▾' : '▴'}</button>
+                <div class="cths-hud-title">CT Helper <span class="cths-badge">Smooth v${SCRIPT_VERSION}</span></div>
+                <div class="cths-mob-quick">
+                    <button type="button" id="cths-mob-atlas" class="cths-mob-qbtn" aria-label="Open Explorer Map">🗺️</button>
+                    <button type="button" id="cths-mob-settings" class="cths-mob-qbtn" aria-label="Open Settings">⚙️</button>
+                </div>
                 <div class="cths-hud-controls">
                     <button type="button" id="toggleNav" class="cths-btn" title="Smart Prompt Navigator &amp; Compass">🧭</button>
                     <button type="button" id="toggleCompactPrompt" class="cths-btn" title="Compact Prompt / Status Panel">🗜️</button>
@@ -5047,9 +5066,11 @@
                     <button type="submit" class="cths-wp-go">Go</button>
                     <button type="button" id="cths-wp-clear" class="cths-wp-clear" title="Clear waypoint">✕</button>
                 </form>
-                <button type="button" id="cths-loot-wave-pill" class="cths-loot-wave-pill" data-state="active" title="Click to reset Loot Wave lap timer">⏱️ 0m 00s · 0 drops</button>
-                <button type="button" id="cths-daily-toggle" class="cths-log-toggle">Daily (0/5) · --:-- TCT ▾</button>
-                <button type="button" id="cths-log-toggle" class="cths-log-toggle">Log (0) ▾</button>
+                <div class="cths-status-pills">
+                    <button type="button" id="cths-loot-wave-pill" class="cths-loot-wave-pill" data-state="active" title="Click to reset Loot Wave lap timer">⏱️ 0m 00s · 0 drops</button>
+                    <button type="button" id="cths-daily-toggle" class="cths-log-toggle">Daily (0/5) · --:-- TCT ▾</button>
+                    <button type="button" id="cths-log-toggle" class="cths-log-toggle">Log (0) ▾</button>
+                </div>
             </div>
             <div id="cths-daily-bar" class="cths-daily-bar" style="display:none;"></div>
             <div id="cths-prompt-log" class="cths-prompt-log" style="display:none;"></div>
@@ -5068,12 +5089,22 @@
         container.insertBefore(hud, container.firstChild ? container.firstChild.nextSibling : null);
 
         const mobToggleBtn = hud.querySelector('#cths-mob-toggle');
-        if (mobToggleBtn) {
-            mobToggleBtn.addEventListener('click', () => {
-                const collapsed = hud.classList.toggle('cths-mob-collapsed');
-                mobToggleBtn.textContent = collapsed ? '▾' : '▴';
-            });
-        }
+        const toggleMobDrawer = () => {
+            const collapsed = hud.classList.toggle('cths-mob-collapsed');
+            if (mobToggleBtn) mobToggleBtn.textContent = collapsed ? '▾' : '▴';
+        };
+        if (mobToggleBtn) mobToggleBtn.addEventListener('click', toggleMobDrawer);
+        hud.querySelector('.cths-hud-title')?.addEventListener('click', () => {
+            if (window.innerWidth <= 784) toggleMobDrawer();
+        });
+        hud.querySelector('#cths-mob-atlas')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openAtlasModal();
+        });
+        hud.querySelector('#cths-mob-settings')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openSettingsModal();
+        });
 
         hud.querySelector('.cths-hud-controls').addEventListener('click', (e) => {
             const btn = e.target.closest('button');
@@ -5273,12 +5304,15 @@
             return;
         }
         const rect = container.getBoundingClientRect();
-        const w = rect.width || (window.innerWidth <= 784 ? 88 : 116);
-        const h = rect.height || (window.innerWidth <= 784 ? 88 : 116);
+        const isMob = window.innerWidth <= 784;
+        const w = rect.width || (isMob ? 92 : 116);
+        const h = rect.height || (isMob ? 92 : 116);
         const maxL = Math.max(8, window.innerWidth - w - 8);
-        const maxT = Math.max(8, window.innerHeight - h - 8);
+        const minT = isMob ? 48 : 8;
+        const bottomSafe = isMob ? 72 : 8;
+        const maxT = Math.max(minT, window.innerHeight - h - bottomSafe);
         const cl = Math.max(8, Math.min(maxL, pos.left));
-        const ct = Math.max(8, Math.min(maxT, pos.top));
+        const ct = Math.max(minT, Math.min(maxT, pos.top));
         container.style.setProperty('left', `${Math.round(cl)}px`, 'important');
         container.style.setProperty('top', `${Math.round(ct)}px`, 'important');
         container.style.setProperty('bottom', 'auto', 'important');
@@ -5412,12 +5446,15 @@
             e.preventDefault();
             if (isMoveDragging) {
                 const rect = container.getBoundingClientRect();
-                const w = rect.width || (window.innerWidth <= 784 ? 88 : 116);
-                const h = rect.height || (window.innerWidth <= 784 ? 88 : 116);
+                const isMob = window.innerWidth <= 784;
+                const w = rect.width || (isMob ? 92 : 116);
+                const h = rect.height || (isMob ? 92 : 116);
                 const maxL = Math.max(8, window.innerWidth - w - 8);
-                const maxT = Math.max(8, window.innerHeight - h - 8);
+                const minT = isMob ? 48 : 8;
+                const bottomSafe = isMob ? 72 : 8;
+                const maxT = Math.max(minT, window.innerHeight - h - bottomSafe);
                 const left = Math.max(8, Math.min(maxL, e.clientX - moveOffsetX));
-                const top = Math.max(8, Math.min(maxT, e.clientY - moveOffsetY));
+                const top = Math.max(minT, Math.min(maxT, e.clientY - moveOffsetY));
                 container.style.setProperty('left', `${Math.round(left)}px`, 'important');
                 container.style.setProperty('top', `${Math.round(top)}px`, 'important');
                 container.style.setProperty('bottom', 'auto', 'important');
@@ -7987,13 +8024,26 @@
                 .wb-extended.wb-extended-fog .wb_fog.bottom { top: 525px; left: 0; width: 784px; height: 75px; }
             }
             @media screen and (max-width: 784px) {
-                .wb-extended #ct-wrap .user-map-container { width: 100% !important; }
-                .wb-extended #ct-wrap .map-overview { width: 384px !important; height: 385px !important; top: -27px; }
+                .wb-extended #ct-wrap .user-map-container {
+                    width: 100% !important;
+                    background: #0f172a !important;
+                    border-radius: 10px !important;
+                    overflow: hidden !important;
+                    display: flex !important;
+                    justify-content: center !important;
+                }
+                .wb-extended #ct-wrap .map-overview {
+                    width: min(100%, 384px) !important;
+                    height: 385px !important;
+                    top: 0 !important;
+                    margin: 0 auto !important;
+                    overflow: hidden !important;
+                }
                 .wb-extended #ct-wrap .map-overview #world { top: 122px; left: 122px; zoom: 67%; }
-                .wb-extended.wb-extended-fog .wb_fog.left { width: 21px; top: -27px; left: -1px; height: 384px; }
-                .wb-extended.wb-extended-fog .wb_fog.right { width: 21px; top: -6.5px; left: 364px; height: 344px; }
-                .wb-extended.wb-extended-fog .wb_fog.top { width: 385px; height: 21px; top: -27px; left: 0; }
-                .wb-extended.wb-extended-fog .wb_fog.bottom { top: 337px; left: 0; width: 385px; height: 21px; }
+                .wb-extended.wb-extended-fog .wb_fog.left { width: 21px; top: 0; left: 0; height: 100%; }
+                .wb-extended.wb-extended-fog .wb_fog.right { width: 21px; top: 0; right: 0; left: auto; height: 100%; }
+                .wb-extended.wb-extended-fog .wb_fog.top { width: 100%; height: 21px; top: 0; left: 0; }
+                .wb-extended.wb-extended-fog .wb_fog.bottom { bottom: 0; top: auto; left: 0; width: 100%; height: 21px; }
             }
 
             /* === VIRTUAL JOYSTICK === */
@@ -8649,7 +8699,10 @@
             }
 
             /* === MOBILE & TORNPDA TOUCH OPTIMIZATIONS (Strictly <= 784px; Desktop untouched) === */
-            .cths-mob-toggle { display: none; }
+            .cths-mob-toggle,
+            .cths-mob-quick { display: none; }
+            .cths-status-pills { display: contents; }
+            .cths-daily-tct { font-size: 10.5px; font-weight: 600; color: #94a3b8; width: 100%; padding: 0 2px 2px; }
             .cths-btn,
             .cths-poi-chip,
             .cths-nearby-row,
@@ -8712,6 +8765,8 @@
                     order: 4 !important;
                     max-width: 100% !important;
                     box-sizing: border-box !important;
+                    padding: 8px 6px !important;
+                    margin-top: 2px !important;
                 }
 
                 /* 3. Sticky compact mobile HUD above the map */
@@ -8720,53 +8775,82 @@
                     position: sticky !important;
                     top: 0 !important;
                     z-index: 250 !important;
-                    border-radius: 8px;
+                    border-radius: 0 0 10px 10px !important;
                     margin-bottom: 6px;
                     max-width: 100% !important;
                     box-sizing: border-box !important;
+                    background: #141923 !important;
+                    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55) !important;
                 }
                 .cths-hud-header {
-                    padding: 4px 8px;
-                    gap: 4px;
-                }
-                .cths-hud-title {
-                    font-size: 12.5px;
-                    flex: 1 1 auto;
-                    min-width: 0;
+                    padding: 5px 8px;
+                    gap: 6px;
+                    flex-wrap: wrap;
+                    justify-content: flex-start;
                 }
                 .cths-mob-toggle {
+                    order: -1;
                     display: inline-flex;
                     align-items: center;
                     justify-content: center;
-                    width: 26px;
-                    height: 24px;
-                    border: 1px solid rgba(255, 255, 255, 0.22);
-                    border-radius: 5px;
-                    background: rgba(255, 255, 255, 0.1);
-                    color: #f8fafc;
-                    font-size: 12px;
+                    width: 28px;
+                    height: 28px;
+                    border: 1px solid rgba(56, 189, 248, 0.35);
+                    border-radius: 6px;
+                    background: rgba(56, 189, 248, 0.14);
+                    color: #38bdf8;
+                    font-size: 13px;
                     cursor: pointer;
                     flex: 0 0 auto;
                     touch-action: manipulation;
                 }
+                .cths-hud-title {
+                    font-size: 13px;
+                    flex: 0 1 auto;
+                    min-width: 0;
+                    cursor: pointer;
+                    touch-action: manipulation;
+                }
+                .cths-mob-quick {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    flex: 0 0 auto;
+                }
+                .cths-mob-qbtn {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    width: 28px;
+                    height: 28px;
+                    border: 1px solid rgba(255, 255, 255, 0.18);
+                    border-radius: 6px;
+                    background: rgba(255, 255, 255, 0.08);
+                    color: #f8fafc;
+                    font-size: 14px;
+                    line-height: 1;
+                    padding: 0;
+                    cursor: pointer;
+                    touch-action: manipulation;
+                }
                 .cths-hud-controls {
+                    display: grid !important;
+                    grid-template-columns: repeat(6, 1fr);
                     width: 100%;
-                    justify-content: flex-start;
-                    flex-wrap: wrap;
-                    gap: 3px;
-                    padding: 2px 0 0;
+                    gap: 5px;
+                    padding: 4px 0 2px;
                 }
                 .cths-btn {
-                    flex: 0 0 auto;
-                    width: 26px;
-                    min-width: 26px;
-                    height: 25px;
-                    font-size: 13px;
+                    width: 100% !important;
+                    min-width: 0 !important;
+                    height: 32px !important;
+                    font-size: 15px !important;
                     padding: 0;
-                    border-radius: 5px;
+                    border-radius: 7px !important;
                 }
                 #cths-hud.cths-mob-collapsed .cths-hud-controls,
                 #cths-hud.cths-mob-collapsed .cths-nav-toolbar,
+                #cths-hud.cths-mob-collapsed #cths-daily-bar,
                 #cths-hud.cths-mob-collapsed #cths-prompt-log {
                     display: none !important;
                 }
@@ -8777,11 +8861,29 @@
                 .cths-nav-toolbar {
                     padding: 6px 8px;
                     gap: 6px;
+                    flex-direction: column;
+                    align-items: stretch;
                 }
                 .cths-wp-form {
+                    width: 100%;
                     flex: 1 1 auto;
                     min-width: 0;
                     gap: 5px;
+                }
+                .cths-status-pills {
+                    display: flex !important;
+                    align-items: center;
+                    gap: 5px;
+                    width: 100%;
+                    overflow-x: auto;
+                    flex-wrap: nowrap;
+                    scrollbar-width: none;
+                    -webkit-overflow-scrolling: touch;
+                }
+                .cths-status-pills::-webkit-scrollbar { display: none; }
+                .cths-status-pills > * {
+                    flex: 0 0 auto;
+                    white-space: nowrap;
                 }
                 .cths-wp-lbl { display: none; }
                 .cths-wp-input {
@@ -8792,10 +8894,12 @@
                     padding: 5px 8px;
                 }
                 .cths-wp-form button,
-                #cths-log-toggle {
-                    min-height: 32px;
-                    padding: 4px 10px;
-                    font-size: 12px;
+                #cths-log-toggle,
+                #cths-daily-toggle,
+                #cths-loot-wave-pill {
+                    min-height: 30px;
+                    padding: 4px 9px;
+                    font-size: 11.5px;
                 }
                 .cths-poi-chips {
                     flex-wrap: nowrap !important;
@@ -8874,50 +8978,55 @@
                     transform-origin: top right;
                 }
                 html.cths-compact-prompt .cths-prompt-col {
-                    height: 32px !important;
-                    min-height: 32px !important;
-                    max-height: 32px !important;
+                    margin-top: 2px !important;
+                    height: 28px !important;
+                    min-height: 28px !important;
+                    max-height: 28px !important;
+                    display: flex !important;
+                    align-items: center !important;
+                    justify-content: flex-end !important;
                 }
                 html.cths-compact-prompt #christmastownroot .status-area-container,
                 html.cths-compact-prompt #christmastownroot .status-area,
                 html.cths-compact-prompt #christmastownroot [class*="statusArea"] {
-                    height: 32px !important;
-                    min-height: 32px !important;
-                    max-height: 32px !important;
+                    height: 28px !important;
+                    min-height: 28px !important;
+                    max-height: 28px !important;
+                    width: 100% !important;
                 }
 
-                /* 4. Compact Virtual Joystick floating cleanly over bottom-left of map (above prompt & chat bar) */
+                /* 4. Compact Virtual Joystick floating cleanly above bottom nav bar & safe area */
                 .cths-joystick {
-                    bottom: 138px !important;
-                    left: 12px !important;
-                    width: 88px !important;
-                    height: 88px !important;
+                    bottom: 92px !important;
+                    left: 16px !important;
+                    width: 92px !important;
+                    height: 92px !important;
                     transform-origin: bottom left !important;
                 }
                 .cths-joystick.cths-open {
-                    opacity: 0.72;
+                    opacity: 0.78;
                 }
                 .cths-joystick.cths-open.cths-dragging {
                     opacity: 1;
                 }
                 .cths-joy-base {
-                    width: 84px;
-                    height: 84px;
+                    width: 88px;
+                    height: 88px;
                 }
                 .cths-joy-stick {
-                    width: 36px;
-                    height: 36px;
-                    top: 22px;
-                    left: 22px;
+                    width: 38px;
+                    height: 38px;
+                    top: 23px;
+                    left: 23px;
                 }
                 .cths-joy-ind {
                     width: 9px;
                     height: 9px;
                 }
-                .cths-joy-up { top: 6px; left: 35.5px; }
-                .cths-joy-down { bottom: 6px; left: 35.5px; }
-                .cths-joy-left { left: 6px; top: 35.5px; }
-                .cths-joy-right { right: 6px; top: 35.5px; }
+                .cths-joy-up { top: 6px; left: 37.5px; }
+                .cths-joy-down { bottom: 6px; left: 37.5px; }
+                .cths-joy-left { left: 6px; top: 37.5px; }
+                .cths-joy-right { right: 6px; top: 37.5px; }
                 .cths-chest-panel {
                     top: auto;
                     right: auto;
@@ -9354,9 +9463,10 @@
             const playerEl = getLocalPlayerEl(world);
             if (!playerEl) return;
             const pRect = playerEl.getBoundingClientRect();
-            const ts = state.tileSize || 30;
-            const dx = Math.round((e.clientX - (pRect.left + pRect.width / 2)) / ts);
-            const dy = Math.round(((pRect.top + pRect.height / 2) - e.clientY) / ts);
+            const zoomFactor = (window.innerWidth <= 784 && isToggleOn('wb_ct_ex_on')) ? 0.67 : 1;
+            const effectiveTs = (state.tileSize || 30) * zoomFactor;
+            const dx = Math.round((e.clientX - (pRect.left + pRect.width / 2)) / effectiveTs);
+            const dy = Math.round(((pRect.top + pRect.height / 2) - e.clientY) / effectiveTs);
             if (dx === 0 && dy === 0) return;
             e.preventDefault();
             e.stopPropagation();
