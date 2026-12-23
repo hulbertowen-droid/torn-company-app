@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.14.2
+// @version      1.14.3
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.14.2';
+    const SCRIPT_VERSION = '1.14.3';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -401,8 +401,11 @@
     }
 
     const POI_HIGH_RX = /\b(dvd|key|keys|chest|gift|present|snowglobe|globe|note|letter|paper|code|combo|lever|switch|button|console|computer|monitor|terminal|elf|santa|rudolph|reindeer|penguin|tape|badge|card|id|item|tool|document|file|clue|coupon|scroll|book|map|phone|radio)\b/i;
-    const POI_MED_RX = /\b(doors?|gates?|stairs?|staircase|hole|vents?|portal|teleporter|cave|bridge|hallway|corridor|passage|exit|entrance|ladder|arch|tunnel|window|alley|road|path|control\s+room|throne\s+room|room|office|chamber|vault|lab|garage|museum|basement|attic)\b/i;
+    const POI_MED_RX = /\b(doors?|gates?|stairs?|staircase|hole|vents?|portal|teleporter|cave|bridge|passage|exit|entrance|ladder|tunnel|control\s+room|throne\s+room|office|chamber|vault|lab|garage|museum|basement|attic|workshop|house|cabin|shop|shack|shed|tent)\b/i;
     const POI_LOW_RX = /\b(vomit|trail|smell|odor|noise|sound|drone|blood|puddle|stain|shadow|smoke|fog|wind|draft|mess|trash|garbage|debris)\b/i;
+    const AMBIENT_WALK_RX = /^(?:as\s+)?you\s+(?:walk|are\s+walking|continue|stroll|wander|head|step|move|pass|trudge)\s+(?:along|down|up|across|through|by|past)\b/i;
+    const AMBIENT_SCENERY_RX = /\b(?:snow\s+falls?|snow\s+drifts?|wind\s+blows?|cold\s+breeze|chilly\s+air|quiet\s+street|frost[- ]tipped\s+leaves?)\b/i;
+    const FRAGMENT_WORD_RX = /^(?:as|you|we|they|your|it|its|this|that|there|here|walk|walking|walked|are|is|was|were|be|been|being|continue|continues|continuing|head|heading|move|moving|step|stepping|stroll|strolling|wander|wandering|go|going|look|looking|find|spot|see|notice|feel|hear|pass|passing|trudge|trudging|along|down|up|over|across|through|into|onto|toward|towards|around|by|past|from|for|with|at|in|on|of|to|the|a|an|some|and|or|but|very|quite|just|still|now|then|drifts?|blows?|falls?|cold|warm|quiet|road|path|street|alley|breeze|snow|wind|air|clue|leaves?|ground)$/i;
 
     function scorePoiText(clause) {
         if (POI_HIGH_RX.test(clause)) return { priority: 3, kind: 'obj', icon: '⭐' };
@@ -412,7 +415,12 @@
     }
 
     function shortPoiLabel(clause) {
-        let cleaned = clause
+        let cleaned = String(clause || '').trim();
+        // If a movement intro leads into a perception phrase ("As you walk along the road you see a golden door"), start from the sighting
+        cleaned = cleaned.replace(/^(?:as\s+)?(?:you|we|they)\s+(?:walk|are\s+walking|walking|continue|head|move|step|stroll|wander|go|going|pass|trudge)\b.*?\b(?:you\s+(?:think\s+you\s+)?(?:see|spot|notice|find|hear|feel)|there\s+(?:is|are))\b/i, ' ');
+        // Strip leading pronouns and movement/perception filler
+        cleaned = cleaned.replace(/^(?:as\s+)?(?:you|we|they)\s+(?:are\s+)?(?:walk|walking|continue|head|move|step|stroll|wander|go|going|look|looking|find|spot|see|notice|feel|hear|pass|trudge)(?:\s+(?:along|down|up|over|across|through|into|onto|toward|towards|around|by|past))?\b/i, ' ');
+        cleaned = cleaned
             .replace(/\b(you think you spot|you spot|you see|you notice|there is|there are|leads?|leading|appears? to be|seems? to be|can be seen|to the|in the|on the|toward the|towards the)\b/gi, ' ')
             .replace(/\b(north-?east|north-?west|south-?east|south-?west|northward|southward|eastward|westward|northern|southern|eastern|western|north|south|east|west)\b/gi, ' ')
             .replace(/\b(a|an|the|some|very|quite|interesting)\b/gi, ' ')
@@ -420,12 +428,12 @@
             .trim();
         // Keep clean concise noun phrases (e.g. "control room for flower misting system" -> "Control Room")
         cleaned = cleaned.replace(/\b(for|with|from)\b.*$/i, '').trim();
-        // Strip leading/trailing stop-words
+        // Strip leading/trailing stop-words & punctuation
         cleaned = cleaned
-            .replace(/^(is|are|was|were|and|or|to|of|in|at|on|by|for|,)+\s+/gi, '')
-            .replace(/\s+(is|are|was|were|and|or|to|of|in|at|on|by|for|,)+$/gi, '')
+            .replace(/^(is|are|was|were|and|or|to|of|in|at|on|by|for|along|down|up|across|through|past|,)+\s+/gi, '')
+            .replace(/\s+(is|are|was|were|and|or|to|of|in|at|on|by|for|along|down|up|across|through|past|,)+$/gi, '')
             .trim();
-        if (!cleaned) return 'Clue';
+        if (!cleaned) return null;
         // Truncate ONLY on whole word boundaries (never mid-word)
         const words = cleaned.split(/\s+/);
         const kept = [];
@@ -436,8 +444,10 @@
             kept.push(w);
             len += w.length + 1;
         }
-        const result = kept.join(' ').replace(/\s+(is|are|was|were|and|or|to|of|in|at|on|by|for)$/i, '').trim();
-        if (!result) return 'Clue';
+        const result = kept.join(' ').replace(/\s+(is|are|was|were|and|or|to|of|in|at|on|by|for|along|down|up|across|through|past)$/i, '').trim();
+        if (!result || result.toLowerCase() === 'clue') return null;
+        const resultWords = result.split(/\s+/).map((w) => w.replace(/[^a-z0-9'-]/gi, '')).filter(Boolean);
+        if (!resultWords.length || resultWords.every((w) => FRAGMENT_WORD_RX.test(w))) return null;
         return result.split(' ').map((w) => w.length <= 3 && w === w.toUpperCase() ? w : (w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
     }
 
@@ -474,6 +484,13 @@
                 }
                 if (!dirs.length) continue;
 
+                // Reject ambient walking/scenery narration unless the clause also contains a concrete objective, exit, coordinate, or code
+                const hasConcretePoi = POI_HIGH_RX.test(clause) || POI_MED_RX.test(clause);
+                const hasCoordOrCode = /(?<!\d)-?\d{1,3}\s*,\s*-?\d{1,3}(?!\d)/.test(clause) || /\b(?:code|combo|password|passphrase|pin)\b/i.test(clause);
+                if ((AMBIENT_WALK_RX.test(clause) || AMBIENT_SCENERY_RX.test(clause)) && !hasConcretePoi && !hasCoordOrCode) {
+                    continue;
+                }
+
                 // Check if this clause OR a trailing directionless modifier clause (e.g., ", guarded by Police Navidad officers") flags it as guarded
                 const nextClause = clauses[ci + 1] || '';
                 const nextHasDir = nextClause ? (dirWordRx.lastIndex = 0, dirWordRx.test(nextClause)) : false;
@@ -481,6 +498,7 @@
 
                 if (isGuarded) {
                     const label = shortPoiLabel(clause);
+                    if (!label) continue;
                     pois.push({
                         label: `Guarded ${label}`.trim(),
                         icon: '🚫',
@@ -498,6 +516,7 @@
 
                 const { priority, kind, icon } = scorePoiText(clause);
                 const label = shortPoiLabel(clause);
+                if (!label) continue;
                 pois.push({
                     label,
                     icon,
