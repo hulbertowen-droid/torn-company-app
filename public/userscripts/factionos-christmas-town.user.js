@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.17.2
+// @version      1.17.3
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.17.2';
+    const SCRIPT_VERSION = '1.17.3';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -7190,8 +7190,9 @@
                 50% { opacity: 0.55; }
             }
             @keyframes cths-panel-reveal {
-                from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.985); }
-                to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+                /* Opacity-only reveal: NEVER put transform on minigame wrappers (creates a position:fixed containing block that breaks Word Fixer dragging!) */
+                from { opacity: 0; }
+                to { opacity: 1; }
             }
             @keyframes cths-banner-slide {
                 from { opacity: 0; transform: translate3d(0, -4px, 0); }
@@ -7295,7 +7296,7 @@
             }
             html.cths-smooth-on #christmastownroot [class*="santaMessageWrapper"],
             html.cths-smooth-on #christmastownroot [class*="ctMiniGameWrapper"] {
-                animation: cths-panel-reveal 220ms var(--cths-ease) both;
+                animation: cths-panel-reveal 220ms var(--cths-ease);
             }
             html.cths-smooth-on #cths-guidance-banner.cths-open,
             html.cths-smooth-on #cths-daily-bar,
