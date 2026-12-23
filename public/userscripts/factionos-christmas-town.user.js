@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.16.1
+// @version      1.16.2
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.16.1';
+    const SCRIPT_VERSION = '1.16.2';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -6133,15 +6133,43 @@
             }
         }
 
-        const filters = { sprites: true, visited: true, gift: true, chest: true, key: true };
+        const filters = { sprites: true, visited: true, dimUnwalked: true, frontier: true, gift: true, chest: true, key: true };
         const view = { cx: 0, cy: 0, tilePx: 10 };
         let selectedTile = null;
         let hoverTile = null;
         let rafId = 0;
         let closed = false;
+        let bakeTimer = 0;
         const imgCache = new Map(); // url -> { img, ok, err }
-        let sortedCache = { mapName: '', size: -1, list: [] };
         let pendingImgLoads = 0;
+        let layerCache = { key: '', data: null };
+        let baked = {
+            key: '',
+            bounds: { minX: -15, maxX: 15, minY: -15, maxY: 15 },
+            scale: 10,
+            spriteCanvas: null,
+            schematicCanvas: null,
+            dimMaskCanvas: null,
+            visitedMaskCanvas: null,
+            maskKey: ''
+        };
+
+        const createOffscreen = (w, h) => {
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(w));
+            c.height = Math.max(1, Math.round(h));
+            return c;
+        };
+
+        const scheduleRebake = () => {
+            if (closed || bakeTimer) return;
+            bakeTimer = setTimeout(() => {
+                bakeTimer = 0;
+                if (closed) return;
+                baked.key = ''; // force rebake with newly loaded sprites
+                scheduleDraw();
+            }, 140);
+        };
 
         const getOrLoadImg = (src) => {
             let entry = imgCache.get(src);
@@ -6155,7 +6183,7 @@
             img.onload = () => {
                 entry.ok = true;
                 pendingImgLoads = Math.max(0, pendingImgLoads - 1);
-                if (!closed) scheduleDraw();
+                scheduleRebake();
             };
             img.onerror = () => {
                 entry.err = true;
@@ -6163,19 +6191,6 @@
             };
             img.src = src;
             return entry;
-        };
-
-        const getSortedSprites = (mName) => {
-            const tmCache = state.tileMemoryMaps.get(mName);
-            if (!tmCache || !tmCache.size) return [];
-            if (sortedCache.mapName === mName && sortedCache.size === tmCache.size) {
-                return sortedCache.list;
-            }
-            const list = Array.from(tmCache.values())
-                .filter((r) => r && r.imgSrc)
-                .sort((a, b) => ((Number(a.zBucket) || 0) - (Number(b.zBucket) || 0)) || ((Number(a.order) || 0) - (Number(b.order) || 0)));
-            sortedCache = { mapName: mName, size: tmCache.size, list };
-            return list;
         };
 
         const modal = document.createElement('div');
@@ -6195,16 +6210,19 @@
                         <button type="button" id="cths-atlas-zoom-out" class="cths-btn-mini" title="Zoom out">－</button>
                         <button type="button" id="cths-atlas-fit" class="cths-btn-mini" title="Fit whole explored map">Fit</button>
                         <button type="button" id="cths-atlas-me" class="cths-btn-mini" title="Center on player">Me</button>
+                        <button type="button" id="cths-atlas-next" class="cths-btn-mini" title="Jump to nearest unexplored edge">Next?</button>
                         <button type="button" id="cths-atlas-close" class="cths-modal-x" aria-label="Close map">✕</button>
                     </div>
                 </div>
                 <div class="cths-atlas-filters">
                     <button type="button" class="cths-atlas-chip active" data-f="sprites"><span class="cths-dot cths-dot-seen"></span>Real Map</button>
                     <button type="button" class="cths-atlas-chip active" data-f="visited"><span class="cths-dot cths-dot-visited"></span>Walked</button>
-                    <button type="button" class="cths-atlas-chip active" data-f="gift"><span class="cths-dot cths-dot-gift"></span>Mystery Loot</button>
+                    <button type="button" class="cths-atlas-chip active" data-f="dimUnwalked"><span class="cths-dot cths-dot-dim"></span>Not Walked</button>
+                    <button type="button" class="cths-atlas-chip active" data-f="frontier"><span class="cths-dot cths-dot-edge"></span>Edges</button>
+                    <button type="button" class="cths-atlas-chip active" data-f="gift"><span class="cths-dot cths-dot-gift"></span>Loot</button>
                     <button type="button" class="cths-atlas-chip active" data-f="chest"><span class="cths-dot cths-dot-chest"></span>Chests</button>
                     <button type="button" class="cths-atlas-chip active" data-f="key"><span class="cths-dot cths-dot-key"></span>Keys</button>
-                    <span class="cths-atlas-hint-inline">Dark = Unexplored · Green = Walked</span>
+                    <span class="cths-atlas-hint-inline">Bright = Walked · Dim = Not Walked · Amber = Open Edge</span>
                 </div>
                 <div class="cths-atlas-canvas-wrap" id="cths-atlas-wrap">
                     <canvas id="cths-atlas-canvas" class="cths-atlas-canvas"></canvas>
@@ -6239,11 +6257,17 @@
             const atlasEntry = ensureAtlasMap(mName).entry;
             const visited = atlasEntry.visited;
             const loot = atlasEntry.loot;
-            const seen = new Map(); // "x,y" -> 'road' | 'solid' | 'door' | 'ground'
             const tmCache = state.tileMemoryMaps.get(mName);
+            const liveKey = mName === curMapName ? `${state.roadTiles.size}:${state.blockedTiles.size}:${state.doorTiles.size}:${state.walkableTiles.size}` : '';
+            const cKey = `${mName}|${tmCache ? tmCache.size : 0}|${visited.size}|${loot.size}|${liveKey}`;
+            if (layerCache.key === cKey && layerCache.data) return layerCache.data;
+
+            const seen = new Map(); // "x,y" -> 'road' | 'solid' | 'door' | 'ground'
             const ts = state.tileSize || 30;
+            const sprites = [];
             if (tmCache) {
                 for (const rec of tmCache.values()) {
+                    if (rec && rec.imgSrc) sprites.push(rec);
                     const cls = classifyTerrainObject(rec.imgSrc).classification;
                     const gx = Math.round(rec.left / ts);
                     const gy = Math.round(-rec.top / ts);
@@ -6260,6 +6284,7 @@
                         }
                     }
                 }
+                sprites.sort((a, b) => ((Number(a.zBucket) || 0) - (Number(b.zBucket) || 0)) || ((Number(a.order) || 0) - (Number(b.order) || 0)));
             }
             if (mName === curMapName) {
                 for (const k of state.roadTiles) if (!seen.has(k)) seen.set(k, 'road');
@@ -6267,10 +6292,7 @@
                 for (const k of state.doorTiles) seen.set(k, 'door');
                 for (const k of state.walkableTiles) if (!seen.has(k)) seen.set(k, 'ground');
             }
-            return { visited, seen, loot };
-        };
 
-        const computeBounds = (layers, mName) => {
             let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
             const touch = (x, y) => {
                 if (x < minX) minX = x;
@@ -6278,17 +6300,127 @@
                 if (y < minY) minY = y;
                 if (y > maxY) maxY = y;
             };
-            for (const k of layers.visited) { const [x, y] = k.split(',').map(Number); touch(x, y); }
-            for (const k of layers.seen.keys()) { const [x, y] = k.split(',').map(Number); touch(x, y); }
-            for (const it of layers.loot.values()) touch(it.x, it.y);
+            const visitedPts = [];
+            for (const k of visited) {
+                const [x, y] = k.split(',').map(Number);
+                visitedPts.push([x, y]);
+                touch(x, y);
+            }
+            const seenPts = [];
+            const frontier = []; // walkable mapped tiles adjacent to dark unexplored space!
+            for (const [k, kind] of seen.entries()) {
+                const [x, y] = k.split(',').map(Number);
+                seenPts.push([x, y, kind]);
+                touch(x, y);
+                if (kind !== 'solid') {
+                    if (!seen.has(`${x + 1},${y}`) || !seen.has(`${x - 1},${y}`) || !seen.has(`${x},${y + 1}`) || !seen.has(`${x},${y - 1}`)) {
+                        frontier.push([x, y]);
+                    }
+                }
+            }
+            for (const it of loot.values()) touch(it.x, it.y);
             if (mName === curMapName && state.playerPos) touch(state.playerPos.x, state.playerPos.y);
-            if (!Number.isFinite(minX)) return { minX: -15, maxX: 15, minY: -15, maxY: 15 };
-            return { minX, maxX, minY, maxY };
+            const bounds = Number.isFinite(minX) ? { minX, maxX, minY, maxY } : { minX: -15, maxX: 15, minY: -15, maxY: 15 };
+
+            const data = { visited, visitedPts, seen, seenPts, loot, sprites, frontier, bounds };
+            layerCache = { key: cKey, data };
+            return data;
+        };
+
+        const ensureBakedCanvases = (layers) => {
+            const b = layers.bounds;
+            const cols = Math.max(1, (b.maxX - b.minX) + 1);
+            const rows = Math.max(1, (b.maxY - b.minY) + 1);
+            const ts = state.tileSize || 30;
+            const scale = Math.max(4, Math.min(12, Math.floor(2400 / Math.max(cols, rows))));
+            const baseKey = `${selectedMap}|${layers.sprites.length}|${layers.seenPts.length}|${scale}|${b.minX},${b.maxY}`;
+            const maskKey = `${baseKey}|${layers.visitedPts.length}`;
+
+            if (baked.key !== baseKey) {
+                baked.key = baseKey;
+                baked.bounds = b;
+                baked.scale = scale;
+
+                // 1. Pre-bake real sprites ONCE onto offscreen canvas
+                const sc = createOffscreen(cols * scale, rows * scale);
+                const sctx = sc.getContext('2d');
+                if (sctx) {
+                    sctx.fillStyle = '#dde5ee';
+                    for (let i = 0; i < layers.seenPts.length; i++) {
+                        const [x, y] = layers.seenPts[i];
+                        sctx.fillRect((x - b.minX) * scale, (b.maxY - y) * scale, scale + 0.35, scale + 0.35);
+                    }
+                    for (let i = 0; i < layers.visitedPts.length; i++) {
+                        const [x, y] = layers.visitedPts[i];
+                        sctx.fillRect((x - b.minX) * scale, (b.maxY - y) * scale, scale + 0.35, scale + 0.35);
+                    }
+                    for (let i = 0; i < layers.sprites.length; i++) {
+                        const rec = layers.sprites[i];
+                        const dx = (rec.left / ts - b.minX) * scale;
+                        const dy = (b.maxY - (-rec.top / ts)) * scale;
+                        const dw = ((rec.width || ts) / ts) * scale;
+                        const dh = ((rec.height || ts) / ts) * scale;
+                        const entry = getOrLoadImg(rec.imgSrc);
+                        if (entry && entry.ok) {
+                            try { sctx.drawImage(entry.img, dx, dy, dw, dh); } catch (_) {}
+                        } else if (!entry || !entry.err) {
+                            const cls = classifyTerrainObject(rec.imgSrc).classification;
+                            sctx.fillStyle = cls === 'door' ? '#14b8a6' : (cls === 'solid' ? '#64748b' : (cls === 'road' ? '#94a3b8' : '#cbd5e1'));
+                            sctx.fillRect(dx, dy, Math.max(1, dw), Math.max(1, dh));
+                        }
+                    }
+                }
+                baked.spriteCanvas = sc;
+
+                // 2. Pre-bake tiny 1px-per-tile schematic canvas (instant fallback!)
+                const sh = createOffscreen(cols, rows);
+                const shCtx = sh.getContext('2d');
+                if (shCtx) {
+                    for (let i = 0; i < layers.seenPts.length; i++) {
+                        const [x, y, kind] = layers.seenPts[i];
+                        shCtx.fillStyle = kind === 'door' ? '#14b8a6' : (kind === 'solid' ? '#1e293b' : (kind === 'road' ? '#94a3b8' : '#475569'));
+                        shCtx.fillRect(x - b.minX, b.maxY - y, 1, 1);
+                    }
+                }
+                baked.schematicCanvas = sh;
+                baked.maskKey = '';
+            }
+
+            if (baked.maskKey !== maskKey) {
+                baked.maskKey = maskKey;
+                // 3. Pre-bake tiny 1px-per-tile unwalked dim mask (clears every walked tile so walked stays 100% BRIGHT!)
+                const dm = createOffscreen(cols, rows);
+                const dctx = dm.getContext('2d');
+                if (dctx) {
+                    dctx.fillStyle = 'rgba(8, 15, 32, 0.46)';
+                    for (let i = 0; i < layers.seenPts.length; i++) {
+                        const [x, y] = layers.seenPts[i];
+                        dctx.fillRect(x - b.minX, b.maxY - y, 1, 1);
+                    }
+                    for (let i = 0; i < layers.visitedPts.length; i++) {
+                        const [x, y] = layers.visitedPts[i];
+                        dctx.clearRect(x - b.minX, b.maxY - y, 1, 1);
+                    }
+                }
+                baked.dimMaskCanvas = dm;
+
+                // 4. Pre-bake tiny 1px-per-tile walked emerald mask
+                const vm = createOffscreen(cols, rows);
+                const vctx = vm.getContext('2d');
+                if (vctx) {
+                    vctx.fillStyle = 'rgba(16, 185, 129, 0.34)';
+                    for (let i = 0; i < layers.visitedPts.length; i++) {
+                        const [x, y] = layers.visitedPts[i];
+                        vctx.fillRect(x - b.minX, b.maxY - y, 1, 1);
+                    }
+                }
+                baked.visitedMaskCanvas = vm;
+            }
         };
 
         const fitView = () => {
             const layers = getMapLayers(selectedMap);
-            const b = computeBounds(layers, selectedMap);
+            const b = layers.bounds;
             const cw = wrap.clientWidth || 640;
             const ch = wrap.clientHeight || 420;
             const spanX = Math.max(8, (b.maxX - b.minX) + 6);
@@ -6296,6 +6428,32 @@
             view.cx = (b.minX + b.maxX) / 2;
             view.cy = (b.minY + b.maxY) / 2;
             view.tilePx = Math.max(2, Math.min(28, Math.min(cw / spanX, ch / spanY)));
+            scheduleDraw();
+        };
+
+        const jumpToNearestUnexplored = () => {
+            const layers = getMapLayers(selectedMap);
+            const candidates = layers.frontier.length ? layers.frontier : layers.seenPts.filter(([x, y, k]) => k !== 'solid' && !layers.visited.has(`${x},${y}`));
+            if (!candidates.length) {
+                infoEl.textContent = 'No open unexplored edges found on this map!';
+                return;
+            }
+            const refX = (selectedMap === curMapName && state.playerPos) ? state.playerPos.x : view.cx;
+            const refY = (selectedMap === curMapName && state.playerPos) ? state.playerPos.y : view.cy;
+            let best = null;
+            let bestD = Infinity;
+            for (let i = 0; i < candidates.length; i++) {
+                const [cx, cy] = candidates[i];
+                if (layers.visited.has(`${cx},${cy}`)) continue;
+                const d = Math.hypot(cx - refX, cy - refY);
+                if (d < bestD) { bestD = d; best = [cx, cy]; }
+            }
+            if (!best) best = candidates[0];
+            view.cx = best[0];
+            view.cy = best[1];
+            view.tilePx = Math.max(view.tilePx, 10);
+            selectedTile = { x: best[0], y: best[1] };
+            updateSelectedInfo();
             scheduleDraw();
         };
 
@@ -6372,75 +6530,48 @@
             }
             ctx.stroke();
 
-            // 1. Mapped terrain paper backing + Real Christmas Town sprite layer!
-            const ts = state.tileSize || 30;
-            const sprites = getSortedSprites(selectedMap);
-            if (filters.sprites) {
-                // Crisp snow/paper backing beneath every explored tile so transparent PNGs look just like Torn!
-                ctx.fillStyle = '#dde5ee';
-                for (const k of layers.seen.keys()) {
-                    const [x, y] = k.split(',').map(Number);
-                    if (x < leftW || x > rightW || y < botW || y > topW) continue;
-                    const { sx, sy } = worldToScreen(x, y, cw, ch);
-                    ctx.fillRect(sx - tp / 2, sy - tp / 2, tp + 0.4, tp + 0.4);
-                }
-                for (const k of layers.visited) {
-                    const [x, y] = k.split(',').map(Number);
-                    if (x < leftW || x > rightW || y < botW || y > topW) continue;
-                    const { sx, sy } = worldToScreen(x, y, cw, ch);
-                    ctx.fillRect(sx - tp / 2, sy - tp / 2, tp + 0.4, tp + 0.4);
-                }
+            // 1. ULTRA-FAST GPU BLIT of pre-baked map layer (1 drawImage call instead of 8,803!)
+            ensureBakedCanvases(layers);
+            const b = baked.bounds;
+            const blitX = cw / 2 + (b.minX - view.cx - 0.5) * tp;
+            const blitY = ch / 2 - (b.maxY - view.cy + 0.5) * tp;
+            const blitW = ((b.maxX - b.minX) + 1) * tp;
+            const blitH = ((b.maxY - b.minY) + 1) * tp;
 
-                // Draw actual cached Torn sprites in exact (zBucket, order) layering!
-                for (let i = 0; i < sprites.length; i++) {
-                    const rec = sprites[i];
-                    const dw = ((rec.width || ts) / ts) * tp;
-                    const dh = ((rec.height || ts) / ts) * tp;
-                    const dx = cw / 2 + (rec.left / ts - view.cx - 0.5) * tp;
-                    const dy = ch / 2 - (-rec.top / ts - view.cy + 0.5) * tp;
-                    if (dx + dw < -4 || dx > cw + 4 || dy + dh < -4 || dy > ch + 4) continue;
-                    const entry = getOrLoadImg(rec.imgSrc);
-                    if (entry && entry.ok) {
-                        try { ctx.drawImage(entry.img, dx, dy, dw, dh); } catch (_) {}
-                    } else if (!entry || !entry.err) {
-                        const cls = classifyTerrainObject(rec.imgSrc).classification;
-                        ctx.fillStyle = cls === 'door' ? '#14b8a6' : (cls === 'solid' ? '#64748b' : (cls === 'road' ? '#94a3b8' : '#cbd5e1'));
-                        ctx.fillRect(dx, dy, Math.max(1, dw), Math.max(1, dh));
-                    }
-                }
-            } else {
-                // Simplified schematic fallback when "Real Map" is toggled OFF
-                const pad = tp > 4 ? 0.5 : 0;
-                for (const [k, kind] of layers.seen.entries()) {
-                    const [x, y] = k.split(',').map(Number);
-                    if (x < leftW || x > rightW || y < botW || y > topW) continue;
-                    const { sx, sy } = worldToScreen(x, y, cw, ch);
-                    ctx.fillStyle = kind === 'door'
-                        ? 'rgba(20, 184, 166, 0.7)'
-                        : (kind === 'solid'
-                            ? 'rgba(30, 41, 59, 0.92)'
-                            : (kind === 'road' ? 'rgba(148, 163, 184, 0.55)' : 'rgba(71, 85, 105, 0.52)'));
-                    ctx.fillRect(sx - tp / 2 + pad, sy - tp / 2 + pad, Math.max(1, tp - pad * 2), Math.max(1, tp - pad * 2));
-                }
+            if (filters.sprites && baked.spriteCanvas) {
+                ctx.imageSmoothingEnabled = tp < 14;
+                try { ctx.drawImage(baked.spriteCanvas, blitX, blitY, blitW, blitH); } catch (_) {}
+            } else if (baked.schematicCanvas) {
+                ctx.imageSmoothingEnabled = false;
+                try { ctx.drawImage(baked.schematicCanvas, blitX, blitY, blitW, blitH); } catch (_) {}
             }
 
-            // 2. Walked / Visited emerald highlight overlay (stands out clearly over real sprites!)
-            if (filters.visited) {
-                const pad = tp > 6 ? 0.5 : 0;
-                ctx.fillStyle = filters.sprites ? 'rgba(16, 185, 129, 0.3)' : 'rgba(16, 185, 129, 0.48)';
-                ctx.strokeStyle = 'rgba(5, 150, 105, 0.55)';
-                ctx.lineWidth = tp >= 10 ? 1 : 0;
-                for (const k of layers.visited) {
-                    const [x, y] = k.split(',').map(Number);
-                    if (x < leftW || x > rightW || y < botW || y > topW) continue;
-                    const { sx, sy } = worldToScreen(x, y, cw, ch);
-                    const rx = sx - tp / 2 + pad;
-                    const ry = sy - tp / 2 + pad;
-                    const rw = Math.max(1.5, tp - pad * 2);
-                    ctx.fillRect(rx, ry, rw, rw);
-                    if (tp >= 10) ctx.strokeRect(rx, ry, rw, rw);
-                }
+            // 2. Crisp "Not Walked" dim mask (dims mapped-but-unwalked tiles; walked path stays 100% BRIGHT!)
+            if (filters.dimUnwalked && baked.dimMaskCanvas) {
+                ctx.imageSmoothingEnabled = false;
+                try { ctx.drawImage(baked.dimMaskCanvas, blitX, blitY, blitW, blitH); } catch (_) {}
             }
+
+            // 3. Crisp "Walked" emerald highlight mask (1 drawImage call!)
+            if (filters.visited && baked.visitedMaskCanvas) {
+                ctx.imageSmoothingEnabled = false;
+                try { ctx.drawImage(baked.visitedMaskCanvas, blitX, blitY, blitW, blitH); } catch (_) {}
+            }
+
+            // 4. Open Frontier Edges (amber dots/squares along walkable borders touching unexplored dark space!)
+            if (filters.frontier && layers.frontier.length) {
+                ctx.fillStyle = 'rgba(251, 146, 60, 0.78)';
+                ctx.beginPath();
+                const frSz = Math.max(2, Math.min(tp * 0.62, 6));
+                for (let i = 0; i < layers.frontier.length; i++) {
+                    const [fx, fy] = layers.frontier[i];
+                    if (fx < leftW || fx > rightW || fy < botW || fy > topW) continue;
+                    const { sx, sy } = worldToScreen(fx, fy, cw, ch);
+                    ctx.rect(sx - frSz / 2, sy - frSz / 2, frSz, frSz);
+                }
+                ctx.fill();
+            }
+            ctx.imageSmoothingEnabled = true;
 
             // 3. Past Mystery Loot, Chests & Keys
             let giftCount = 0, chestCount = 0, keyCount = 0;
@@ -6546,6 +6677,7 @@
         const close = () => {
             closed = true;
             if (rafId) cancelAnimationFrame(rafId);
+            if (bakeTimer) clearTimeout(bakeTimer);
             window.removeEventListener('keydown', onKey);
             window.removeEventListener('resize', scheduleDraw);
             modal.remove();
@@ -6566,6 +6698,7 @@
         });
         modal.querySelector('#cths-atlas-fit').addEventListener('click', fitView);
         modal.querySelector('#cths-atlas-me').addEventListener('click', centerOnPlayer);
+        modal.querySelector('#cths-atlas-next')?.addEventListener('click', jumpToNearestUnexplored);
 
         mapSel.addEventListener('change', () => {
             selectedMap = mapSel.value;
@@ -6612,6 +6745,9 @@
             clearArmed = false;
             clearBtn.textContent = 'Clear Map';
             clearAtlasMap(selectedMap);
+            layerCache.key = '';
+            baked.key = '';
+            baked.maskKey = '';
             selectedTile = null;
             updateSelectedInfo();
             scheduleDraw();
@@ -6734,7 +6870,7 @@
             } catch (_) {}
         });
         loadSavedMapCache(selectedMap, () => {
-            if (!closed) fitView();
+            if (!closed) { layerCache.key = ''; baked.key = ''; baked.maskKey = ''; fitView(); }
         });
 
         fitView();
@@ -8933,6 +9069,8 @@
             .cths-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
             .cths-dot-visited { background: rgba(16, 185, 129, 0.9); }
             .cths-dot-seen { background: rgba(100, 116, 139, 0.85); }
+            .cths-dot-dim { background: rgba(30, 41, 59, 0.95); border: 1px solid rgba(148, 163, 184, 0.5); box-sizing: border-box; }
+            .cths-dot-edge { background: #fb923c; }
             .cths-dot-gift { background: #fde047; }
             .cths-dot-chest { background: #38bdf8; }
             .cths-dot-key { background: #4ade80; }
