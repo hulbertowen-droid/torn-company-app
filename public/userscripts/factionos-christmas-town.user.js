@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.14.1
+// @version      1.14.2
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.14.1';
+    const SCRIPT_VERSION = '1.14.2';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -6585,11 +6585,14 @@
                 order: 2 !important;
                 width: 100% !important;
                 max-width: 100% !important;
-                height: auto !important;
-                max-height: 76px !important;
-                min-height: 0 !important;
-                overflow-y: auto !important;
+                height: 30px !important;
+                max-height: 30px !important;
+                min-height: 30px !important;
+                overflow: hidden !important;
+                background: transparent !important;
                 background-image: none !important;
+                border: none !important;
+                box-shadow: none !important;
                 padding: 0 !important;
             }
             /* === LIVE TOP LOOT DROP BAR === */
@@ -6695,21 +6698,31 @@
             html.cths-compact-prompt #christmastownroot .status-area-container,
             html.cths-compact-prompt #christmastownroot .status-area,
             html.cths-compact-prompt #christmastownroot [class*="statusArea"] {
-                max-height: none !important;
-                min-height: 0 !important;
+                height: 30px !important;
+                max-height: 30px !important;
+                min-height: 30px !important;
                 overflow: hidden !important;
-                padding: 8px 96px 8px 12px !important;
+                padding: 0 !important;
+                background: transparent !important;
                 background-image: none !important;
+                border: none !important;
+                box-shadow: none !important;
+                font-size: 0 !important;
+                line-height: 0 !important;
                 position: relative !important;
             }
-            html.cths-compact-prompt #christmastownroot .status-area-container [class*="bg"],
-            html.cths-compact-prompt #christmastownroot .status-area-container [class*="background"],
-            html.cths-compact-prompt #christmastownroot .status-area-container [class*="image"],
-            html.cths-compact-prompt #christmastownroot .status-area [class*="bg"],
-            html.cths-compact-prompt #christmastownroot .status-area [class*="background"],
-            html.cths-compact-prompt #christmastownroot .status-area [class*="image"],
-            html.cths-compact-prompt #christmastownroot [class*="statusArea"] [class*="bg"],
-            html.cths-compact-prompt #christmastownroot [class*="statusArea"] [class*="image"] {
+            html.cths-compact-prompt #christmastownroot .status-area-container::before,
+            html.cths-compact-prompt #christmastownroot .status-area-container::after,
+            html.cths-compact-prompt #christmastownroot .status-area::before,
+            html.cths-compact-prompt #christmastownroot .status-area::after,
+            html.cths-compact-prompt #christmastownroot [class*="statusArea"]::before,
+            html.cths-compact-prompt #christmastownroot [class*="statusArea"]::after {
+                display: none !important;
+            }
+            /* Hide prompt text/elements while collapsed so only the Expand button shows; textContent stays readable for Smart Prompt Navigator */
+            html.cths-compact-prompt #christmastownroot .status-area-container > :not(#cths-compact-pill),
+            html.cths-compact-prompt #christmastownroot .status-area > :not(#cths-compact-pill),
+            html.cths-compact-prompt #christmastownroot [class*="statusArea"] > :not(#cths-compact-pill) {
                 display: none !important;
             }
             html.cths-compact-prompt #christmastownroot .ct-wrap {
@@ -6729,8 +6742,16 @@
                 color: #38bdf8;
                 font-size: 10.5px;
                 font-weight: 700;
+                line-height: normal;
                 cursor: pointer;
                 white-space: nowrap;
+            }
+            html.cths-compact-prompt #cths-compact-pill {
+                top: 50% !important;
+                right: 6px !important;
+                transform: translateY(-50%) !important;
+                font-size: 10.5px !important;
+                line-height: normal !important;
             }
             body:not(.dark-mode) .cths-compact-pill {
                 background: #f1f5f9;
@@ -7419,8 +7440,16 @@
                     transform-origin: top right;
                 }
                 html.cths-compact-prompt .cths-prompt-col {
-                    max-height: 68px !important;
-                    -webkit-overflow-scrolling: touch;
+                    height: 32px !important;
+                    min-height: 32px !important;
+                    max-height: 32px !important;
+                }
+                html.cths-compact-prompt #christmastownroot .status-area-container,
+                html.cths-compact-prompt #christmastownroot .status-area,
+                html.cths-compact-prompt #christmastownroot [class*="statusArea"] {
+                    height: 32px !important;
+                    min-height: 32px !important;
+                    max-height: 32px !important;
                 }
 
                 /* 4. Compact Virtual Joystick floating cleanly over bottom-left of map (above prompt & chat bar) */
