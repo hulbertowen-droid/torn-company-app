@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.17.1
+// @version      1.17.2
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.17.1';
+    const SCRIPT_VERSION = '1.17.2';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -3718,22 +3718,50 @@
 
         let rafId = 0;
         let isApplying = false;
+        let isDragging = false;
         let stopped = false;
+        let dropTimer = 0;
+        let lastRenderSig = '';
+        let boundContainer = null;
+
+        const setArrowVisible = (vis) => {
+            const svg = document.getElementById('cths-wf-arrow-svg');
+            if (svg) svg.style.opacity = vis ? '1' : '0';
+        };
 
         const renderGuide = () => {
             rafId = 0;
-            if (stopped || gameHelper.activeGame !== 'Word Fixer') return;
+            if (stopped || isDragging || gameHelper.activeGame !== 'Word Fixer') return;
             const found = findWordFixerTiles(upperSol);
             if (!found) {
+                lastRenderSig = '';
                 const existingSvg = document.getElementById('cths-wf-arrow-svg');
                 if (existingSvg) existingSvg.remove();
                 gameHelper.setContent(`<span class="cths-success">${escapeHtml(upperSol)}</span>`);
                 return;
             }
 
+            // Re-bind drag listeners cleanly if Torn remounted the tile row
+            if (boundContainer !== found.container) {
+                if (boundContainer) {
+                    boundContainer.removeEventListener('pointerdown', onDragStart, true);
+                    boundContainer.removeEventListener('dragstart', onDragStart, true);
+                    boundContainer.removeEventListener('touchstart', onDragStart, true);
+                }
+                boundContainer = found.container;
+                boundContainer.addEventListener('pointerdown', onDragStart, { passive: true, capture: true });
+                boundContainer.addEventListener('dragstart', onDragStart, { passive: true, capture: true });
+                boundContainer.addEventListener('touchstart', onDragStart, { passive: true, capture: true });
+            }
+
             const curLetters = found.tiles.map((t) => t.ch);
             const move = computeWordFixerMove(curLetters, upperSol);
             if (!move.valid) return;
+
+            const rectSig = found.tiles.map((t) => `${Math.round(t.rect.left)}:${Math.round(t.rect.top)}`).join(',');
+            const renderSig = `${curLetters.join('')}|${move.srcIdx},${move.destIdx}|${rectSig}`;
+            if (renderSig === lastRenderSig) return;
+            lastRenderSig = renderSig;
 
             isApplying = true;
             try {
@@ -3804,6 +3832,7 @@
                         svg.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:99990;overflow:visible;';
                         document.body.appendChild(svg);
                     }
+                    svg.style.opacity = '1';
                     const dPath = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${dx.toFixed(1)} ${dy.toFixed(1)}`;
                     svg.innerHTML = `
                         <defs>
@@ -3824,12 +3853,30 @@
         };
 
         const schedule = () => {
-            if (stopped || rafId) return;
+            if (stopped || isDragging || rafId) return;
             rafId = requestAnimationFrame(renderGuide);
         };
 
+        const onDragStart = () => {
+            isDragging = true;
+            if (dropTimer) { clearTimeout(dropTimer); dropTimer = 0; }
+            if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+            setArrowVisible(false);
+        };
+
+        const onDragEnd = () => {
+            if (!isDragging) return;
+            isDragging = false;
+            lastRenderSig = '';
+            if (dropTimer) clearTimeout(dropTimer);
+            dropTimer = setTimeout(() => {
+                dropTimer = 0;
+                schedule();
+            }, 90);
+        };
+
         const observer = new MutationObserver((mutations) => {
-            if (isApplying || stopped) return;
+            if (isApplying || isDragging || stopped) return;
             // Ignore mutations caused solely by our own visual UI badge/arrow nodes
             const relevant = mutations.some((m) => {
                 const t = m.target;
@@ -3842,15 +3889,21 @@
 
         const observeTarget = document.getElementById('christmastownroot') || document.body;
         if (observeTarget) {
+            // Observe childList only (never style/transform) so dragging never causes mid-drag DOM churn!
             observer.observe(observeTarget, {
                 childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ['style', 'class', 'transform']
+                subtree: true
             });
         }
-        window.addEventListener('resize', schedule, { passive: true });
-        window.addEventListener('scroll', schedule, { passive: true, capture: true });
+        window.addEventListener('pointerup', onDragEnd, { passive: true, capture: true });
+        window.addEventListener('pointercancel', onDragEnd, { passive: true, capture: true });
+        window.addEventListener('mouseup', onDragEnd, { passive: true, capture: true });
+        window.addEventListener('touchend', onDragEnd, { passive: true, capture: true });
+        window.addEventListener('dragend', onDragEnd, { passive: true, capture: true });
+        const onResize = () => { lastRenderSig = ''; schedule(); };
+        const onScroll = () => { lastRenderSig = ''; schedule(); };
+        window.addEventListener('resize', onResize, { passive: true });
+        window.addEventListener('scroll', onScroll, { passive: true, capture: true });
 
         schedule();
         // Retry once shortly after mount in case React finishes animating the tiles in
@@ -3858,11 +3911,24 @@
 
         state.wordFixerCleanup = () => {
             stopped = true;
+            isDragging = false;
             clearTimeout(retryTimer);
+            if (dropTimer) { clearTimeout(dropTimer); dropTimer = 0; }
             if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
             observer.disconnect();
-            window.removeEventListener('resize', schedule);
-            window.removeEventListener('scroll', schedule, { capture: true });
+            if (boundContainer) {
+                boundContainer.removeEventListener('pointerdown', onDragStart, true);
+                boundContainer.removeEventListener('dragstart', onDragStart, true);
+                boundContainer.removeEventListener('touchstart', onDragStart, true);
+                boundContainer = null;
+            }
+            window.removeEventListener('pointerup', onDragEnd, { capture: true });
+            window.removeEventListener('pointercancel', onDragEnd, { capture: true });
+            window.removeEventListener('mouseup', onDragEnd, { capture: true });
+            window.removeEventListener('touchend', onDragEnd, { capture: true });
+            window.removeEventListener('dragend', onDragEnd, { capture: true });
+            window.removeEventListener('resize', onResize);
+            window.removeEventListener('scroll', onScroll, { capture: true });
             clearWordFixerVisuals();
         };
     }
@@ -7703,23 +7769,22 @@
                 outline: 2.5px solid #38bdf8 !important;
                 outline-offset: 0 !important;
                 box-shadow: 0 0 12px rgba(251, 191, 36, 0.65) !important;
-                will-change: transform, opacity !important;
+                /* NEVER animate transform on draggable Word Fixer tiles — breaks Torn drag positioning! */
                 animation: cths-wf-pulse-src 1.1s ease-in-out infinite !important;
             }
             [data-cths-wf="dest"] {
                 outline: 2.5px dashed #4ade80 !important;
                 outline-offset: 1px !important;
                 box-shadow: 0 0 12px rgba(74, 222, 128, 0.55) !important;
-                will-change: transform, opacity !important;
                 animation: cths-wf-pulse-dest 1.1s ease-in-out infinite !important;
             }
             @keyframes cths-wf-pulse-src {
-                0%, 100% { transform: scale(1); opacity: 1; }
-                50% { transform: scale(1.06); opacity: 0.88; }
+                0%, 100% { opacity: 1; }
+                50% { opacity: 0.78; }
             }
             @keyframes cths-wf-pulse-dest {
-                0%, 100% { transform: scale(1); opacity: 1; }
-                50% { transform: scale(1.04); opacity: 0.72; }
+                0%, 100% { opacity: 1; }
+                50% { opacity: 0.66; }
             }
             .cths-wf-slot-badge,
             .cths-wf-ok-badge,
