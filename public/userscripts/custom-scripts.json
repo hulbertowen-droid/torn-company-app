@@ -233,7 +233,7 @@
     "id": "factionos-christmas-town",
     "name": "Christmas Town Helper Smooth",
     "description": "Fast, GPU-smooth Torn Christmas Town toolkit with 60fps pre-baked Explorer Map (real map sprites, walked vs unwalked fog veil, amber unexplored edges, Next? jump & past mystery loot/chests), GPU-safe Graphics Pack, 4-tab instant-apply Settings modal, mobile-optimized header & joystick, Compact Prompt Mode, Grid-Aware A* Pathfinding, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended Map View, Snow Fog Border, Joystick, and Loot Tracker. Works on Desktop Tampermonkey and Mobile TornPDA.",
-    "version": "1.17.0",
+    "version": "1.17.1",
     "author": "FactionOS",
     "total_installs": 0,
     "daily_installs": 0,

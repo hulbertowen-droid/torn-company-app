@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.17.0
+// @version      1.17.1
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.17.0';
+    const SCRIPT_VERSION = '1.17.1';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -8024,26 +8024,13 @@
                 .wb-extended.wb-extended-fog .wb_fog.bottom { top: 525px; left: 0; width: 784px; height: 75px; }
             }
             @media screen and (max-width: 784px) {
-                .wb-extended #ct-wrap .user-map-container {
-                    width: 100% !important;
-                    background: #0f172a !important;
-                    border-radius: 10px !important;
-                    overflow: hidden !important;
-                    display: flex !important;
-                    justify-content: center !important;
-                }
-                .wb-extended #ct-wrap .map-overview {
-                    width: min(100%, 384px) !important;
-                    height: 385px !important;
-                    top: 0 !important;
-                    margin: 0 auto !important;
-                    overflow: hidden !important;
-                }
+                .wb-extended #ct-wrap .user-map-container { width: 100% !important; }
+                .wb-extended #ct-wrap .map-overview { width: 384px !important; height: 385px !important; top: -27px; }
                 .wb-extended #ct-wrap .map-overview #world { top: 122px; left: 122px; zoom: 67%; }
-                .wb-extended.wb-extended-fog .wb_fog.left { width: 21px; top: 0; left: 0; height: 100%; }
-                .wb-extended.wb-extended-fog .wb_fog.right { width: 21px; top: 0; right: 0; left: auto; height: 100%; }
-                .wb-extended.wb-extended-fog .wb_fog.top { width: 100%; height: 21px; top: 0; left: 0; }
-                .wb-extended.wb-extended-fog .wb_fog.bottom { bottom: 0; top: auto; left: 0; width: 100%; height: 21px; }
+                .wb-extended.wb-extended-fog .wb_fog.left { width: 21px; top: -27px; left: -1px; height: 384px; }
+                .wb-extended.wb-extended-fog .wb_fog.right { width: 21px; top: -6.5px; left: 364px; height: 344px; }
+                .wb-extended.wb-extended-fog .wb_fog.top { width: 385px; height: 21px; top: -27px; left: 0; }
+                .wb-extended.wb-extended-fog .wb_fog.bottom { top: 337px; left: 0; width: 385px; height: 21px; }
             }
 
             /* === VIRTUAL JOYSTICK === */
