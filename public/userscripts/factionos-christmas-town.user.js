@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.14.3
+// @version      1.15.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.14.3';
+    const SCRIPT_VERSION = '1.15.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -173,6 +173,11 @@
         debug_blocked_tiles: { name: 'Show Blocked Tiles (Debug)', def: 'no', group: 'Navigation & Smoothness' },
         tile_memory: { name: 'Tile Memory (Fog-of-War Persistence)', def: 'yes', group: 'Navigation & Smoothness' },
         smooth_transitions: { name: 'Smooth Map & UI Transitions', def: 'yes', group: 'Navigation & Smoothness' },
+        gfx_color_boost: { name: 'Color & Contrast Boost', def: 'yes', group: 'Graphics' },
+        gfx_night_mode: { name: 'Cozy Winter Night Mode', def: 'no', group: 'Graphics' },
+        gfx_snowfall: { name: 'Lightweight Falling Snow', def: 'no', group: 'Graphics' },
+        gfx_modern_ui: { name: 'Modern Dark-Glass CT Panels', def: 'yes', group: 'Graphics' },
+        gfx_player_halo: { name: 'Player Halo & Flowing A* Route', def: 'yes', group: 'Graphics' },
         chirp_alert_ct: { name: 'Chirp Alert on Item Found', def: 'no', group: 'Alerts' },
         vibrate_alert_ct: { name: 'Vibrate on Item Found (Mobile)', def: 'yes', group: 'Alerts' }
     };
@@ -4469,7 +4474,7 @@
 
     function updateRateBonusesUI() {
         document.querySelectorAll('.cths-rate-bonus').forEach((el) => {
-            el.textContent = `Spawn Bonus: ${state.spawnRate}%  |  Speed Bonus: ${state.speedRate}%`;
+            el.textContent = `Spawn +${state.spawnRate}% · Speed +${state.speedRate}%`;
         });
     }
 
@@ -4499,7 +4504,56 @@
                 '<div class="wb_fog left"></div><div class="wb_fog right"></div><div class="wb_fog top"></div><div class="wb_fog bottom"></div>'
             );
         }
+        ensureGraphicsOverlays(mapHost);
         ensureMapCompass();
+    }
+
+    function ensureGraphicsOverlays(mapHost) {
+        if (!mapHost) return;
+        const isItemsRoute = window.location.href.includes('page=ctitemsFound');
+        const nightOn = state.prefs.checkbox.gfx_night_mode === 'yes' && !isItemsRoute;
+        const snowOn = state.prefs.checkbox.gfx_snowfall === 'yes' && !isItemsRoute;
+
+        let nightEl = document.getElementById('cths-night-overlay');
+        if (nightOn) {
+            if (!nightEl || nightEl.parentElement !== mapHost) {
+                if (nightEl) nightEl.remove();
+                nightEl = document.createElement('div');
+                nightEl.id = 'cths-night-overlay';
+                nightEl.className = 'cths-night-overlay';
+                nightEl.setAttribute('aria-hidden', 'true');
+                mapHost.appendChild(nightEl);
+            }
+        } else if (nightEl) {
+            nightEl.remove();
+        }
+
+        let snowEl = document.getElementById('cths-snow-overlay');
+        if (snowOn) {
+            if (!snowEl || snowEl.parentElement !== mapHost) {
+                if (snowEl) snowEl.remove();
+                snowEl = document.createElement('div');
+                snowEl.id = 'cths-snow-overlay';
+                snowEl.className = 'cths-snow-overlay';
+                snowEl.setAttribute('aria-hidden', 'true');
+                const flakes = [];
+                for (let i = 0; i < 20; i++) {
+                    const left = ((i * 5.2 + (i % 3) * 1.4) % 98).toFixed(1);
+                    const size = (2.2 + (i % 4) * 1.05).toFixed(1);
+                    const dur = (6.5 + (i % 5) * 1.7 + (i % 2) * 0.6).toFixed(1);
+                    const delay = (-(i * 0.63)).toFixed(2);
+                    const drift = (i % 2 === 0 ? 1 : -1) * (8 + (i % 4) * 5);
+                    const op = (0.45 + (i % 4) * 0.12).toFixed(2);
+                    flakes.push(
+                        `<span class="cths-flake" style="left:${left}%;width:${size}px;height:${size}px;opacity:${op};--cths-drift:${drift}px;animation-duration:${dur}s;animation-delay:${delay}s;"></span>`
+                    );
+                }
+                snowEl.innerHTML = flakes.join('');
+                mapHost.appendChild(snowEl);
+            }
+        } else if (snowEl) {
+            snowEl.remove();
+        }
     }
 
     function tagLayoutColumns() {
@@ -4577,10 +4631,16 @@
         const isItemsRoute = window.location.href.includes('page=ctitemsFound');
         const shouldCompact = compactOn && !state.promptExpandedOverride && !state.inInteractiveStatus && !isItemsRoute;
 
-        document.documentElement.classList.toggle('cths-smooth-on', smoothOn);
-        document.documentElement.classList.toggle('cths-compact-prompt', shouldCompact);
-        document.documentElement.classList.toggle('cths-fog-on', fogOn && !isItemsRoute);
-        document.documentElement.style.setProperty('--cths-item-scale', String(state.prefs.itemScale || '2'));
+        const rootEl = document.documentElement;
+        rootEl.classList.toggle('cths-smooth-on', smoothOn);
+        rootEl.classList.toggle('cths-compact-prompt', shouldCompact);
+        rootEl.classList.toggle('cths-fog-on', fogOn && !isItemsRoute);
+        rootEl.classList.toggle('cths-gfx-color-boost', state.prefs.checkbox.gfx_color_boost === 'yes' && !isItemsRoute);
+        rootEl.classList.toggle('cths-gfx-night-mode', state.prefs.checkbox.gfx_night_mode === 'yes' && !isItemsRoute);
+        rootEl.classList.toggle('cths-gfx-snowfall', state.prefs.checkbox.gfx_snowfall === 'yes' && !isItemsRoute);
+        rootEl.classList.toggle('cths-gfx-modern-ui', state.prefs.checkbox.gfx_modern_ui === 'yes' && !isItemsRoute);
+        rootEl.classList.toggle('cths-gfx-player-halo', state.prefs.checkbox.gfx_player_halo === 'yes' && !isItemsRoute);
+        rootEl.style.setProperty('--cths-item-scale', String(state.prefs.itemScale || '2'));
 
         if (wrap) {
             wrap.classList.toggle('wb-extended', exOn);
@@ -5475,27 +5535,46 @@
         modal.id = 'cths-settings-modal';
         modal.className = 'cths-modal-backdrop';
 
-        const groups = ['Highlighter', 'Games Helper', 'Navigation & Smoothness', 'Alerts'];
-        const groupsHtml = groups.map((group) => {
-            const rows = Object.entries(OPTION_SCHEMA)
-                .filter(([, cfg]) => cfg.group === group)
-                .map(([key, cfg]) => {
-                    const checked = state.prefs.checkbox[key] === 'yes' ? 'checked' : '';
-                    const colorInput = cfg.color
-                        ? `<input type="color" data-color="color_${key}" value="${escapeHtml(state.prefs.color[`color_${key}`])}" />`
-                        : '';
-                    return `
-                        <label class="cths-pref-row">
-                            <span>${escapeHtml(cfg.name)}</span>
-                            <div class="cths-pref-inputs">
-                                ${colorInput}
-                                <input type="checkbox" data-cb="${key}" ${checked} />
-                            </div>
+        const renderSwitchRow = (key, subLabel = '', extraRightHtml = '') => {
+            const cfg = OPTION_SCHEMA[key];
+            if (!cfg) return '';
+            const checked = state.prefs.checkbox[key] === 'yes' ? 'checked' : '';
+            return `
+                <div class="cths-pref-row">
+                    <label class="cths-pref-label" for="cths-cb-${key}">
+                        <span>${escapeHtml(cfg.name)}</span>
+                        ${subLabel ? `<small>${escapeHtml(subLabel)}</small>` : ''}
+                    </label>
+                    <div class="cths-pref-inputs">
+                        ${extraRightHtml}
+                        <label class="cths-switch">
+                            <input type="checkbox" id="cths-cb-${key}" data-cb="${key}" ${checked} />
+                            <span class="cths-switch-track"></span>
                         </label>
-                    `;
-                }).join('');
-            return `<div class="cths-pref-group"><h4>${escapeHtml(group)}</h4>${rows}</div>`;
-        }).join('');
+                    </div>
+                </div>
+            `;
+        };
+
+        const renderHighlightCard = (key) => {
+            const cfg = OPTION_SCHEMA[key];
+            if (!cfg) return '';
+            const checked = state.prefs.checkbox[key] === 'yes' ? 'checked' : '';
+            const colorVal = state.prefs.color[`color_${key}`] || cfg.color || '#ffffff';
+            const shortName = cfg.name.replace(/^Highlight\s+/i, '');
+            return `
+                <div class="cths-hl-card">
+                    <div class="cths-hl-head">
+                        <input type="color" class="cths-swatch" data-color="color_${key}" value="${escapeHtml(colorVal)}" title="Pick highlight color" />
+                        <span class="cths-hl-name">${escapeHtml(shortName)}</span>
+                    </div>
+                    <label class="cths-switch">
+                        <input type="checkbox" id="cths-cb-${key}" data-cb="${key}" ${checked} />
+                        <span class="cths-switch-track"></span>
+                    </label>
+                </div>
+            `;
+        };
 
         const curScale = String(state.prefs.itemScale || '2');
         const curMemOp = String(state.prefs.tileMemoryOpacity || '1');
@@ -5504,90 +5583,145 @@
         const curLootColor = String(state.prefs.lootRangeColor || '#38bdf8');
         const curLootOp = Math.max(0.1, Math.min(1, Number.isFinite(Number(state.prefs.lootRangeOpacity)) ? Number(state.prefs.lootRangeOpacity) : 0.4));
         const curLootOpPct = Math.round(curLootOp * 100);
-        const scaleRowHtml = `
-            <div class="cths-pref-group">
-                <h4>Map Display</h4>
-                <label class="cths-pref-row">
-                    <span>Map Icon Size (Gifts / Chests / Keys)</span>
-                    <div class="cths-pref-inputs">
-                        <select id="cths-item-scale-select" style="background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:3px 6px;font-size:12px;">
-                            <option value="1" ${curScale === '1' ? 'selected' : ''}>1.0x Normal</option>
-                            <option value="1.6" ${curScale === '1.6' ? 'selected' : ''}>1.6x Large</option>
-                            <option value="2" ${curScale === '2' ? 'selected' : ''}>2.0x Huge</option>
-                            <option value="2.4" ${curScale === '2.4' ? 'selected' : ''}>2.4x Massive</option>
+
+        const tabMapNav = `
+            <div class="cths-tab-pane active" data-pane="map">
+                <div class="cths-pref-group">
+                    <h4>Navigation &amp; Routing</h4>
+                    ${renderSwitchRow('prompt_navigator')}
+                    ${renderSwitchRow('compact_prompt', 'Hides text bar until Expand is clicked')}
+                    ${renderSwitchRow('auto_track_nearest')}
+                    ${renderSwitchRow('show_route_line')}
+                    ${renderSwitchRow('visited_breadcrumbs')}
+                    ${renderSwitchRow('smooth_transitions')}
+                </div>
+                <div class="cths-pref-group">
+                    <h4>Overlays &amp; Map Memory</h4>
+                    ${renderSwitchRow('guard_sight_zones', '', `
+                        <select id="cths-guard-radius-select" class="cths-select-pill" aria-label="Guard sight radius">
+                            <option value="1" ${curGuardRad === '1' ? 'selected' : ''}>3×3</option>
+                            <option value="2" ${curGuardRad === '2' ? 'selected' : ''}>5×5</option>
                         </select>
-                    </div>
-                </label>
-                <label class="cths-pref-row">
-                    <span>Tile Memory Style</span>
-                    <div class="cths-pref-inputs">
-                        <select id="cths-mem-opacity-select" style="background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:3px 6px;font-size:12px;">
-                            <option value="1" ${curMemOp === '1' ? 'selected' : ''}>Seamless (1.0)</option>
-                            <option value="0.78" ${curMemOp === '0.78' ? 'selected' : ''}>Fog-of-War (0.78)</option>
+                    `)}
+                    ${renderSwitchRow('tile_memory', '', `
+                        <select id="cths-mem-opacity-select" class="cths-select-pill" aria-label="Tile memory style">
+                            <option value="1" ${curMemOp === '1' ? 'selected' : ''}>Seamless</option>
+                            <option value="0.78" ${curMemOp === '0.78' ? 'selected' : ''}>Fog</option>
                         </select>
+                    `)}
+                    <div class="cths-sub-row">
+                        <span id="cths-tm-stats" class="cths-sub-meta">Saved Map Cache: loading…</span>
+                        <div class="cths-inline-btns">
+                            <button type="button" id="cths-tm-clear-cur" class="cths-btn-mini">Clear Map</button>
+                            <button type="button" id="cths-tm-clear-all" class="cths-btn-mini">Clear All</button>
+                        </div>
                     </div>
-                </label>
-                <label class="cths-pref-row">
-                    <span>Guard Sight Radius</span>
-                    <div class="cths-pref-inputs">
-                        <select id="cths-guard-radius-select" style="background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:3px 6px;font-size:12px;">
-                            <option value="1" ${curGuardRad === '1' ? 'selected' : ''}>1 tile (3×3)</option>
-                            <option value="2" ${curGuardRad === '2' ? 'selected' : ''}>2 tiles (5×5)</option>
+                    ${renderSwitchRow('loot_range_box', '', `
+                        <select id="cths-loot-radius-select" class="cths-select-pill" aria-label="Loot box radius">
+                            <option value="5" ${curLootRad === '5' ? 'selected' : ''}>11×11</option>
+                            <option value="6" ${curLootRad === '6' ? 'selected' : ''}>13×13</option>
+                            <option value="7" ${curLootRad === '7' ? 'selected' : ''}>15×15</option>
+                            <option value="8" ${curLootRad === '8' ? 'selected' : ''}>17×17</option>
                         </select>
-                    </div>
-                </label>
-                <label class="cths-pref-row">
-                    <span>Loot Spawn Range Box</span>
-                    <div class="cths-pref-inputs">
-                        <select id="cths-loot-radius-select" style="background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:6px;padding:3px 6px;font-size:12px;">
-                            <option value="5" ${curLootRad === '5' ? 'selected' : ''}>5 tiles (11×11)</option>
-                            <option value="6" ${curLootRad === '6' ? 'selected' : ''}>6 tiles (13×13)</option>
-                            <option value="7" ${curLootRad === '7' ? 'selected' : ''}>7 tiles (15×15)</option>
-                            <option value="8" ${curLootRad === '8' ? 'selected' : ''}>8 tiles (17×17)</option>
-                        </select>
-                    </div>
-                </label>
-                <label class="cths-pref-row">
-                    <span>Loot View Color</span>
-                    <div class="cths-pref-inputs">
-                        <input type="color" id="cths-loot-color-input" value="${escapeHtml(curLootColor)}" />
-                    </div>
-                </label>
-                <label class="cths-pref-row">
-                    <span>Loot View Opacity (<span id="cths-loot-op-val">${curLootOpPct}%</span>)</span>
-                    <div class="cths-pref-inputs">
-                        <input type="range" id="cths-loot-opacity-input" min="0.1" max="1" step="0.05" value="${curLootOp.toFixed(2)}" style="width:110px;accent-color:#38bdf8;" />
-                    </div>
-                </label>
-                <div class="cths-pref-row" style="align-items:center;">
-                    <span style="font-size:11.5px;opacity:0.85;">Virtual Joystick Position</span>
-                    <div class="cths-pref-inputs" style="gap:6px;">
-                        <button type="button" id="cths-joy-reset-btn" class="cths-btn-secondary" style="padding:3px 8px;font-size:11px;">Reset Joystick</button>
+                    `)}
+                    <div class="cths-sub-row">
+                        <span class="cths-sub-meta">Loot Box Color &amp; Opacity (<span id="cths-loot-op-val">${curLootOpPct}%</span>)</span>
+                        <div class="cths-inline-btns">
+                            <input type="color" id="cths-loot-color-input" class="cths-swatch" value="${escapeHtml(curLootColor)}" aria-label="Loot view color" />
+                            <input type="range" id="cths-loot-opacity-input" class="cths-range" min="0.1" max="1" step="0.05" value="${curLootOp.toFixed(2)}" aria-label="Loot view opacity" />
+                        </div>
                     </div>
                 </div>
-                <div class="cths-pref-row" style="align-items:center;">
-                    <span id="cths-tm-stats" style="font-size:11.5px;opacity:0.8;">Saved Map Cache: loading…</span>
-                    <div class="cths-pref-inputs" style="gap:6px;">
-                        <button type="button" id="cths-tm-clear-cur" class="cths-btn-secondary" style="padding:3px 8px;font-size:11px;">Clear Map</button>
-                        <button type="button" id="cths-tm-clear-all" class="cths-btn-secondary" style="padding:3px 8px;font-size:11px;">Clear All</button>
-                    </div>
+                <div class="cths-pref-group">
+                    <h4>Controls &amp; Debug</h4>
+                    ${renderSwitchRow('joystick_unlocked', 'Drag the joystick anywhere', '<button type="button" id="cths-joy-reset-btn" class="cths-btn-mini">Reset</button>')}
+                    ${renderSwitchRow('debug_blocked_tiles')}
                 </div>
             </div>
         `;
+
+        const tabGraphics = `
+            <div class="cths-tab-pane" data-pane="graphics">
+                <div class="cths-pref-group">
+                    <h4>GPU-Safe Visual Pack</h4>
+                    ${renderSwitchRow('gfx_color_boost', 'Single-pass contrast & saturation boost on #world')}
+                    ${renderSwitchRow('gfx_night_mode', 'Soft twilight tint to cut white snow glare')}
+                    ${renderSwitchRow('gfx_snowfall', '20 CSS-only flakes (0% JS loop CPU cost)')}
+                    ${renderSwitchRow('gfx_modern_ui', 'Dark-glass prompt bar & item pouch cards')}
+                    ${renderSwitchRow('gfx_player_halo', 'Pulsing cyan halo + flowing A* route line')}
+                </div>
+                <div class="cths-pref-group">
+                    <h4>Map Icon Size</h4>
+                    <div class="cths-seg-group" id="cths-item-scale-seg" role="group" aria-label="Map Icon Size">
+                        ${[
+                            ['1', '1.0x'],
+                            ['1.6', '1.6x'],
+                            ['2', '2.0x'],
+                            ['2.4', '2.4x']
+                        ].map(([val, lbl]) => `
+                            <button type="button" class="cths-seg-btn ${curScale === val ? 'active' : ''}" data-scale="${val}">${lbl}</button>
+                        `).join('')}
+                    </div>
+                    <input type="hidden" id="cths-item-scale-select" value="${escapeHtml(curScale)}" />
+                </div>
+            </div>
+        `;
+
+        const tabHighlights = `
+            <div class="cths-tab-pane" data-pane="highlights">
+                <div class="cths-pref-group">
+                    <h4>Items, Chests &amp; NPCs</h4>
+                    <div class="cths-hl-grid">
+                        ${['items', 'gold_chest', 'silver_chest', 'bronze_chest', 'combo_chest', 'chest_keys', 'highlight_santa', 'highlight_npc', 'highlight_hostile'].map(renderHighlightCard).join('')}
+                    </div>
+                </div>
+                <div class="cths-pref-group">
+                    <h4>Smart Matching &amp; Decoder</h4>
+                    ${renderSwitchRow('key_chest_matcher', 'Marks chests ready/locked based on your keys')}
+                    ${renderSwitchRow('combo_chest_autoreader', 'Auto-reads combo guesses & feedback')}
+                </div>
+            </div>
+        `;
+
+        const tabGames = `
+            <div class="cths-tab-pane" data-pane="games">
+                <div class="cths-pref-group">
+                    <h4>Minigame Helpers</h4>
+                    ${['wreath', 'snowball_shooter', 'santa_clawz', 'word_fixer', 'hangman', 'typoGame', 'garland'].map((k) => renderSwitchRow(k)).join('')}
+                </div>
+                <div class="cths-pref-group">
+                    <h4>Trackers &amp; Alerts</h4>
+                    ${renderSwitchRow('loot_wave_timer', 'Live dry-spell & drop pace pill')}
+                    ${renderSwitchRow('daily_checklist', 'Resets automatically at 00:00 TCT')}
+                    ${renderSwitchRow('chirp_alert_ct')}
+                    ${renderSwitchRow('vibrate_alert_ct')}
+                </div>
+            </div>
+        `;
+
         modal.innerHTML = `
             <div class="cths-modal-card">
                 <div class="cths-modal-header">
-                    <span>Christmas Town Helper Smooth v${SCRIPT_VERSION}</span>
-                    <button type="button" id="cths-modal-close">✕</button>
+                    <div class="cths-modal-title-wrap">
+                        <span class="cths-modal-title">CT Helper Settings</span>
+                        <span class="cths-badge">v${SCRIPT_VERSION}</span>
+                        <span class="cths-rate-bonus cths-bonus-pill">Spawn +${state.spawnRate}% · Speed +${state.speedRate}%</span>
+                    </div>
+                    <button type="button" id="cths-modal-close" class="cths-modal-x" aria-label="Close settings">✕</button>
                 </div>
-                <div class="cths-rate-bonus">Spawn Bonus: ${state.spawnRate}%  |  Speed Bonus: ${state.speedRate}%</div>
-                <div class="cths-modal-body">${scaleRowHtml}${groupsHtml}</div>
+                <div class="cths-tab-bar" role="tablist">
+                    <button type="button" class="cths-tab-btn active" data-tab="map" role="tab">🗺️ Map &amp; Nav</button>
+                    <button type="button" class="cths-tab-btn" data-tab="graphics" role="tab">✨ Graphics</button>
+                    <button type="button" class="cths-tab-btn" data-tab="highlights" role="tab">🎯 Highlights</button>
+                    <button type="button" class="cths-tab-btn" data-tab="games" role="tab">🎮 Games &amp; Alerts</button>
+                </div>
+                <div class="cths-modal-body">${tabMapNav}${tabGraphics}${tabHighlights}${tabGames}</div>
                 <div class="cths-modal-footer">
                     <span id="cths-modal-msg"></span>
-                    <div>
-                        <button type="button" id="cths-copy-debug" class="cths-btn-secondary">Copy Debug JSON</button>
+                    <div class="cths-footer-actions">
                         <button type="button" id="cths-open-items" class="cths-btn-secondary">Items Table</button>
-                        <button type="button" id="cths-save-prefs" class="cths-btn-primary">Save &amp; Apply</button>
+                        <button type="button" id="cths-copy-debug" class="cths-btn-secondary">Debug JSON</button>
+                        <button type="button" id="cths-modal-done" class="cths-btn-primary">Done</button>
                     </div>
                 </div>
             </div>
@@ -5599,6 +5733,150 @@
         const close = () => modal.remove();
         modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
         modal.querySelector('#cths-modal-close').addEventListener('click', close);
+        modal.querySelector('#cths-modal-done').addEventListener('click', close);
+
+        let savedTimer = 0;
+        const flashSaved = (text = '✓ Saved') => {
+            const msg = modal.querySelector('#cths-modal-msg');
+            if (!msg) return;
+            msg.textContent = text;
+            msg.classList.add('cths-msg-show');
+            if (savedTimer) clearTimeout(savedTimer);
+            savedTimer = setTimeout(() => {
+                if (msg) {
+                    msg.classList.remove('cths-msg-show');
+                    msg.textContent = '';
+                }
+            }, 1800);
+        };
+
+        const applyAllLive = () => {
+            savePrefs();
+            injectDynamicStyles();
+            refreshAllHighlights();
+            applyUIState();
+            updateTileMemoryLayer();
+            scheduleOverlays(state.activePath, state.activePathMeta);
+            flashSaved('✓ Saved');
+        };
+
+        // Tab switching
+        const tabBtns = Array.from(modal.querySelectorAll('.cths-tab-btn'));
+        const tabPanes = Array.from(modal.querySelectorAll('.cths-tab-pane'));
+        tabBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const target = btn.dataset.tab;
+                tabBtns.forEach((b) => b.classList.toggle('active', b === btn));
+                tabPanes.forEach((p) => p.classList.toggle('active', p.dataset.pane === target));
+            });
+        });
+
+        // Instant auto-save & live preview for all checkboxes & color swatches
+        modal.querySelectorAll('input[data-cb]').forEach((cb) => {
+            cb.addEventListener('change', () => {
+                state.prefs.checkbox[cb.dataset.cb] = cb.checked ? 'yes' : 'no';
+                applyAllLive();
+            });
+        });
+        modal.querySelectorAll('input[data-color]').forEach((col) => {
+            col.addEventListener('input', () => {
+                state.prefs.color[col.dataset.color] = col.value;
+                savePrefs();
+                injectDynamicStyles();
+                refreshAllHighlights();
+                flashSaved('✓ Saved');
+            });
+        });
+
+        // Segmented Map Icon Size pills
+        const scaleHidden = modal.querySelector('#cths-item-scale-select');
+        const segBtns = Array.from(modal.querySelectorAll('#cths-item-scale-seg .cths-seg-btn'));
+        segBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const val = btn.dataset.scale;
+                segBtns.forEach((b) => b.classList.toggle('active', b === btn));
+                if (scaleHidden) scaleHidden.value = val;
+                state.prefs.itemScale = val;
+                document.documentElement.style.setProperty('--cths-item-scale', val);
+                savePrefs();
+                flashSaved('✓ Saved');
+            });
+        });
+
+        const liveMemSel = modal.querySelector('#cths-mem-opacity-select');
+        if (liveMemSel) {
+            liveMemSel.addEventListener('change', () => {
+                state.prefs.tileMemoryOpacity = liveMemSel.value;
+                savePrefs();
+                updateTileMemoryLayer();
+                flashSaved('✓ Saved');
+            });
+        }
+        const liveGuardSel = modal.querySelector('#cths-guard-radius-select');
+        if (liveGuardSel) {
+            liveGuardSel.addEventListener('change', () => {
+                const rad = Number(liveGuardSel.value) === 2 ? 2 : 1;
+                state.prefs.guardSightRadius = rad;
+                state.guardSightRadius = rad;
+                computeGuardSightZones(rad);
+                savePrefs();
+                scheduleOverlays(state.activePath, state.activePathMeta);
+                flashSaved('✓ Saved');
+            });
+        }
+        const liveLootSel = modal.querySelector('#cths-loot-radius-select');
+        if (liveLootSel) {
+            liveLootSel.addEventListener('change', () => {
+                const r = Math.max(4, Math.min(10, Number(liveLootSel.value) || 7));
+                state.prefs.lootRangeRadius = r;
+                state.lootRangeRadius = r;
+                savePrefs();
+                renderLootRangeOverlay();
+                flashSaved('✓ Saved');
+            });
+        }
+        const liveLootColor = modal.querySelector('#cths-loot-color-input');
+        if (liveLootColor) {
+            liveLootColor.addEventListener('input', () => {
+                state.prefs.lootRangeColor = liveLootColor.value;
+                savePrefs();
+                renderLootRangeOverlay();
+                flashSaved('✓ Saved');
+            });
+        }
+        const liveLootOp = modal.querySelector('#cths-loot-opacity-input');
+        const liveLootOpVal = modal.querySelector('#cths-loot-op-val');
+        if (liveLootOp) {
+            liveLootOp.addEventListener('input', () => {
+                const op = Math.max(0.1, Math.min(1, Number(liveLootOp.value) || 0.4));
+                state.prefs.lootRangeOpacity = op;
+                if (liveLootOpVal) liveLootOpVal.textContent = `${Math.round(op * 100)}%`;
+                savePrefs();
+                renderLootRangeOverlay();
+                flashSaved('✓ Saved');
+            });
+        }
+        modal.querySelector('#cths-joy-reset-btn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            resetJoystickPosition();
+            flashSaved('✓ Joystick reset');
+        });
+        const tmStatsEl = modal.querySelector('#cths-tm-stats');
+        const refreshTmStats = () => {
+            if (!tmStatsEl) return;
+            getSavedMapSummary().then(({ mapCount, totalTiles }) => {
+                const cur = state.activeMapName ? (state.tileMemoryMaps.get(state.activeMapName)?.size || 0) : 0;
+                tmStatsEl.textContent = `Saved: ${formatNumber(totalTiles)} tiles (${mapCount} map${mapCount === 1 ? '' : 's'}, here: ${formatNumber(cur)})`;
+            });
+        };
+        refreshTmStats();
+        modal.querySelector('#cths-tm-clear-cur')?.addEventListener('click', () => {
+            if (!state.activeMapName) return;
+            clearSavedMapCache(state.activeMapName).then(() => { refreshTmStats(); updateTileMemoryLayer(); flashSaved('✓ Map cleared'); });
+        });
+        modal.querySelector('#cths-tm-clear-all')?.addEventListener('click', () => {
+            clearSavedMapCache(null).then(() => { refreshTmStats(); updateTileMemoryLayer(); flashSaved('✓ All cleared'); });
+        });
 
         modal.querySelector('#cths-copy-debug').addEventListener('click', () => {
             const world = document.querySelector('#christmastownroot #world');
@@ -5650,130 +5928,11 @@
                 sampleWorldSprites: sampleSprites
             };
             copyText(JSON.stringify(payload, null, 2));
-            const msg = modal.querySelector('#cths-modal-msg');
-            if (msg) {
-                msg.textContent = 'Debug JSON copied!';
-                setTimeout(() => { if (msg) msg.textContent = ''; }, 2500);
-            }
+            flashSaved('✓ Debug JSON copied');
         });
         modal.querySelector('#cths-open-items').addEventListener('click', () => {
             close();
             window.location.href = 'https://www.torn.com/christmas_town.php#/page=ctitemsFound';
-        });
-
-        // Live preview handlers for Map Display selects
-        const liveScaleSel = modal.querySelector('#cths-item-scale-select');
-        if (liveScaleSel) {
-            liveScaleSel.addEventListener('change', () => {
-                state.prefs.itemScale = liveScaleSel.value;
-                document.documentElement.style.setProperty('--cths-item-scale', liveScaleSel.value);
-            });
-        }
-        const liveMemSel = modal.querySelector('#cths-mem-opacity-select');
-        if (liveMemSel) {
-            liveMemSel.addEventListener('change', () => {
-                state.prefs.tileMemoryOpacity = liveMemSel.value;
-                updateTileMemoryLayer();
-            });
-        }
-        const liveGuardSel = modal.querySelector('#cths-guard-radius-select');
-        if (liveGuardSel) {
-            liveGuardSel.addEventListener('change', () => {
-                const rad = Number(liveGuardSel.value) === 2 ? 2 : 1;
-                state.prefs.guardSightRadius = rad;
-                state.guardSightRadius = rad;
-                computeGuardSightZones(rad);
-                scheduleOverlays(state.activePath, state.activePathMeta);
-            });
-        }
-        const liveLootSel = modal.querySelector('#cths-loot-radius-select');
-        if (liveLootSel) {
-            liveLootSel.addEventListener('change', () => {
-                const r = Math.max(4, Math.min(10, Number(liveLootSel.value) || 7));
-                state.prefs.lootRangeRadius = r;
-                state.lootRangeRadius = r;
-                renderLootRangeOverlay();
-            });
-        }
-        const liveLootColor = modal.querySelector('#cths-loot-color-input');
-        if (liveLootColor) {
-            liveLootColor.addEventListener('input', () => {
-                state.prefs.lootRangeColor = liveLootColor.value;
-                renderLootRangeOverlay();
-            });
-        }
-        const liveLootOp = modal.querySelector('#cths-loot-opacity-input');
-        const liveLootOpVal = modal.querySelector('#cths-loot-op-val');
-        if (liveLootOp) {
-            liveLootOp.addEventListener('input', () => {
-                const op = Math.max(0.1, Math.min(1, Number(liveLootOp.value) || 0.4));
-                state.prefs.lootRangeOpacity = op;
-                if (liveLootOpVal) liveLootOpVal.textContent = `${Math.round(op * 100)}%`;
-                renderLootRangeOverlay();
-            });
-        }
-        modal.querySelector('#cths-joy-reset-btn')?.addEventListener('click', () => {
-            resetJoystickPosition();
-            const msg = modal.querySelector('#cths-modal-msg');
-            if (msg) {
-                msg.textContent = 'Joystick reset to default!';
-                setTimeout(() => { if (msg) msg.textContent = ''; }, 2000);
-            }
-        });
-        const tmStatsEl = modal.querySelector('#cths-tm-stats');
-        const refreshTmStats = () => {
-            if (!tmStatsEl) return;
-            getSavedMapSummary().then(({ mapCount, totalTiles }) => {
-                const cur = state.activeMapName ? (state.tileMemoryMaps.get(state.activeMapName)?.size || 0) : 0;
-                tmStatsEl.textContent = `Saved: ${formatNumber(totalTiles)} tiles across ${mapCount} map${mapCount === 1 ? '' : 's'} (this map: ${formatNumber(cur)})`;
-            });
-        };
-        refreshTmStats();
-        modal.querySelector('#cths-tm-clear-cur')?.addEventListener('click', () => {
-            if (!state.activeMapName) return;
-            clearSavedMapCache(state.activeMapName).then(() => { refreshTmStats(); updateTileMemoryLayer(); });
-        });
-        modal.querySelector('#cths-tm-clear-all')?.addEventListener('click', () => {
-            clearSavedMapCache(null).then(() => { refreshTmStats(); updateTileMemoryLayer(); });
-        });
-
-        modal.querySelector('#cths-save-prefs').addEventListener('click', () => {
-            modal.querySelectorAll('input[data-cb]').forEach((cb) => {
-                state.prefs.checkbox[cb.dataset.cb] = cb.checked ? 'yes' : 'no';
-            });
-            modal.querySelectorAll('input[data-color]').forEach((col) => {
-                state.prefs.color[col.dataset.color] = col.value;
-            });
-            const scaleSel = modal.querySelector('#cths-item-scale-select');
-            if (scaleSel) state.prefs.itemScale = scaleSel.value;
-            const memOpSel = modal.querySelector('#cths-mem-opacity-select');
-            if (memOpSel) state.prefs.tileMemoryOpacity = memOpSel.value;
-            const guardRadSel = modal.querySelector('#cths-guard-radius-select');
-            if (guardRadSel) {
-                const rad = Number(guardRadSel.value) === 2 ? 2 : 1;
-                state.prefs.guardSightRadius = rad;
-                state.guardSightRadius = rad;
-                computeGuardSightZones(rad);
-            }
-            const lootRadSel = modal.querySelector('#cths-loot-radius-select');
-            if (lootRadSel) {
-                const r = Math.max(4, Math.min(10, Number(lootRadSel.value) || 7));
-                state.prefs.lootRangeRadius = r;
-                state.lootRangeRadius = r;
-            }
-            const lootColorEl = modal.querySelector('#cths-loot-color-input');
-            if (lootColorEl) state.prefs.lootRangeColor = lootColorEl.value;
-            const lootOpEl = modal.querySelector('#cths-loot-opacity-input');
-            if (lootOpEl) state.prefs.lootRangeOpacity = Math.max(0.1, Math.min(1, Number(lootOpEl.value) || 0.4));
-            savePrefs();
-            injectDynamicStyles();
-            refreshAllHighlights();
-            applyUIState();
-            updateTileMemoryLayer();
-            scheduleOverlays(state.activePath, state.activePathMeta);
-            const msg = modal.querySelector('#cths-modal-msg');
-            msg.textContent = 'Saved & applied live!';
-            setTimeout(() => { if (msg) msg.textContent = ''; }, 2500);
         });
     }
 
@@ -5966,9 +6125,8 @@
             }
 
             /* === UPGRADED GPU-SMOOTH ANIMATIONS (gated under html.cths-smooth-on) === */
-            @keyframes cths-route-flow {
-                from { stroke-dashoffset: 22; }
-                to { stroke-dashoffset: 0; }
+            @keyframes cths-dash-flow {
+                to { stroke-dashoffset: -22; }
             }
             @keyframes cths-goal-pulse {
                 0%, 100% { opacity: 1; }
@@ -5994,8 +6152,86 @@
                 0%, 100% { opacity: 1; transform: scale(1); }
                 50% { opacity: 0.72; transform: scale(1.04); }
             }
-            html.cths-smooth-on .cths-path-svg polyline.cths-route-line {
-                animation: cths-route-flow 0.9s linear infinite;
+            @keyframes cths-player-halo {
+                0%, 100% { transform: translate3d(-50%, -50%, 0) scale(0.95); opacity: 0.8; }
+                50% { transform: translate3d(-50%, -50%, 0) scale(1.38); opacity: 0.25; }
+            }
+            @keyframes cths-snow-fall {
+                0% { transform: translate3d(0, -16px, 0); opacity: 0; }
+                10% { opacity: 1; }
+                90% { opacity: 1; }
+                100% { transform: translate3d(var(--cths-drift, 14px), 620px, 0); opacity: 0; }
+            }
+
+            /* === ZERO-LAG GPU-COMPOSITED GRAPHICS PACK (zero per-tile .ct-object filters/shadows!) === */
+            html.cths-gfx-color-boost #christmastownroot #world {
+                filter: contrast(1.06) saturate(1.14);
+            }
+            .cths-night-overlay {
+                position: absolute;
+                inset: 0;
+                z-index: 95;
+                pointer-events: none;
+                background: radial-gradient(circle at 50% 50%, rgba(15, 28, 56, 0.16) 0%, rgba(10, 18, 40, 0.44) 100%);
+                mix-blend-mode: multiply;
+            }
+            .cths-snow-overlay {
+                position: absolute;
+                inset: 0;
+                z-index: 96;
+                pointer-events: none;
+                overflow: hidden;
+            }
+            .cths-flake {
+                position: absolute;
+                top: 0;
+                border-radius: 50%;
+                background: rgba(255, 255, 255, 0.92);
+                will-change: transform, opacity;
+                animation: cths-snow-fall 8s linear infinite;
+            }
+            html.cths-gfx-modern-ui:not(.cths-compact-prompt) #christmastownroot .status-area-container {
+                background: rgba(24, 29, 40, 0.92) !important;
+                border: 1px solid rgba(255, 255, 255, 0.1) !important;
+                border-radius: 10px !important;
+                color: #e2e8f0 !important;
+                overflow: hidden;
+            }
+            html.cths-gfx-modern-ui #christmastownroot .items-container,
+            html.cths-gfx-modern-ui #christmastownroot [class*="itemsContainer"] {
+                background: rgba(24, 29, 40, 0.92) !important;
+                border: 1px solid rgba(255, 255, 255, 0.1) !important;
+                border-radius: 10px !important;
+                color: #e2e8f0 !important;
+            }
+            body:not(.dark-mode) html.cths-gfx-modern-ui:not(.cths-compact-prompt) #christmastownroot .status-area-container,
+            html.cths-gfx-modern-ui:not(.cths-compact-prompt) body:not(.dark-mode) #christmastownroot .status-area-container,
+            html.cths-gfx-modern-ui body:not(.dark-mode) #christmastownroot .items-container,
+            html.cths-gfx-modern-ui body:not(.dark-mode) #christmastownroot [class*="itemsContainer"] {
+                background: rgba(248, 250, 252, 0.94) !important;
+                border: 1px solid rgba(15, 23, 42, 0.12) !important;
+                color: #0f172a !important;
+            }
+            html.cths-gfx-player-halo #christmastownroot .ct-user:has(.you) {
+                overflow: visible !important;
+            }
+            html.cths-gfx-player-halo #christmastownroot .ct-user:has(.you)::before {
+                content: "";
+                position: absolute;
+                top: var(--cths-player-cy, 50%);
+                left: var(--cths-player-cx, 50%);
+                width: 28px;
+                height: 28px;
+                border-radius: 50%;
+                border: 2px solid rgba(56, 189, 248, 0.9);
+                background: radial-gradient(circle, rgba(56, 189, 248, 0.34) 0%, rgba(56, 189, 248, 0) 70%);
+                pointer-events: none;
+                z-index: -1;
+                will-change: transform, opacity;
+                animation: cths-player-halo 2.1s ease-in-out infinite;
+            }
+            html.cths-gfx-player-halo #cths-path-svg polyline.cths-route-line {
+                animation: cths-dash-flow 1.1s linear infinite;
             }
             html.cths-smooth-on .cths-path-svg circle.cths-goal-ring {
                 will-change: opacity;
@@ -7090,89 +7326,322 @@
                 color: #fff;
             }
 
-            /* === SETTINGS MODAL === */
+            /* === SETTINGS MODAL (Modern 4-Tab Instant-Apply) === */
             .cths-modal-backdrop {
                 position: fixed;
                 inset: 0;
                 z-index: 100000;
-                background: rgba(0, 0, 0, 0.55);
+                background: rgba(2, 6, 23, 0.62);
                 backdrop-filter: blur(4px);
                 display: flex;
                 align-items: center;
                 justify-content: center;
+                padding: 12px;
+                box-sizing: border-box;
                 opacity: 0;
                 transition: opacity 180ms ease;
             }
             .cths-modal-backdrop.cths-open { opacity: 1; }
             .cths-modal-card {
-                width: min(460px, 92vw);
-                max-height: 84vh;
-                background: #1b2029;
+                width: min(480px, 94vw);
+                max-height: 82vh;
+                background: #141923;
                 color: #f1f5f9;
-                border: 1px solid rgba(255, 255, 255, 0.12);
-                border-radius: 12px;
+                border: 1px solid rgba(148, 163, 184, 0.2);
+                border-radius: 14px;
                 display: flex;
                 flex-direction: column;
                 overflow: hidden;
-                box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+                box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
                 font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             }
             .cths-modal-header {
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
-                padding: 12px 16px;
-                background: #11151c;
-                font-weight: 700;
-                font-size: 14px;
+                gap: 8px;
+                padding: 12px 14px;
+                background: #0e131b;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.07);
             }
-            .cths-modal-header button {
-                background: rgba(239, 68, 68, 0.2);
-                color: #f87171;
-                border: none;
-                border-radius: 6px;
-                width: 28px;
-                height: 28px;
-                cursor: pointer;
-                font-weight: 700;
+            .cths-modal-title-wrap {
+                display: flex;
+                align-items: center;
+                gap: 7px;
+                flex-wrap: wrap;
+                min-width: 0;
             }
-            .cths-rate-bonus {
-                text-align: center;
-                padding: 8px;
-                font-size: 12px;
+            .cths-modal-title { font-weight: 800; font-size: 14px; color: #f8fafc; white-space: nowrap; }
+            .cths-bonus-pill {
+                display: inline-flex;
+                align-items: center;
+                padding: 2px 7px;
+                border-radius: 999px;
+                font-size: 10px;
                 font-weight: 700;
                 color: #4ade80;
-                background: rgba(74, 222, 128, 0.08);
+                background: rgba(34, 197, 94, 0.12);
+                border: 1px solid rgba(34, 197, 94, 0.35);
+                white-space: nowrap;
             }
-            .cths-modal-body { padding: 12px 16px; overflow-y: auto; flex: 1; }
+            .cths-modal-x {
+                background: rgba(239, 68, 68, 0.16);
+                color: #f87171;
+                border: 1px solid rgba(239, 68, 68, 0.3);
+                border-radius: 7px;
+                width: 28px;
+                height: 28px;
+                flex-shrink: 0;
+                cursor: pointer;
+                font-weight: 700;
+                touch-action: manipulation;
+            }
+            .cths-modal-x:hover { background: rgba(239, 68, 68, 0.28); }
+            .cths-tab-bar {
+                display: flex;
+                gap: 4px;
+                padding: 8px 12px;
+                background: #10151e;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+                overflow-x: auto;
+                scrollbar-width: none;
+                -webkit-overflow-scrolling: touch;
+            }
+            .cths-tab-bar::-webkit-scrollbar { display: none; }
+            .cths-tab-btn {
+                flex: 1 0 auto;
+                padding: 7px 10px;
+                border: 1px solid transparent;
+                border-radius: 8px;
+                background: transparent;
+                color: #94a3b8;
+                font-size: 11.5px;
+                font-weight: 700;
+                white-space: nowrap;
+                cursor: pointer;
+                touch-action: manipulation;
+                transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+            }
+            .cths-tab-btn:hover { color: #e2e8f0; background: rgba(255, 255, 255, 0.05); }
+            .cths-tab-btn.active {
+                background: rgba(56, 189, 248, 0.16);
+                border-color: rgba(56, 189, 248, 0.45);
+                color: #38bdf8;
+            }
+            .cths-modal-body {
+                padding: 10px 14px 14px;
+                overflow-y: auto;
+                overflow-x: hidden;
+                flex: 1;
+                -webkit-overflow-scrolling: touch;
+            }
+            .cths-tab-pane { display: none; }
+            .cths-tab-pane.active { display: block; }
+            .cths-pref-group { margin-bottom: 10px; }
+            .cths-pref-group:last-child { margin-bottom: 0; }
             .cths-pref-group h4 {
-                margin: 10px 0 6px;
-                font-size: 12px;
+                margin: 8px 0 5px;
+                font-size: 10.5px;
+                font-weight: 800;
                 text-transform: uppercase;
-                letter-spacing: 0.6px;
+                letter-spacing: 0.7px;
                 color: var(--cths-accent);
+                opacity: 0.9;
             }
             .cths-pref-row {
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
-                padding: 6px 0;
-                border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-                font-size: 13px;
+                gap: 10px;
+                min-height: 38px;
+                padding: 6px 8px;
+                margin-bottom: 4px;
+                border-radius: 8px;
+                background: rgba(255, 255, 255, 0.03);
+                border: 1px solid rgba(255, 255, 255, 0.05);
+                font-size: 12.5px;
+                box-sizing: border-box;
+            }
+            .cths-pref-label {
+                display: flex;
+                flex-direction: column;
+                gap: 1px;
+                min-width: 0;
+                flex: 1;
                 cursor: pointer;
             }
-            .cths-pref-inputs { display: flex; align-items: center; gap: 10px; }
-            .cths-pref-inputs input[type="color"] { width: 28px; height: 22px; border: none; background: none; cursor: pointer; }
-            .cths-pref-inputs input[type="checkbox"] { transform: scale(1.15); cursor: pointer; }
+            .cths-pref-label small { font-size: 10.5px; color: #94a3b8; font-weight: 500; }
+            .cths-pref-inputs { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+            .cths-sub-row {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 8px;
+                padding: 5px 8px 8px;
+                margin: -2px 0 6px;
+                font-size: 11px;
+                color: #94a3b8;
+                flex-wrap: wrap;
+            }
+            .cths-sub-meta { font-size: 11px; color: #94a3b8; }
+            .cths-inline-btns { display: flex; align-items: center; gap: 6px; }
+            .cths-btn-mini {
+                padding: 4px 9px;
+                border-radius: 6px;
+                border: 1px solid rgba(148, 163, 184, 0.25);
+                background: rgba(30, 41, 59, 0.9);
+                color: #e2e8f0;
+                font-size: 11px;
+                font-weight: 700;
+                cursor: pointer;
+                touch-action: manipulation;
+            }
+            .cths-btn-mini:hover { background: rgba(51, 65, 85, 0.95); }
+            .cths-select-pill {
+                background: #0f172a;
+                color: #e2e8f0;
+                border: 1px solid rgba(148, 163, 184, 0.28);
+                border-radius: 999px;
+                padding: 4px 9px;
+                font-size: 11.5px;
+                font-weight: 600;
+                cursor: pointer;
+                outline: none;
+            }
+            .cths-range { width: 96px; accent-color: #38bdf8; cursor: pointer; }
+            /* iOS-style pill toggle switch */
+            .cths-switch {
+                position: relative;
+                display: inline-flex;
+                width: 38px;
+                height: 22px;
+                flex-shrink: 0;
+                cursor: pointer;
+                touch-action: manipulation;
+            }
+            .cths-switch input {
+                opacity: 0;
+                width: 0;
+                height: 0;
+                position: absolute;
+            }
+            .cths-switch-track {
+                position: absolute;
+                inset: 0;
+                border-radius: 999px;
+                background: rgba(100, 116, 139, 0.45);
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                transition: background-color 160ms var(--cths-ease), border-color 160ms var(--cths-ease);
+            }
+            .cths-switch-track::after {
+                content: "";
+                position: absolute;
+                top: 2px;
+                left: 2px;
+                width: 16px;
+                height: 16px;
+                border-radius: 50%;
+                background: #f8fafc;
+                box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+                transition: transform 160ms var(--cths-ease);
+            }
+            .cths-switch input:checked + .cths-switch-track {
+                background: #0ea5e9;
+                border-color: #38bdf8;
+            }
+            .cths-switch input:checked + .cths-switch-track::after {
+                transform: translate3d(16px, 0, 0);
+            }
+            /* Circular color swatch */
+            .cths-swatch {
+                -webkit-appearance: none;
+                appearance: none;
+                width: 24px;
+                height: 24px;
+                padding: 0;
+                border: 2px solid rgba(255, 255, 255, 0.25);
+                border-radius: 50%;
+                background: none;
+                cursor: pointer;
+                overflow: hidden;
+                flex-shrink: 0;
+            }
+            .cths-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+            .cths-swatch::-webkit-color-swatch { border: none; border-radius: 50%; }
+            .cths-swatch::-moz-color-swatch { border: none; border-radius: 50%; }
+            /* Highlights 2-col card grid */
+            .cths-hl-grid {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 6px;
+            }
+            .cths-hl-card {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                min-height: 40px;
+                padding: 6px 9px;
+                border-radius: 9px;
+                background: rgba(255, 255, 255, 0.035);
+                border: 1px solid rgba(255, 255, 255, 0.07);
+                box-sizing: border-box;
+            }
+            .cths-hl-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+            .cths-hl-name {
+                font-size: 12px;
+                font-weight: 600;
+                color: #e2e8f0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            /* Segmented Map Icon Size pills */
+            .cths-seg-group {
+                display: grid;
+                grid-template-columns: repeat(4, 1fr);
+                gap: 5px;
+                padding: 4px;
+                border-radius: 9px;
+                background: #0f172a;
+                border: 1px solid rgba(255, 255, 255, 0.08);
+            }
+            .cths-seg-btn {
+                padding: 7px 6px;
+                border: none;
+                border-radius: 6px;
+                background: transparent;
+                color: #94a3b8;
+                font-size: 12px;
+                font-weight: 700;
+                cursor: pointer;
+                touch-action: manipulation;
+                transition: background-color 140ms ease, color 140ms ease;
+            }
+            .cths-seg-btn.active { background: #0ea5e9; color: #f8fafc; }
             .cths-modal-footer {
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
-                padding: 12px 16px;
-                background: #11151c;
+                gap: 8px;
+                padding: 10px 14px;
+                background: #0e131b;
                 border-top: 1px solid rgba(255, 255, 255, 0.08);
             }
-            #cths-modal-msg { font-size: 12px; color: #4ade80; font-weight: 600; }
+            .cths-footer-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+            .cths-footer-actions button { margin-left: 0 !important; padding: 7px 11px; }
+            #cths-modal-msg {
+                font-size: 11.5px;
+                color: #4ade80;
+                font-weight: 700;
+                opacity: 0;
+                transition: opacity 160ms ease;
+                white-space: nowrap;
+            }
+            #cths-modal-msg.cths-msg-show { opacity: 1; }
+            @media screen and (max-width: 520px) {
+                .cths-hl-grid { grid-template-columns: 1fr; }
+            }
             .cths-btn-primary, .cths-btn-secondary, .cths-btn-danger {
                 padding: 7px 14px;
                 border: none;
@@ -7531,8 +8000,8 @@
                     height: 28px;
                 }
                 .cths-modal-card {
-                    width: 96vw;
-                    max-height: 88dvh;
+                    width: min(480px, 94vw);
+                    max-height: 82vh;
                     border-radius: 12px;
                 }
                 .cths-modal-body {
@@ -7540,17 +8009,13 @@
                     padding: 10px 12px;
                 }
                 .cths-pref-row {
-                    min-height: 38px;
+                    min-height: 40px;
                     gap: 8px;
                 }
                 .cths-pref-row select {
-                    font-size: 15px !important;
-                    min-height: 34px;
-                    max-width: 155px;
-                }
-                .cths-pref-row input[type="checkbox"] {
-                    width: 20px;
-                    height: 20px;
+                    font-size: 14px !important;
+                    min-height: 32px;
+                    max-width: 140px;
                 }
                 .cths-modal-footer {
                     flex-wrap: wrap;
@@ -7610,7 +8075,9 @@
                 .cths-log-toggle {
                     transition: none !important;
                 }
-                html.cths-smooth-on .cths-path-svg polyline.cths-route-line,
+                html.cths-gfx-player-halo #cths-path-svg polyline.cths-route-line,
+                html.cths-gfx-player-halo #christmastownroot .ct-user:has(.you)::before,
+                .cths-flake,
                 html.cths-smooth-on .cths-path-svg circle.cths-goal-ring,
                 html.cths-smooth-on #christmastownroot .items-layer .ct-item,
                 html.cths-smooth-on #cths-loot-range-svg path,
