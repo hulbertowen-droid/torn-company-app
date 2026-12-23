@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.15.0
+// @version      1.16.0
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.15.0';
+    const SCRIPT_VERSION = '1.16.0';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -315,8 +315,149 @@
         wordFixerCleanup: null,
         garlandCleanup: null,
         highlightRaf: 0,
-        statusRaf: 0
+        statusRaf: 0,
+        atlasData: null,
+        atlasSaveTimer: 0
     };
+
+    // === PERSISTENT EXPLORER ATLAS (localStorage: cths_atlas_v1) ===
+    const ATLAS_STORAGE_KEY = 'cths_atlas_v1';
+    const ATLAS_MAX_VISITED = 8000;
+    const ATLAS_MAX_LOOT = 1500;
+
+    function loadAtlasData() {
+        if (state.atlasData) return state.atlasData;
+        const maps = {};
+        try {
+            const raw = JSON.parse(localStorage.getItem(ATLAS_STORAGE_KEY) || 'null');
+            if (raw && typeof raw === 'object' && raw.maps && typeof raw.maps === 'object') {
+                for (const [name, entry] of Object.entries(raw.maps)) {
+                    if (!entry || typeof entry !== 'object') continue;
+                    const vSet = new Set();
+                    if (Array.isArray(entry.visited)) {
+                        for (const p of entry.visited) {
+                            if (Array.isArray(p) && p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1])) {
+                                vSet.add(`${Math.round(p[0])},${Math.round(p[1])}`);
+                            }
+                        }
+                    }
+                    const lMap = new Map();
+                    if (Array.isArray(entry.loot)) {
+                        for (const it of entry.loot) {
+                            if (!it || !Number.isFinite(it.x) || !Number.isFinite(it.y)) continue;
+                            const kind = String(it.kind || 'gift');
+                            const x = Math.round(it.x);
+                            const y = Math.round(it.y);
+                            const key = `${kind}|${x}|${y}`;
+                            lMap.set(key, {
+                                kind,
+                                name: String(it.name || 'Mystery Gift'),
+                                x,
+                                y,
+                                count: Math.max(1, Number(it.count) || 1),
+                                lastTs: Number(it.lastTs) || 0
+                            });
+                        }
+                    }
+                    maps[name] = { visited: vSet, loot: lMap };
+                }
+            }
+        } catch (_) {}
+        state.atlasData = { maps };
+        return state.atlasData;
+    }
+
+    function ensureAtlasMap(mapName) {
+        const key = String(mapName || '').trim() || 'default';
+        const data = loadAtlasData();
+        if (!data.maps[key]) data.maps[key] = { visited: new Set(), loot: new Map() };
+        return { name: key, entry: data.maps[key] };
+    }
+
+    function scheduleAtlasSave() {
+        if (state.atlasSaveTimer) return;
+        state.atlasSaveTimer = setTimeout(() => {
+            state.atlasSaveTimer = 0;
+            try {
+                const data = loadAtlasData();
+                const out = { version: 1, maps: {} };
+                for (const [name, entry] of Object.entries(data.maps)) {
+                    const visited = [];
+                    for (const k of entry.visited) {
+                        const [xs, ys] = k.split(',');
+                        visited.push([Number(xs), Number(ys)]);
+                    }
+                    out.maps[name] = {
+                        visited,
+                        loot: Array.from(entry.loot.values())
+                    };
+                }
+                localStorage.setItem(ATLAS_STORAGE_KEY, JSON.stringify(out));
+            } catch (_) {}
+        }, 1200);
+    }
+
+    function atlasKindFromItemInfo(info) {
+        if (!info) return 'gift';
+        if (info.type === 'combo_chest') return 'combo_chest';
+        if (info.type === 'chest_keys') return 'key';
+        if (info.type === 'chests') {
+            const n = String(info.name || '').toLowerCase();
+            if (n.includes('gold')) return 'gold_chest';
+            if (n.includes('silver')) return 'silver_chest';
+            return 'bronze_chest';
+        }
+        return 'gift';
+    }
+
+    function recordAtlasVisited(mapName, x, y) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+        const { entry } = ensureAtlasMap(mapName);
+        const rx = Math.round(x);
+        const ry = Math.round(y);
+        const k = `${rx},${ry}`;
+        if (entry.visited.has(k)) return false;
+        if (entry.visited.size >= ATLAS_MAX_VISITED) {
+            const oldest = entry.visited.values().next().value;
+            if (oldest !== undefined) entry.visited.delete(oldest);
+        }
+        entry.visited.add(k);
+        scheduleAtlasSave();
+        return true;
+    }
+
+    function recordAtlasLootSpot(mapName, kind, name, x, y, increment = false) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+        const { entry } = ensureAtlasMap(mapName);
+        const rx = Math.round(x);
+        const ry = Math.round(y);
+        const cleanKind = String(kind || 'gift');
+        const k = `${cleanKind}|${rx}|${ry}`;
+        const existing = entry.loot.get(k);
+        const now = Date.now();
+        if (existing) {
+            if (increment) existing.count += 1;
+            existing.lastTs = now;
+            if (name) existing.name = String(name);
+            scheduleAtlasSave();
+            return true;
+        }
+        if (entry.loot.size >= ATLAS_MAX_LOOT) {
+            const oldest = entry.loot.keys().next().value;
+            if (oldest !== undefined) entry.loot.delete(oldest);
+        }
+        entry.loot.set(k, { kind: cleanKind, name: String(name || 'Mystery Gift'), x: rx, y: ry, count: 1, lastTs: now });
+        scheduleAtlasSave();
+        return true;
+    }
+
+    function clearAtlasMap(mapName) {
+        const data = loadAtlasData();
+        if (mapName && data.maps[mapName]) {
+            data.maps[mapName] = { visited: new Set(), loot: new Map() };
+            scheduleAtlasSave();
+        }
+    }
 
     const loadPrefs = () => {
         const raw = gmGet('cthelper_hardy_prefs', null);
@@ -3267,6 +3408,25 @@
         state.sessionLootValue += totalValue;
         state.recentLoot.unshift({ sourceLabel, items, totalValue, ts: now });
         if (state.recentLoot.length > 5) state.recentLoot.length = 5;
+        if (state.playerPos) {
+            const srcLow = String(sourceLabel || '').toLowerCase();
+            if (srcLow.includes('combo') || srcLow.includes('chest') || srcLow.includes('gift')) {
+                let kind = 'gift';
+                let label = 'Mystery Gift';
+                if (srcLow.includes('combo')) { kind = 'combo_chest'; label = 'Combination Chest'; }
+                else if (srcLow.includes('chest')) {
+                    kind = 'gold_chest';
+                    label = 'Chest';
+                    const nearChest = (state.lastNearbyEntries || []).find((e) => Math.hypot(e.x - state.playerPos.x, e.y - state.playerPos.y) <= 2 && /chest/i.test(e.name));
+                    if (nearChest) {
+                        const nl = nearChest.name.toLowerCase();
+                        kind = nl.includes('combo') ? 'combo_chest' : (nl.includes('silver') ? 'silver_chest' : (nl.includes('bronze') ? 'bronze_chest' : 'gold_chest'));
+                        label = nearChest.name;
+                    }
+                }
+                recordAtlasLootSpot(getCurrentMapName(), kind, label, state.playerPos.x, state.playerPos.y, true);
+            }
+        }
         recordWaveDropNow();
         renderLootBar(true);
     }
@@ -4280,6 +4440,7 @@
                 state.confirmedWalkableTiles.add(pk);
                 state.blockedTiles.delete(pk);
                 state.bumpBlockedTiles.delete(pk);
+                recordAtlasVisited(getCurrentMapName(), nx, ny);
                 startObjectsObserver();
                 ingestMapGridData(mapData);
                 renderLootRangeOverlay();
@@ -4314,6 +4475,7 @@
                     else nearbyItems.push(entry);
                     if (!Number.isNaN(ix) && !Number.isNaN(iy)) {
                         tracked.push({ name: info.name, x: ix, y: iy, priority: info.index });
+                        recordAtlasLootSpot(getCurrentMapName(), atlasKindFromItemInfo(info), info.name, ix, iy, false);
                     }
                 }
                 state.lastNearbyEntries = tracked;
@@ -4865,6 +5027,7 @@
                     <button type="button" id="toggleChest" class="cths-btn" title="Combination Chest Decoder">🗃️</button>
                     <button type="button" id="toggleEx" class="cths-btn" title="Extended Map View">🏞️</button>
                     <button type="button" id="toggleFog" class="cths-btn" title="Snow Fog Border">📦</button>
+                    <button type="button" id="openAtlas" class="cths-btn" title="Interactive Explorer Map (Visited, Unexplored &amp; Past Loot)">🗺️</button>
                     <button type="button" id="openSettings" class="cths-btn" title="CT Helper Settings">⚙️</button>
                 </div>
             </div>
@@ -4908,6 +5071,10 @@
         hud.querySelector('.cths-hud-controls').addEventListener('click', (e) => {
             const btn = e.target.closest('button');
             if (!btn) return;
+            if (btn.id === 'openAtlas') {
+                openAtlasModal();
+                return;
+            }
             if (btn.id === 'openSettings') {
                 openSettingsModal();
                 return;
@@ -5934,6 +6101,531 @@
             close();
             window.location.href = 'https://www.torn.com/christmas_town.php#/page=ctitemsFound';
         });
+    }
+
+    // =========================================================================
+    // 11B. INTERACTIVE ZOOMABLE EXPLORER MAP (Visited, Unexplored & Past Loot)
+    // =========================================================================
+    function openAtlasModal() {
+        const existing = document.getElementById('cths-atlas-modal');
+        if (existing) { existing.remove(); return; }
+
+        const curMapName = getCurrentMapName();
+        const atlas = loadAtlasData();
+        const mapNamesSet = new Set(Object.keys(atlas.maps));
+        if (curMapName) mapNamesSet.add(curMapName);
+        for (const mn of state.tileMemoryMaps.keys()) mapNamesSet.add(mn);
+        const mapNames = Array.from(mapNamesSet).sort((a, b) => a.localeCompare(b));
+        let selectedMap = curMapName || mapNames[0] || 'default';
+
+        // Snapshot current session visited tiles into atlas immediately so nothing is missing
+        if (curMapName && state.visitedTiles.size) {
+            for (const vk of state.visitedTiles) {
+                const [vx, vy] = vk.split(',').map(Number);
+                recordAtlasVisited(curMapName, vx, vy);
+            }
+        }
+
+        const filters = { visited: true, seen: true, gift: true, chest: true, key: true };
+        const view = { cx: 0, cy: 0, tilePx: 10 };
+        let selectedTile = null;
+        let hoverTile = null;
+        let rafId = 0;
+
+        const modal = document.createElement('div');
+        modal.id = 'cths-atlas-modal';
+        modal.className = 'cths-modal-backdrop';
+        modal.innerHTML = `
+            <div class="cths-atlas-card">
+                <div class="cths-atlas-header">
+                    <div class="cths-atlas-title-wrap">
+                        <span class="cths-modal-title">🗺️ Explorer Map</span>
+                        <select id="cths-atlas-map-sel" class="cths-select-pill" aria-label="Select map">
+                            ${mapNames.map((n) => `<option value="${escapeHtml(n)}" ${n === selectedMap ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="cths-atlas-top-btns">
+                        <button type="button" id="cths-atlas-zoom-in" class="cths-btn-mini" title="Zoom in">＋</button>
+                        <button type="button" id="cths-atlas-zoom-out" class="cths-btn-mini" title="Zoom out">－</button>
+                        <button type="button" id="cths-atlas-fit" class="cths-btn-mini" title="Fit whole explored map">Fit</button>
+                        <button type="button" id="cths-atlas-me" class="cths-btn-mini" title="Center on player">Me</button>
+                        <button type="button" id="cths-atlas-close" class="cths-modal-x" aria-label="Close map">✕</button>
+                    </div>
+                </div>
+                <div class="cths-atlas-filters">
+                    <button type="button" class="cths-atlas-chip active" data-f="visited"><span class="cths-dot cths-dot-visited"></span>Walked</button>
+                    <button type="button" class="cths-atlas-chip active" data-f="seen"><span class="cths-dot cths-dot-seen"></span>Seen (Not Walked)</button>
+                    <button type="button" class="cths-atlas-chip active" data-f="gift"><span class="cths-dot cths-dot-gift"></span>Mystery Loot</button>
+                    <button type="button" class="cths-atlas-chip active" data-f="chest"><span class="cths-dot cths-dot-chest"></span>Chests</button>
+                    <button type="button" class="cths-atlas-chip active" data-f="key"><span class="cths-dot cths-dot-key"></span>Keys</button>
+                    <span class="cths-atlas-hint-inline">Dark = Unexplored</span>
+                </div>
+                <div class="cths-atlas-canvas-wrap" id="cths-atlas-wrap">
+                    <canvas id="cths-atlas-canvas" class="cths-atlas-canvas"></canvas>
+                    <div id="cths-atlas-tooltip" class="cths-atlas-tooltip" style="display:none;"></div>
+                </div>
+                <div class="cths-atlas-footer">
+                    <div id="cths-atlas-stats" class="cths-atlas-stats">Loading…</div>
+                    <div id="cths-atlas-info" class="cths-atlas-info">Tap/click any tile to inspect or route</div>
+                    <div class="cths-atlas-foot-btns">
+                        <button type="button" id="cths-atlas-route" class="cths-btn-primary" style="display:none;">Route Here</button>
+                        <button type="button" id="cths-atlas-clear" class="cths-btn-mini">Clear Map</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+        requestAnimationFrame(() => modal.classList.add('cths-open'));
+
+        const canvas = modal.querySelector('#cths-atlas-canvas');
+        const wrap = modal.querySelector('#cths-atlas-wrap');
+        const ctx = canvas.getContext('2d');
+        const statsEl = modal.querySelector('#cths-atlas-stats');
+        const infoEl = modal.querySelector('#cths-atlas-info');
+        const routeBtn = modal.querySelector('#cths-atlas-route');
+        const tooltipEl = modal.querySelector('#cths-atlas-tooltip');
+        const clearBtn = modal.querySelector('#cths-atlas-clear');
+        const mapSel = modal.querySelector('#cths-atlas-map-sel');
+        let clearArmed = false;
+        let clearTimer = 0;
+
+        const getMapLayers = (mName) => {
+            const atlasEntry = ensureAtlasMap(mName).entry;
+            const visited = atlasEntry.visited;
+            const loot = atlasEntry.loot;
+            const seen = new Map(); // "x,y" -> 'road' | 'solid' | 'door' | 'ground'
+            const tmCache = state.tileMemoryMaps.get(mName);
+            const ts = state.tileSize || 30;
+            if (tmCache) {
+                for (const rec of tmCache.values()) {
+                    const cls = classifyTerrainObject(rec.imgSrc).classification;
+                    const gx = Math.round(rec.left / ts);
+                    const gy = Math.round(-rec.top / ts);
+                    const cols = Math.max(1, Math.min(12, Math.round((rec.width || ts) / ts)));
+                    const rows = Math.max(1, Math.min(12, Math.round((rec.height || ts) / ts)));
+                    for (let cx = 0; cx < cols; cx++) {
+                        for (let ry = 0; ry < rows; ry++) {
+                            const k = `${gx + cx},${gy - ry}`;
+                            const prev = seen.get(k);
+                            if (cls === 'door') seen.set(k, 'door');
+                            else if (cls === 'solid' && prev !== 'door') seen.set(k, 'solid');
+                            else if (cls === 'road' && !prev) seen.set(k, 'road');
+                            else if (!prev) seen.set(k, 'ground');
+                        }
+                    }
+                }
+            }
+            if (mName === curMapName) {
+                for (const k of state.roadTiles) if (!seen.has(k)) seen.set(k, 'road');
+                for (const k of state.blockedTiles) seen.set(k, 'solid');
+                for (const k of state.doorTiles) seen.set(k, 'door');
+                for (const k of state.walkableTiles) if (!seen.has(k)) seen.set(k, 'ground');
+            }
+            return { visited, seen, loot };
+        };
+
+        const computeBounds = (layers, mName) => {
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            const touch = (x, y) => {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            };
+            for (const k of layers.visited) { const [x, y] = k.split(',').map(Number); touch(x, y); }
+            for (const k of layers.seen.keys()) { const [x, y] = k.split(',').map(Number); touch(x, y); }
+            for (const it of layers.loot.values()) touch(it.x, it.y);
+            if (mName === curMapName && state.playerPos) touch(state.playerPos.x, state.playerPos.y);
+            if (!Number.isFinite(minX)) return { minX: -15, maxX: 15, minY: -15, maxY: 15 };
+            return { minX, maxX, minY, maxY };
+        };
+
+        const fitView = () => {
+            const layers = getMapLayers(selectedMap);
+            const b = computeBounds(layers, selectedMap);
+            const cw = wrap.clientWidth || 640;
+            const ch = wrap.clientHeight || 420;
+            const spanX = Math.max(8, (b.maxX - b.minX) + 6);
+            const spanY = Math.max(8, (b.maxY - b.minY) + 6);
+            view.cx = (b.minX + b.maxX) / 2;
+            view.cy = (b.minY + b.maxY) / 2;
+            view.tilePx = Math.max(2, Math.min(28, Math.min(cw / spanX, ch / spanY)));
+            scheduleDraw();
+        };
+
+        const centerOnPlayer = () => {
+            if (selectedMap === curMapName && state.playerPos) {
+                view.cx = state.playerPos.x;
+                view.cy = state.playerPos.y;
+                view.tilePx = Math.max(view.tilePx, 12);
+                scheduleDraw();
+            } else {
+                fitView();
+            }
+        };
+
+        const worldToScreen = (wx, wy, cw, ch) => ({
+            sx: cw / 2 + (wx - view.cx) * view.tilePx,
+            sy: ch / 2 - (wy - view.cy) * view.tilePx
+        });
+
+        const screenToWorld = (sx, sy, cw, ch) => ({
+            wx: Math.round(view.cx + (sx - cw / 2) / view.tilePx),
+            wy: Math.round(view.cy - (sy - ch / 2) / view.tilePx)
+        });
+
+        const describeTile = (tx, ty, layers) => {
+            const k = `${tx},${ty}`;
+            const status = layers.visited.has(k)
+                ? 'Walked'
+                : (layers.seen.has(k) ? `Seen (${layers.seen.get(k)}) — not walked` : 'Unexplored');
+            const finds = [];
+            for (const it of layers.loot.values()) {
+                if (it.x === tx && it.y === ty) finds.push(`${it.name}${it.count > 1 ? ` ×${it.count}` : ''}`);
+            }
+            return { status, finds };
+        };
+
+        const draw = () => {
+            rafId = 0;
+            const cw = wrap.clientWidth || 640;
+            const ch = wrap.clientHeight || 420;
+            const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+            if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+                canvas.width = Math.round(cw * dpr);
+                canvas.height = Math.round(ch * dpr);
+                canvas.style.width = `${cw}px`;
+                canvas.style.height = `${ch}px`;
+            }
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            // Unexplored background
+            ctx.fillStyle = '#090f1d';
+            ctx.fillRect(0, 0, cw, ch);
+
+            const tp = view.tilePx;
+            const layers = getMapLayers(selectedMap);
+
+            // Subtle background grid
+            const step = tp >= 10 ? 1 : (tp >= 4 ? 5 : 10);
+            const leftW = Math.floor(view.cx - cw / (2 * tp)) - 1;
+            const rightW = Math.ceil(view.cx + cw / (2 * tp)) + 1;
+            const botW = Math.floor(view.cy - ch / (2 * tp)) - 1;
+            const topW = Math.ceil(view.cy + ch / (2 * tp)) + 1;
+
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let gx = Math.floor(leftW / step) * step; gx <= rightW; gx += step) {
+                const { sx } = worldToScreen(gx - 0.5, 0, cw, ch);
+                ctx.moveTo(sx, 0); ctx.lineTo(sx, ch);
+            }
+            for (let gy = Math.floor(botW / step) * step; gy <= topW; gy += step) {
+                const { sy } = worldToScreen(0, gy + 0.5, cw, ch);
+                ctx.moveTo(0, sy); ctx.lineTo(cw, sy);
+            }
+            ctx.stroke();
+
+            // 1. Seen / Mapped (NOT walked) terrain
+            if (filters.seen) {
+                const pad = tp > 4 ? 0.5 : 0;
+                for (const [k, kind] of layers.seen.entries()) {
+                    const [x, y] = k.split(',').map(Number);
+                    if (x < leftW || x > rightW || y < botW || y > topW) continue;
+                    if (layers.visited.has(k) && filters.visited) continue;
+                    const { sx, sy } = worldToScreen(x, y, cw, ch);
+                    ctx.fillStyle = kind === 'door'
+                        ? 'rgba(20, 184, 166, 0.55)'
+                        : (kind === 'solid'
+                            ? 'rgba(30, 41, 59, 0.92)'
+                            : (kind === 'road' ? 'rgba(100, 116, 139, 0.42)' : 'rgba(51, 65, 85, 0.48)'));
+                    ctx.fillRect(sx - tp / 2 + pad, sy - tp / 2 + pad, Math.max(1, tp - pad * 2), Math.max(1, tp - pad * 2));
+                }
+            }
+
+            // 2. Walked / Visited tiles
+            if (filters.visited) {
+                const pad = tp > 5 ? 0.6 : 0;
+                ctx.fillStyle = 'rgba(16, 185, 129, 0.42)';
+                for (const k of layers.visited) {
+                    const [x, y] = k.split(',').map(Number);
+                    if (x < leftW || x > rightW || y < botW || y > topW) continue;
+                    const { sx, sy } = worldToScreen(x, y, cw, ch);
+                    ctx.fillRect(sx - tp / 2 + pad, sy - tp / 2 + pad, Math.max(1.5, tp - pad * 2), Math.max(1.5, tp - pad * 2));
+                }
+            }
+
+            // 3. Past Mystery Loot, Chests & Keys
+            let giftCount = 0, chestCount = 0, keyCount = 0;
+            for (const it of layers.loot.values()) {
+                if (it.kind === 'gift') giftCount++;
+                else if (it.kind === 'key') keyCount++;
+                else chestCount++;
+                if (it.kind === 'gift' && !filters.gift) continue;
+                if (it.kind === 'key' && !filters.key) continue;
+                if (it.kind.includes('chest') && !filters.chest) continue;
+                if (it.x < leftW || it.x > rightW || it.y < botW || it.y > topW) continue;
+                const { sx, sy } = worldToScreen(it.x, it.y, cw, ch);
+                const r = Math.max(3.5, Math.min(8, tp * 0.42));
+                if (it.kind === 'gift') {
+                    ctx.fillStyle = '#fde047';
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                } else if (it.kind === 'key') {
+                    ctx.fillStyle = '#4ade80';
+                    ctx.beginPath();
+                    ctx.moveTo(sx, sy - r - 1);
+                    ctx.lineTo(sx + r + 1, sy + r);
+                    ctx.lineTo(sx - r - 1, sy + r);
+                    ctx.closePath();
+                    ctx.fill();
+                } else {
+                    const col = it.kind === 'combo_chest' ? '#38bdf8'
+                        : (it.kind === 'silver_chest' ? '#e2e8f0'
+                            : (it.kind === 'bronze_chest' ? '#f59e0b' : '#facc15'));
+                    ctx.fillStyle = col;
+                    ctx.beginPath();
+                    ctx.moveTo(sx, sy - r - 1.5);
+                    ctx.lineTo(sx + r + 1.5, sy);
+                    ctx.lineTo(sx, sy + r + 1.5);
+                    ctx.lineTo(sx - r - 1.5, sy);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+                    ctx.lineWidth = 1.2;
+                    ctx.stroke();
+                }
+            }
+
+            // 4. Active waypoint marker
+            if (selectedMap === curMapName && state.activeWaypoint && typeof state.activeWaypoint.x === 'number') {
+                const { sx, sy } = worldToScreen(state.activeWaypoint.x, state.activeWaypoint.y, cw, ch);
+                ctx.strokeStyle = '#22c55e';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(sx, sy, Math.max(6, tp * 0.55), 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            // 5. Selected tile highlight
+            if (selectedTile) {
+                const { sx, sy } = worldToScreen(selectedTile.x, selectedTile.y, cw, ch);
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(sx - tp / 2, sy - tp / 2, Math.max(4, tp), Math.max(4, tp));
+            }
+
+            // 6. Current Player position
+            if (selectedMap === curMapName && state.playerPos) {
+                const { sx, sy } = worldToScreen(state.playerPos.x, state.playerPos.y, cw, ch);
+                ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+                ctx.beginPath();
+                ctx.arc(sx, sy, Math.max(7, tp * 0.65), 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#38bdf8';
+                ctx.beginPath();
+                ctx.arc(sx, sy, Math.max(3.5, tp * 0.32), 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            }
+
+            statsEl.textContent = `Walked: ${formatNumber(layers.visited.size)} · Seen: ${formatNumber(layers.seen.size)} · Gifts: ${giftCount} · Chests: ${chestCount} · Keys: ${keyCount}`;
+        };
+
+        const scheduleDraw = () => {
+            if (!rafId) rafId = requestAnimationFrame(draw);
+        };
+
+        const updateSelectedInfo = () => {
+            if (!selectedTile) {
+                infoEl.textContent = 'Tap/click any tile to inspect or route';
+                routeBtn.style.display = 'none';
+                return;
+            }
+            const layers = getMapLayers(selectedMap);
+            const { status, finds } = describeTile(selectedTile.x, selectedTile.y, layers);
+            const findText = finds.length ? ` · Past: ${finds.join(', ')}` : '';
+            infoEl.textContent = `(${selectedTile.x}, ${selectedTile.y}) — ${status}${findText}`;
+            routeBtn.style.display = selectedMap === curMapName ? 'inline-flex' : 'none';
+        };
+
+        const close = () => {
+            if (rafId) cancelAnimationFrame(rafId);
+            window.removeEventListener('keydown', onKey);
+            window.removeEventListener('resize', scheduleDraw);
+            modal.remove();
+        };
+        const onKey = (e) => { if (e.key === 'Escape') close(); };
+        window.addEventListener('keydown', onKey);
+        window.addEventListener('resize', scheduleDraw);
+
+        modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+        modal.querySelector('#cths-atlas-close').addEventListener('click', close);
+        modal.querySelector('#cths-atlas-zoom-in').addEventListener('click', () => {
+            view.tilePx = Math.min(36, view.tilePx * 1.35);
+            scheduleDraw();
+        });
+        modal.querySelector('#cths-atlas-zoom-out').addEventListener('click', () => {
+            view.tilePx = Math.max(2, view.tilePx / 1.35);
+            scheduleDraw();
+        });
+        modal.querySelector('#cths-atlas-fit').addEventListener('click', fitView);
+        modal.querySelector('#cths-atlas-me').addEventListener('click', centerOnPlayer);
+
+        mapSel.addEventListener('change', () => {
+            selectedMap = mapSel.value;
+            selectedTile = null;
+            updateSelectedInfo();
+            fitView();
+        });
+
+        modal.querySelectorAll('.cths-atlas-chip').forEach((chip) => {
+            chip.addEventListener('click', () => {
+                const key = chip.dataset.f;
+                filters[key] = !filters[key];
+                chip.classList.toggle('active', filters[key]);
+                scheduleDraw();
+            });
+        });
+
+        routeBtn.addEventListener('click', () => {
+            if (!selectedTile || selectedMap !== curMapName) return;
+            state.dismissedCoords.delete(`${selectedTile.x},${selectedTile.y}`);
+            state.activeWaypoint = {
+                kind: 'coord',
+                x: selectedTile.x,
+                y: selectedTile.y,
+                label: `Map Pin → (${selectedTile.x}, ${selectedTile.y})`,
+                detail: 'Explorer Map pin',
+                source: 'manual'
+            };
+            close();
+            renderGuidanceUI();
+        });
+
+        clearBtn.addEventListener('click', () => {
+            if (!clearArmed) {
+                clearArmed = true;
+                clearBtn.textContent = 'Confirm Clear?';
+                if (clearTimer) clearTimeout(clearTimer);
+                clearTimer = setTimeout(() => { clearArmed = false; clearBtn.textContent = 'Clear Map'; }, 3000);
+                return;
+            }
+            clearArmed = false;
+            clearBtn.textContent = 'Clear Map';
+            clearAtlasMap(selectedMap);
+            selectedTile = null;
+            updateSelectedInfo();
+            scheduleDraw();
+        });
+
+        // Mouse wheel zoom toward cursor
+        canvas.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const mx = e.clientX - rect.left;
+            const my = e.clientY - rect.top;
+            const cw = rect.width;
+            const ch = rect.height;
+            const beforeX = view.cx + (mx - cw / 2) / view.tilePx;
+            const beforeY = view.cy - (my - ch / 2) / view.tilePx;
+            const factor = e.deltaY < 0 ? 1.22 : 1 / 1.22;
+            view.tilePx = Math.max(2, Math.min(36, view.tilePx * factor));
+            view.cx = beforeX - (mx - cw / 2) / view.tilePx;
+            view.cy = beforeY + (my - ch / 2) / view.tilePx;
+            scheduleDraw();
+        }, { passive: false });
+
+        // Drag pan + pinch zoom + click/tap inspect
+        const pointers = new Map();
+        let dragStart = null;
+        let movedDist = 0;
+        let pinchDist = 0;
+
+        canvas.addEventListener('pointerdown', (e) => {
+            canvas.setPointerCapture?.(e.pointerId);
+            pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (pointers.size === 1) {
+                dragStart = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy };
+                movedDist = 0;
+            } else if (pointers.size === 2) {
+                const pts = Array.from(pointers.values());
+                pinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+                dragStart = null;
+            }
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+            if (pointers.has(e.pointerId)) {
+                pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                if (pointers.size === 2) {
+                    const pts = Array.from(pointers.values());
+                    const d = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+                    if (pinchDist > 8 && d > 8) {
+                        view.tilePx = Math.max(2, Math.min(36, view.tilePx * (d / pinchDist)));
+                        pinchDist = d;
+                        scheduleDraw();
+                    }
+                    return;
+                }
+                if (dragStart) {
+                    const dx = e.clientX - dragStart.x;
+                    const dy = e.clientY - dragStart.y;
+                    movedDist = Math.max(movedDist, Math.hypot(dx, dy));
+                    view.cx = dragStart.cx - dx / view.tilePx;
+                    view.cy = dragStart.cy + dy / view.tilePx;
+                    tooltipEl.style.display = 'none';
+                    scheduleDraw();
+                    return;
+                }
+            }
+            // Hover tooltip (mouse only)
+            if (e.pointerType === 'mouse') {
+                const rect = canvas.getBoundingClientRect();
+                const mx = e.clientX - rect.left;
+                const my = e.clientY - rect.top;
+                const { wx, wy } = screenToWorld(mx, my, rect.width, rect.height);
+                if (!hoverTile || hoverTile.x !== wx || hoverTile.y !== wy) {
+                    hoverTile = { x: wx, y: wy };
+                    const layers = getMapLayers(selectedMap);
+                    const { status, finds } = describeTile(wx, wy, layers);
+                    tooltipEl.textContent = `(${wx}, ${wy}) · ${status}${finds.length ? ` · ${finds.join(', ')}` : ''}`;
+                }
+                tooltipEl.style.left = `${Math.min(rect.width - 140, mx + 12)}px`;
+                tooltipEl.style.top = `${Math.max(8, my - 26)}px`;
+                tooltipEl.style.display = 'block';
+            }
+        });
+
+        const endPointer = (e) => {
+            const wasSingle = pointers.size === 1 && dragStart;
+            pointers.delete(e.pointerId);
+            if (wasSingle && movedDist < 6) {
+                const rect = canvas.getBoundingClientRect();
+                const { wx, wy } = screenToWorld(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+                selectedTile = { x: wx, y: wy };
+                updateSelectedInfo();
+                scheduleDraw();
+            }
+            if (pointers.size === 0) { dragStart = null; pinchDist = 0; }
+        };
+        canvas.addEventListener('pointerup', endPointer);
+        canvas.addEventListener('pointercancel', endPointer);
+        canvas.addEventListener('pointerleave', () => { tooltipEl.style.display = 'none'; });
+
+        fitView();
+        if (selectedMap === curMapName && state.playerPos) {
+            view.cx = state.playerPos.x;
+            view.cy = state.playerPos.y;
+            view.tilePx = Math.max(view.tilePx, 8);
+            scheduleDraw();
+        }
     }
 
     // =========================================================================
@@ -8057,6 +8749,128 @@
                 .cths-joy-base { background: rgba(15, 23, 42, 0.72); }
                 .cths-chest-panel { background: rgba(24, 28, 36, 0.97); }
                 .cths-modal-backdrop { background: rgba(0, 0, 0, 0.72); }
+            }
+
+            /* === INTERACTIVE EXPLORER MAP (ATLAS) === */
+            .cths-atlas-card {
+                width: min(840px, 94vw);
+                height: min(650px, 86vh);
+                background: #0f172a;
+                color: #f1f5f9;
+                border: 1px solid rgba(148, 163, 184, 0.25);
+                border-radius: 14px;
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+                box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            }
+            .cths-atlas-header {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 8px;
+                padding: 10px 12px;
+                background: #0b1120;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+                flex-wrap: wrap;
+            }
+            .cths-atlas-title-wrap, .cths-atlas-top-btns {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                flex-wrap: wrap;
+            }
+            .cths-atlas-filters {
+                display: flex;
+                align-items: center;
+                gap: 5px;
+                padding: 7px 12px;
+                background: #0d1424;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+                overflow-x: auto;
+                scrollbar-width: none;
+            }
+            .cths-atlas-filters::-webkit-scrollbar { display: none; }
+            .cths-atlas-chip {
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                padding: 4px 9px;
+                border-radius: 999px;
+                border: 1px solid rgba(148, 163, 184, 0.25);
+                background: rgba(30, 41, 59, 0.55);
+                color: #94a3b8;
+                font-size: 11px;
+                font-weight: 700;
+                white-space: nowrap;
+                cursor: pointer;
+                touch-action: manipulation;
+            }
+            .cths-atlas-chip.active {
+                background: rgba(56, 189, 248, 0.16);
+                border-color: rgba(56, 189, 248, 0.48);
+                color: #e2e8f0;
+            }
+            .cths-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+            .cths-dot-visited { background: rgba(16, 185, 129, 0.9); }
+            .cths-dot-seen { background: rgba(100, 116, 139, 0.85); }
+            .cths-dot-gift { background: #fde047; }
+            .cths-dot-chest { background: #38bdf8; }
+            .cths-dot-key { background: #4ade80; }
+            .cths-atlas-hint-inline {
+                margin-left: auto;
+                font-size: 10.5px;
+                color: #64748b;
+                white-space: nowrap;
+                padding-left: 6px;
+            }
+            .cths-atlas-canvas-wrap {
+                position: relative;
+                flex: 1;
+                min-height: 240px;
+                background: #090f1d;
+                overflow: hidden;
+            }
+            .cths-atlas-canvas {
+                display: block;
+                width: 100%;
+                height: 100%;
+                cursor: grab;
+                touch-action: none;
+            }
+            .cths-atlas-canvas:active { cursor: grabbing; }
+            .cths-atlas-tooltip {
+                position: absolute;
+                pointer-events: none;
+                background: rgba(15, 23, 42, 0.94);
+                border: 1px solid rgba(56, 189, 248, 0.45);
+                color: #f8fafc;
+                font-size: 11px;
+                font-weight: 600;
+                padding: 3px 8px;
+                border-radius: 6px;
+                white-space: nowrap;
+                z-index: 5;
+            }
+            .cths-atlas-footer {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 12px;
+                background: #0b1120;
+                border-top: 1px solid rgba(255, 255, 255, 0.08);
+                flex-wrap: wrap;
+                font-size: 11.5px;
+            }
+            .cths-atlas-stats { color: #94a3b8; font-weight: 600; }
+            .cths-atlas-info { color: #e2e8f0; font-weight: 600; flex: 1; text-align: center; min-width: 160px; }
+            .cths-atlas-foot-btns { display: flex; align-items: center; gap: 6px; }
+            @media screen and (max-width: 784px) {
+                .cths-atlas-card { width: 96vw; height: 84dvh; }
+                .cths-atlas-info { text-align: left; min-width: 0; width: 100%; order: 3; }
+                .cths-atlas-hint-inline { display: none; }
             }
 
             /* === REDUCED MOTION ACCESSIBILITY === */
