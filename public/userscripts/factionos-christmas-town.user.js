@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Christmas Town Helper Smooth
 // @namespace    https://faction-os.duckdns.org/
-// @version      1.16.0
+// @version      1.16.1
 // @description  Fast, GPU-smooth rewrite of Christmas Town Helper + with Smart Prompt Navigator, Live Compass, Manual Waypoint, Auto-Track Nearest, Prompt Log, AC-3 Garland solver, minimax Chest Decoder, all 7 minigame helpers, Extended View, Joystick, and Loot Tracker (PC + TornPDA).
 // @author       FactionOS (based on Father [2131687], Heasleys4hemp, zstorm [2268511])
 // @match        https://www.torn.com/christmas_town.php*
@@ -23,7 +23,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '1.16.0';
+    const SCRIPT_VERSION = '1.16.1';
     const rootWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
     // Prevent duplicate initialization (especially on TornPDA)
@@ -1453,12 +1453,18 @@
         for (const n of names) persistMapCacheNow(n);
     }
 
-    function loadSavedMapCache(mapName) {
+    function loadSavedMapCache(mapName, onLoaded = null) {
         if (!mapName || mapName === 'default') return;
-        if (state.tileMemoryLoadedMaps.has(mapName)) return;
+        if (state.tileMemoryLoadedMaps.has(mapName)) {
+            if (typeof onLoaded === 'function') onLoaded();
+            return;
+        }
         state.tileMemoryLoadedMaps.add(mapName);
         const applyLoaded = (payload) => {
-            if (!payload) return;
+            if (!payload) {
+                if (typeof onLoaded === 'function') onLoaded();
+                return;
+            }
             let cache = state.tileMemoryMaps.get(mapName);
             if (!cache) {
                 cache = new Map();
@@ -1470,6 +1476,7 @@
                 scheduleTileMemoryRefresh();
                 if (state.activeWaypoint) renderGuidanceUI();
             }
+            if (typeof onLoaded === 'function') onLoaded();
         };
         openTileMemoryDb().then((db) => {
             if (!db) {
@@ -6126,11 +6133,50 @@
             }
         }
 
-        const filters = { visited: true, seen: true, gift: true, chest: true, key: true };
+        const filters = { sprites: true, visited: true, gift: true, chest: true, key: true };
         const view = { cx: 0, cy: 0, tilePx: 10 };
         let selectedTile = null;
         let hoverTile = null;
         let rafId = 0;
+        let closed = false;
+        const imgCache = new Map(); // url -> { img, ok, err }
+        let sortedCache = { mapName: '', size: -1, list: [] };
+        let pendingImgLoads = 0;
+
+        const getOrLoadImg = (src) => {
+            let entry = imgCache.get(src);
+            if (entry) return entry;
+            if (typeof Image === 'undefined') return null;
+            const img = new Image();
+            img.decoding = 'async';
+            entry = { img, ok: false, err: false };
+            imgCache.set(src, entry);
+            pendingImgLoads++;
+            img.onload = () => {
+                entry.ok = true;
+                pendingImgLoads = Math.max(0, pendingImgLoads - 1);
+                if (!closed) scheduleDraw();
+            };
+            img.onerror = () => {
+                entry.err = true;
+                pendingImgLoads = Math.max(0, pendingImgLoads - 1);
+            };
+            img.src = src;
+            return entry;
+        };
+
+        const getSortedSprites = (mName) => {
+            const tmCache = state.tileMemoryMaps.get(mName);
+            if (!tmCache || !tmCache.size) return [];
+            if (sortedCache.mapName === mName && sortedCache.size === tmCache.size) {
+                return sortedCache.list;
+            }
+            const list = Array.from(tmCache.values())
+                .filter((r) => r && r.imgSrc)
+                .sort((a, b) => ((Number(a.zBucket) || 0) - (Number(b.zBucket) || 0)) || ((Number(a.order) || 0) - (Number(b.order) || 0)));
+            sortedCache = { mapName: mName, size: tmCache.size, list };
+            return list;
+        };
 
         const modal = document.createElement('div');
         modal.id = 'cths-atlas-modal';
@@ -6153,12 +6199,12 @@
                     </div>
                 </div>
                 <div class="cths-atlas-filters">
+                    <button type="button" class="cths-atlas-chip active" data-f="sprites"><span class="cths-dot cths-dot-seen"></span>Real Map</button>
                     <button type="button" class="cths-atlas-chip active" data-f="visited"><span class="cths-dot cths-dot-visited"></span>Walked</button>
-                    <button type="button" class="cths-atlas-chip active" data-f="seen"><span class="cths-dot cths-dot-seen"></span>Seen (Not Walked)</button>
                     <button type="button" class="cths-atlas-chip active" data-f="gift"><span class="cths-dot cths-dot-gift"></span>Mystery Loot</button>
                     <button type="button" class="cths-atlas-chip active" data-f="chest"><span class="cths-dot cths-dot-chest"></span>Chests</button>
                     <button type="button" class="cths-atlas-chip active" data-f="key"><span class="cths-dot cths-dot-key"></span>Keys</button>
-                    <span class="cths-atlas-hint-inline">Dark = Unexplored</span>
+                    <span class="cths-atlas-hint-inline">Dark = Unexplored · Green = Walked</span>
                 </div>
                 <div class="cths-atlas-canvas-wrap" id="cths-atlas-wrap">
                     <canvas id="cths-atlas-canvas" class="cths-atlas-canvas"></canvas>
@@ -6326,32 +6372,73 @@
             }
             ctx.stroke();
 
-            // 1. Seen / Mapped (NOT walked) terrain
-            if (filters.seen) {
-                const pad = tp > 4 ? 0.5 : 0;
-                for (const [k, kind] of layers.seen.entries()) {
+            // 1. Mapped terrain paper backing + Real Christmas Town sprite layer!
+            const ts = state.tileSize || 30;
+            const sprites = getSortedSprites(selectedMap);
+            if (filters.sprites) {
+                // Crisp snow/paper backing beneath every explored tile so transparent PNGs look just like Torn!
+                ctx.fillStyle = '#dde5ee';
+                for (const k of layers.seen.keys()) {
                     const [x, y] = k.split(',').map(Number);
                     if (x < leftW || x > rightW || y < botW || y > topW) continue;
-                    if (layers.visited.has(k) && filters.visited) continue;
                     const { sx, sy } = worldToScreen(x, y, cw, ch);
-                    ctx.fillStyle = kind === 'door'
-                        ? 'rgba(20, 184, 166, 0.55)'
-                        : (kind === 'solid'
-                            ? 'rgba(30, 41, 59, 0.92)'
-                            : (kind === 'road' ? 'rgba(100, 116, 139, 0.42)' : 'rgba(51, 65, 85, 0.48)'));
-                    ctx.fillRect(sx - tp / 2 + pad, sy - tp / 2 + pad, Math.max(1, tp - pad * 2), Math.max(1, tp - pad * 2));
+                    ctx.fillRect(sx - tp / 2, sy - tp / 2, tp + 0.4, tp + 0.4);
                 }
-            }
-
-            // 2. Walked / Visited tiles
-            if (filters.visited) {
-                const pad = tp > 5 ? 0.6 : 0;
-                ctx.fillStyle = 'rgba(16, 185, 129, 0.42)';
                 for (const k of layers.visited) {
                     const [x, y] = k.split(',').map(Number);
                     if (x < leftW || x > rightW || y < botW || y > topW) continue;
                     const { sx, sy } = worldToScreen(x, y, cw, ch);
-                    ctx.fillRect(sx - tp / 2 + pad, sy - tp / 2 + pad, Math.max(1.5, tp - pad * 2), Math.max(1.5, tp - pad * 2));
+                    ctx.fillRect(sx - tp / 2, sy - tp / 2, tp + 0.4, tp + 0.4);
+                }
+
+                // Draw actual cached Torn sprites in exact (zBucket, order) layering!
+                for (let i = 0; i < sprites.length; i++) {
+                    const rec = sprites[i];
+                    const dw = ((rec.width || ts) / ts) * tp;
+                    const dh = ((rec.height || ts) / ts) * tp;
+                    const dx = cw / 2 + (rec.left / ts - view.cx - 0.5) * tp;
+                    const dy = ch / 2 - (-rec.top / ts - view.cy + 0.5) * tp;
+                    if (dx + dw < -4 || dx > cw + 4 || dy + dh < -4 || dy > ch + 4) continue;
+                    const entry = getOrLoadImg(rec.imgSrc);
+                    if (entry && entry.ok) {
+                        try { ctx.drawImage(entry.img, dx, dy, dw, dh); } catch (_) {}
+                    } else if (!entry || !entry.err) {
+                        const cls = classifyTerrainObject(rec.imgSrc).classification;
+                        ctx.fillStyle = cls === 'door' ? '#14b8a6' : (cls === 'solid' ? '#64748b' : (cls === 'road' ? '#94a3b8' : '#cbd5e1'));
+                        ctx.fillRect(dx, dy, Math.max(1, dw), Math.max(1, dh));
+                    }
+                }
+            } else {
+                // Simplified schematic fallback when "Real Map" is toggled OFF
+                const pad = tp > 4 ? 0.5 : 0;
+                for (const [k, kind] of layers.seen.entries()) {
+                    const [x, y] = k.split(',').map(Number);
+                    if (x < leftW || x > rightW || y < botW || y > topW) continue;
+                    const { sx, sy } = worldToScreen(x, y, cw, ch);
+                    ctx.fillStyle = kind === 'door'
+                        ? 'rgba(20, 184, 166, 0.7)'
+                        : (kind === 'solid'
+                            ? 'rgba(30, 41, 59, 0.92)'
+                            : (kind === 'road' ? 'rgba(148, 163, 184, 0.55)' : 'rgba(71, 85, 105, 0.52)'));
+                    ctx.fillRect(sx - tp / 2 + pad, sy - tp / 2 + pad, Math.max(1, tp - pad * 2), Math.max(1, tp - pad * 2));
+                }
+            }
+
+            // 2. Walked / Visited emerald highlight overlay (stands out clearly over real sprites!)
+            if (filters.visited) {
+                const pad = tp > 6 ? 0.5 : 0;
+                ctx.fillStyle = filters.sprites ? 'rgba(16, 185, 129, 0.3)' : 'rgba(16, 185, 129, 0.48)';
+                ctx.strokeStyle = 'rgba(5, 150, 105, 0.55)';
+                ctx.lineWidth = tp >= 10 ? 1 : 0;
+                for (const k of layers.visited) {
+                    const [x, y] = k.split(',').map(Number);
+                    if (x < leftW || x > rightW || y < botW || y > topW) continue;
+                    const { sx, sy } = worldToScreen(x, y, cw, ch);
+                    const rx = sx - tp / 2 + pad;
+                    const ry = sy - tp / 2 + pad;
+                    const rw = Math.max(1.5, tp - pad * 2);
+                    ctx.fillRect(rx, ry, rw, rw);
+                    if (tp >= 10) ctx.strokeRect(rx, ry, rw, rw);
                 }
             }
 
@@ -6435,7 +6522,8 @@
                 ctx.stroke();
             }
 
-            statsEl.textContent = `Walked: ${formatNumber(layers.visited.size)} · Seen: ${formatNumber(layers.seen.size)} · Gifts: ${giftCount} · Chests: ${chestCount} · Keys: ${keyCount}`;
+            const loadingNote = pendingImgLoads > 0 ? ` · Loading ${pendingImgLoads} sprites…` : '';
+            statsEl.textContent = `Mapped: ${formatNumber(layers.seen.size)} · Walked: ${formatNumber(layers.visited.size)} · Gifts: ${giftCount} · Chests: ${chestCount} · Keys: ${keyCount}${loadingNote}`;
         };
 
         const scheduleDraw = () => {
@@ -6456,6 +6544,7 @@
         };
 
         const close = () => {
+            closed = true;
             if (rafId) cancelAnimationFrame(rafId);
             window.removeEventListener('keydown', onKey);
             window.removeEventListener('resize', scheduleDraw);
@@ -6482,6 +6571,9 @@
             selectedMap = mapSel.value;
             selectedTile = null;
             updateSelectedInfo();
+            loadSavedMapCache(selectedMap, () => {
+                if (!closed) fitView();
+            });
             fitView();
         });
 
@@ -6618,6 +6710,32 @@
         canvas.addEventListener('pointerup', endPointer);
         canvas.addEventListener('pointercancel', endPointer);
         canvas.addEventListener('pointerleave', () => { tooltipEl.style.display = 'none'; });
+
+        // Hydrate ALL saved map names & selected map's real sprites from IndexedDB
+        openTileMemoryDb().then((db) => {
+            if (!db || closed) return;
+            try {
+                const tx = db.transaction(TM_STORE, 'readonly');
+                const store = tx.objectStore(TM_STORE);
+                const req = typeof store.getAllKeys === 'function' ? store.getAllKeys() : store.getAll();
+                req.onsuccess = () => {
+                    if (closed) return;
+                    const rows = Array.isArray(req.result) ? req.result : [];
+                    const names = rows.map((r) => (typeof r === 'string' ? r : r?.mapName)).filter(Boolean);
+                    let addedAny = false;
+                    for (const n of names) {
+                        if (!mapNamesSet.has(n)) { mapNamesSet.add(n); addedAny = true; }
+                    }
+                    if (addedAny) {
+                        const sorted = Array.from(mapNamesSet).sort((a, b) => a.localeCompare(b));
+                        mapSel.innerHTML = sorted.map((n) => `<option value="${escapeHtml(n)}" ${n === selectedMap ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('');
+                    }
+                };
+            } catch (_) {}
+        });
+        loadSavedMapCache(selectedMap, () => {
+            if (!closed) fitView();
+        });
 
         fitView();
         if (selectedMap === curMapName && state.playerPos) {
